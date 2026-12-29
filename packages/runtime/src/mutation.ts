@@ -21,11 +21,10 @@ import { tracking, untracked } from './computation';
 const arrayIsArray = Array.isArray;
 const objectProto = Object.prototype;
 const arrayProto = Array.prototype;
-/** Incremented whenever foreign code may run; pairs with `verifiedEpoch` to skip redundant same-epoch scans. */
+/** Incremented whenever foreign code may run; stored in snapshot[0] to skip redundant same-epoch scans. */
 let foreignCheckEpoch = 0;
 /** True once any touchable object has a non-plain prototype, accessor property, or Proxy target. */
 let hasForeignAccessors = false;
-const verifiedEpoch = new WeakMap<object, number>();
 
 interface Root {
   readonly read: () => unknown;
@@ -703,7 +702,7 @@ function snapshot(object: object): unknown[] {
   try {
     return readSnapshot(object);
   } catch {
-    return [object];
+    return [-1, object];
   }
 }
 
@@ -711,30 +710,63 @@ function isPlainSnapshotObject(object: object, proto: unknown): boolean {
   return (proto === objectProto || proto === arrayProto) && !ArrayBuffer.isView(object);
 }
 
+function readPlainSnapshot(object: object, proto: unknown): unknown[] {
+  const keys = Reflect.ownKeys(object);
+  const count = keys.length;
+  const result = new Array<unknown>(4 + count * 5);
+  result[0] = -1;
+  result[1] = object;
+  result[2] = proto;
+  result[3] = count;
+  for (let index = 0, pos = 4; index < count; index++, pos += 5) {
+    const key = keys[index]!;
+    const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
+    result[pos] = key;
+    result[pos + 1] = descriptor.enumerable;
+    result[pos + 2] = descriptor.configurable;
+    if ('value' in descriptor) {
+      result[pos + 3] = descriptor.writable;
+      result[pos + 4] = descriptor.value;
+    } else {
+      hasForeignAccessors = true;
+      result[pos + 3] = descriptor.get;
+      result[pos + 4] = descriptor.set;
+    }
+  }
+  return result;
+}
+
+function snapshotPlain(object: object, proto: unknown): unknown[] {
+  try {
+    return readPlainSnapshot(object, proto);
+  } catch {
+    return [-1, object];
+  }
+}
+
 function readSnapshot(object: object): unknown[] {
   const proto = Object.getPrototypeOf(object);
-  const result: unknown[] = [object, proto];
-  if (!isPlainSnapshotObject(object, proto)) {
-    hasForeignAccessors = true;
-    if (object instanceof Map) {
-      result.push('map', object.size);
-      Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
-    } else if (object instanceof Set) {
-      result.push('set', object.size);
-      Set.prototype.forEach.call(object, (item: unknown) => result.push(item));
-    } else if (object instanceof Date) {
-      result.push(Date.prototype.getTime.call(object));
-    } else if (ArrayBuffer.isView(object)) {
-      const bytes = new Uint8Array(object.buffer, object.byteOffset, object.byteLength);
-      result.push(bytes.length, ...bytes);
-    } else if (object instanceof ArrayBuffer) {
-      result.push(object.byteLength, ...new Uint8Array(object));
-    } else if (object instanceof WeakMap || object instanceof WeakSet) {
-      // Its entries cannot be listed, so an edit cannot be seen: a call that reaches one
-      // may have made one, and a new object here never compares equal. Not during a
-      // render, where `cache.set(key, compute())` fills a cache and reporting would loop.
-      result.push(isBuilding() && !isEffectInvocation() ? null : {});
-    }
+  if (isPlainSnapshotObject(object, proto)) return readPlainSnapshot(object, proto);
+  const result: unknown[] = [-1, object, proto];
+  hasForeignAccessors = true;
+  if (object instanceof Map) {
+    result.push('map', object.size);
+    Map.prototype.forEach.call(object, (value: unknown, key: unknown) => result.push(key, value));
+  } else if (object instanceof Set) {
+    result.push('set', object.size);
+    Set.prototype.forEach.call(object, (item: unknown) => result.push(item));
+  } else if (object instanceof Date) {
+    result.push(Date.prototype.getTime.call(object));
+  } else if (ArrayBuffer.isView(object)) {
+    const bytes = new Uint8Array(object.buffer, object.byteOffset, object.byteLength);
+    result.push(bytes.length, ...bytes);
+  } else if (object instanceof ArrayBuffer) {
+    result.push(object.byteLength, ...new Uint8Array(object));
+  } else if (object instanceof WeakMap || object instanceof WeakSet) {
+    // Its entries cannot be listed, so an edit cannot be seen: a call that reaches one
+    // may have made one, and a new object here never compares equal. Not during a
+    // render, where `cache.set(key, compute())` fills a cache and reporting would loop.
+    result.push(isBuilding() && !isEffectInvocation() ? null : {});
   }
   const keys = Reflect.ownKeys(object);
   result.push(keys.length);
@@ -758,20 +790,20 @@ function readSnapshot(object: object): unknown[] {
  */
 function checkBaseline(
   object: object,
-  prior: readonly unknown[],
+  prior: unknown[],
   changed: Set<object>,
   descend: ((child: unknown) => void) | null,
 ): void {
   if (
     !hasForeignAccessors
     && !hasProxyTargets
-    && verifiedEpoch.get(object) === foreignCheckEpoch
-    && prior.length >= 3
-    && prior[0] === object
-    && isPlainSnapshotObject(object, prior[1])
+    && prior[0] === foreignCheckEpoch
+    && prior.length >= 4
+    && prior[1] === object
+    && isPlainSnapshotObject(object, prior[2])
   ) {
     if (descend !== null) {
-      for (let pos = 3; pos < prior.length; pos += 5) {
+      for (let pos = 4; pos < prior.length; pos += 5) {
         const val = prior[pos + 4];
         if (val !== null && (typeof val === 'object' || typeof val === 'function')) descend(val);
       }
@@ -780,11 +812,11 @@ function checkBaseline(
   }
   try {
     const proto = Object.getPrototypeOf(object);
-    if (prior[0] === object && prior[1] === proto && isPlainSnapshotObject(object, proto)) {
+    if (prior[1] === object && prior[2] === proto && isPlainSnapshotObject(object, proto)) {
       const keys = Reflect.ownKeys(object);
-      const expectedLength = 3 + keys.length * 5;
-      let same = prior.length === expectedLength && prior[2] === keys.length;
-      for (let index = 0, pos = 3; index < keys.length; index++, pos += 5) {
+      const count = keys.length;
+      let same = prior.length === 4 + count * 5 && prior[3] === count;
+      for (let index = 0, pos = 4; index < count; index++, pos += 5) {
         const key = keys[index]!;
         const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
         const isData = 'value' in descriptor;
@@ -807,17 +839,20 @@ function checkBaseline(
       }
       if (!same) {
         changed.add(object);
-        baselines.set(object, snapshot(object));
+        const next = snapshotPlain(object, proto);
+        if (!hasForeignAccessors) next[0] = foreignCheckEpoch;
+        baselines.set(object, next);
+      } else if (!hasForeignAccessors) {
+        prior[0] = foreignCheckEpoch;
       }
-      if (!hasForeignAccessors) verifiedEpoch.set(object, foreignCheckEpoch);
       return;
     }
     hasForeignAccessors = true;
   } catch {
-    // Reflection threw (e.g. a revoked or hostile proxy): match `snapshot()`'s `[object]` fallback.
-    if (prior.length !== 1 || prior[0] !== object) {
+    // Reflection threw (e.g. a revoked or hostile proxy): match `snapshot()`'s `[-1, object]` fallback.
+    if (prior.length !== 2 || prior[1] !== object) {
       changed.add(object);
-      baselines.set(object, [object]);
+      baselines.set(object, [-1, object]);
     }
     return;
   }
@@ -1082,7 +1117,12 @@ function isPromiseLike(value: unknown): value is Promise<unknown> {
 }
 
 function differs(prior: readonly unknown[], after: readonly unknown[]): boolean {
-  return prior.length !== after.length || prior.some((value, i) => !Object.is(value, after[i]));
+  const len = prior.length;
+  if (len !== after.length) return true;
+  for (let i = 1; i < len; i++) {
+    if (!Object.is(prior[i], after[i])) return true;
+  }
+  return false;
 }
 
 /**
@@ -1155,8 +1195,9 @@ function makeTouchable(value: unknown): void {
 }
 
 function walkTouchable(value: object): void {
-  if (!hasForeignAccessors && !hasProxyTargets && verifiedEpoch.get(value) === foreignCheckEpoch && baselines.has(value)) {
-    return;
+  if (!hasForeignAccessors && !hasProxyTargets) {
+    const existing = baselines.get(value);
+    if (existing !== undefined && existing[0] === foreignCheckEpoch) return;
   }
   // One walk, one record of what it has seen, even across a proxy's target: a target that reaches
   // its proxy again is not walked again. What is handed is followed every time, and so is the
@@ -1172,30 +1213,36 @@ function walkTouchable(value: object): void {
     }
     if (isRefNode(object) || isHandle(object)) return;
     seen.add(object);
-    if (object instanceof WeakMap || object instanceof WeakSet || hostObject(object)) return;
+    if (object === globalThis) return;
     const isFn = typeof object === 'function';
     const alreadyKnown = !isFn && baselines.has(object);
     if (!forceFollow && (isFn || alreadyKnown)) return;
+    let proto: unknown;
+    let plain = false;
+    if (!isFn) {
+      try {
+        proto = Object.getPrototypeOf(object);
+        plain = (proto === objectProto || proto === arrayProto) && !ArrayBuffer.isView(object);
+      } catch {
+        proto = undefined;
+      }
+    }
+    if (!plain && (object instanceof WeakMap || object instanceof WeakSet || hostObject(object))) return;
     if (!isFn && !alreadyKnown) {
       // Register snapshot and descend into its children in a single descriptor pass.
-      const snap = snapshot(object);
+      const snap = plain ? snapshotPlain(object, proto) : snapshot(object);
       baselines.set(object, snap);
       const reference = new WeakRef(object);
       touchable.add(reference);
       forgetTouchable.register(object, reference);
-      try {
-        const proto = snap[1];
-        if (snap.length >= 3 && isPlainSnapshotObject(object, proto)) {
-          if (!hasForeignAccessors) verifiedEpoch.set(object, foreignCheckEpoch);
-          for (let pos = 3; pos < snap.length; pos += 5) {
-            if (typeof snap[pos + 3] === 'boolean') {
-              const child = snap[pos + 4];
-              if (child !== null && (typeof child === 'object' || typeof child === 'function')) walkOne(child, false);
-            }
+      if (plain && snap.length >= 4) {
+        if (!hasForeignAccessors) snap[0] = foreignCheckEpoch;
+        for (let pos = 4; pos < snap.length; pos += 5) {
+          if (typeof snap[pos + 3] === 'boolean') {
+            const child = snap[pos + 4];
+            if (child !== null && (typeof child === 'object' || typeof child === 'function')) walkOne(child, false);
           }
-          return;
         }
-      } catch {
         return;
       }
     }
@@ -1226,7 +1273,7 @@ function editTouchable(object: object, stored: readonly unknown[], apply: () => 
     apply();
     return;
   }
-  verifiedEpoch.delete(object);
+  before[0] = -1;
   for (const value of stored) makeTouchable(value);
   const untouched = !differs(before, snapshot(object));
   apply();
@@ -1313,6 +1360,7 @@ function changedTouchable(): Set<object> {
     }
   }
   const changed = new Set<object>();
+  // Re-evaluate after reading foreign sources: a getter/proxy trap there may have disposed roots.
   if (touchable.size <= SMALL_TOUCHABLE_LIMIT || !hasLiveRoots()) {
     for (const reference of touchable) {
       const object = reference.deref();
@@ -1334,8 +1382,18 @@ function changedTouchable(): Set<object> {
         checkBaseline(value, prior, changed, visit);
         return;
       }
-      if (isRefNode(value) || isHandle(value) || hostObject(value)) return;
-      if (!(value instanceof WeakMap || value instanceof WeakSet)) descendInto(value, visit);
+      if (value === globalThis || isRefNode(value) || isHandle(value)) return;
+      let plain = false;
+      if (typeof value !== 'function') {
+        try {
+          const proto = Object.getPrototypeOf(value);
+          plain = proto === objectProto || proto === arrayProto;
+        } catch {
+          plain = false;
+        }
+      }
+      if (!plain && (hostObject(value) || value instanceof WeakMap || value instanceof WeakSet)) return;
+      descendInto(value, visit);
     };
     for (const runtime of liveRuntimes) {
       const store = runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined;

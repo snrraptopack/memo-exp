@@ -320,6 +320,27 @@ export function emitPrintedFill(
   return { checked: written.map(({ index }) => index), values, view, body, writer };
 }
 
+const INVALID_ATTR_NAME = /[\0-\x20\x7F"'`/<> =]/u;
+
+/** Elements whose sole dynamic site is `class` or a single plain attribute skip ViewElement creation. */
+function directTagAttribute(
+  node: Extract<Template['nodes'][number], { kind: 'element' }>,
+  only: Site,
+): { readonly kind: 'class' } | { readonly kind: 'attr'; readonly name: string } | null {
+  if (node.tag === 'form' || node.tag === 'option' || only.kind !== 'attribute') return null;
+  if (only.name === 'class') {
+    return node.attributes.length === 0 ? { kind: 'class' } : null;
+  }
+  if (only.name === 'style' || only.name === 'action' || only.name.length === 0 || INVALID_ATTR_NAME.test(only.name)) {
+    return null;
+  }
+  const lower = only.name.toLowerCase();
+  for (const attr of node.attributes) {
+    if (attr.name.toLowerCase() === lower) return null;
+  }
+  return { kind: 'attr', name: only.name };
+}
+
 /**
  * The writer for `written` sites, or null when a site's write could change more than a start tag
  * or a text: a property (`value`, `innerHTML`, `textContent`) can set an element's children.
@@ -340,18 +361,32 @@ function emitPrintedWriter(
     else list.push(entry);
   }
 
-  // Elements without static template attributes or form handling whose sole dynamic
-  // site is `class` skip record creation and merge their open tag with the following static.
-  const classCuts = new Map<number, number>();
+  // Elements whose sole dynamic site is `class` (with no static attrs) or a single plain attribute
+  // skip ViewElement record reset/Map/openTag and merge their open tag with the following static.
+  // Unwritten non-form element cuts (e.g. `key` or `onClick` only) fold their static start tag
+  // directly into `statics` instead of resetting and printing a reusable ViewElement per row.
+  const activeCuts: ViewCut[] = [];
+  const directCuts = new Map<number, { readonly index: number; readonly attrName?: string }>();
   for (const cut of cuts) {
-    if (cut.text) continue;
+    if (cut.text) {
+      activeCuts.push(cut);
+      continue;
+    }
     const node = template.nodes[cut.node];
-    if (node === undefined || node.kind !== 'element' || node.attributes.length !== 0 || node.tag === 'form') continue;
     const entries = sitesByHole.get(cut.k);
-    if (entries?.length !== 1) continue;
+    if (entries === undefined || entries.length === 0) {
+      if (node !== undefined && node.kind === 'element' && node.tag === 'form') {
+        activeCuts.push(cut);
+      }
+      continue;
+    }
+    activeCuts.push(cut);
+    if (node === undefined || node.kind !== 'element') continue;
+    if (entries.length !== 1) continue;
     const only = entries[0]!;
-    if (only.site.kind === 'attribute' && only.site.name === 'class') {
-      classCuts.set(cut.k, only.index);
+    const direct = directTagAttribute(node, only.site);
+    if (direct !== null) {
+      directCuts.set(cut.k, direct.kind === 'class' ? { index: only.index } : { index: only.index, attrName: direct.name });
     }
   }
 
@@ -372,7 +407,7 @@ function emitPrintedWriter(
       texts.set(k, slotRef(index));
       continue;
     }
-    if (classCuts.has(k)) {
+    if (directCuts.has(k)) {
       continue;
     }
     const value = names.fresh('_value');
@@ -387,15 +422,20 @@ function emitPrintedWriter(
   }
 
   // Cut 0 at the root element always starts with an empty `statics[0]`, so omit it.
-  const parts: string[] = cuts.length > 0 && cuts[0]!.k === 0 && !cuts[0]!.text ? [] : [`${statics}[0]`];
-  cuts.forEach((cut, at) => {
+  const parts: string[] = activeCuts.length > 0 && activeCuts[0]!.k === 0 && !activeCuts[0]!.text ? [] : [`${statics}[0]`];
+  activeCuts.forEach((cut, at) => {
     if (cut.text) {
       // A text no site writes is an empty constant one.
       parts.push(`${text}(${texts.get(cut.k) ?? "''"})`, `${statics}[${at + 1}]`);
-    } else if (classCuts.has(cut.k)) {
-      parts.push(`${classTag}(${cut.k}, ${slotRef(classCuts.get(cut.k)!)}, ${at + 1})`);
+    } else if (directCuts.has(cut.k)) {
+      const entry = directCuts.get(cut.k)!;
+      parts.push(
+        entry.attrName === undefined
+          ? `${classTag}(${cut.k}, ${slotRef(entry.index)}, ${at + 1})`
+          : `${classTag}(${cut.k}, ${slotRef(entry.index)}, ${at + 1}, ${JSON.stringify(entry.attrName)})`,
+      );
     } else {
-      // A record no printed site writes (a key's, a listener's) prints its template's start tag.
+      // A form element without dynamic sites still needs openTag(markers) for submit guarding.
       parts.push(`${records.get(cut.k) ?? `${element}(${cut.k})`}.openTag(${markers})`, `${statics}[${at + 1}]`);
     }
   });
@@ -411,7 +451,7 @@ function emitPrintedWriter(
     });
   body.push(b.ReturnStatement({ argument }) as Statement);
   return {
-    cuts: cuts.map((cut) => cut.k),
+    cuts: activeCuts.map((cut) => cut.k),
     params: [values, statics, text, element, markers, classTag, offset],
     body,
   };

@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { calleeOf, callHanded, constructedProxy, constructHanded, methodOf, mutationTarget, observeMutation, observeOptional, touchedByForeign, watchForeign, watchMutationRoots } from '../src/mutation';
+import { calleeOf, callHanded, constructedProxy, constructHanded, methodOf, mutatedSince, mutationTarget, mutationTime, observeMutation, observeOptional, touchedByForeign, watchForeign, watchMutationRoots, watchShown } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -545,4 +545,118 @@ it('detects mutations across consecutive boundaries and getters while caching pl
     boundary(() => { withGetter.tag = 'b'; });
     expect(getterRow.notices).toBeGreaterThan(before3);
   });
+});
+
+it('skips unmounted watchForeign snapshots on large registries while tracking symbols and newly-defined globals', () => {
+  application(() => {
+    let detachedInspections = 0;
+    const detachedSnapshot = Array.from({ length: 120 }, (_, id) => new Proxy({ id }, {
+      ownKeys(target) {
+        detachedInspections++;
+        return Reflect.ownKeys(target);
+      },
+    }));
+    const sym = Symbol('flag');
+    const liveItem: Record<PropertyKey, unknown> = { label: 'init', [sym]: 1 };
+    let lateGlobal: { ready: boolean } | undefined;
+    const liveRow = owner('liveRow', () => liveItem);
+
+    watchForeign(() => [detachedSnapshot, lateGlobal]);
+    boundary(() => { touchedByForeign(liveItem); });
+    detachedInspections = 0;
+
+    // Unrelated boundary must not re-scan unmounted watchForeign snapshots.
+    boundary(() => {});
+    expect(detachedInspections).toBe(0);
+
+    // Symbol property mutations on live-rooted objects are still detected.
+    const beforeSym = liveRow.notices;
+    boundary(() => { liveItem[sym] = 2; });
+    expect(liveRow.notices).toBeGreaterThan(beforeSym);
+    expect(detachedInspections).toBe(0);
+
+    // A foreign global defined later is still registered and tracked.
+    lateGlobal = { ready: false };
+    const globalRow = owner('globalRow', () => lateGlobal);
+    boundary(() => {});
+    const beforeLate = globalRow.notices;
+    boundary(() => { lateGlobal!.ready = true; });
+    expect(globalRow.notices).toBeGreaterThan(beforeLate);
+    expect(detachedInspections).toBe(0);
+  });
+});
+
+it('stamps mutated watchForeign sources when watchShown is active on a large registry', () => {
+  application(() => {
+    const bulk = Array.from({ length: 100 }, (_, id) => ({ id }));
+    const unrelatedRoot = { x: 1 };
+    const foreignSource = { count: 0 };
+    owner('unrelated', () => unrelatedRoot);
+    const unwatch = watchShown(() => {});
+    try {
+      watchForeign(() => [foreignSource]);
+      boundary(() => { touchedByForeign(bulk); });
+
+      const before = mutationTime();
+      boundary(() => { foreignSource.count = 1; });
+      expect(mutatedSince(foreignSource, before)).toBe(true);
+    } finally {
+      unwatch();
+    }
+  });
+});
+
+it('keeps tracking touchable objects registered during large-registry mode after app disposal', () => {
+  const shared = { count: 0 };
+  const bulk = Array.from({ length: 100 }, (_, id) => ({ id }));
+
+  const first = createApplicationRuntime();
+  runWithApplicationRuntime(first, () => {
+    const local = { a: 1 };
+    owner('first-root', () => local);
+    boundary(() => {
+      touchedByForeign(bulk);
+      touchedByForeign(shared);
+    });
+  });
+  first.dispose();
+
+  const second = newRuntime();
+  let before = 0;
+  runWithApplicationRuntime(second, () => {
+    before = mutationTime();
+    boundary(() => { shared.count = 1; });
+  });
+  expect(mutatedSince(shared, before)).toBe(true);
+  expect(bulk.length).toBe(100);
+});
+
+it('detects mutations when a foreign-source getter disposes the only live application during boundary check', () => {
+  const shared = { count: 0 };
+  const bulk = Array.from({ length: 100 }, (_, id) => ({ id }));
+  const first = createApplicationRuntime();
+  let shouldDispose = false;
+
+  watchForeign(() => {
+    if (shouldDispose) {
+      shouldDispose = false;
+      first.dispose();
+    }
+    return [];
+  });
+
+  let before = 0;
+  runWithApplicationRuntime(first, () => {
+    const local = { a: 1 };
+    owner('only-root', () => local);
+    boundary(() => {
+      touchedByForeign(bulk);
+      touchedByForeign(shared);
+    });
+    before = mutationTime();
+    shouldDispose = true;
+    boundary(() => { shared.count = 1; });
+  });
+  expect(mutatedSince(shared, before)).toBe(true);
+  expect(bulk.length).toBe(100);
 });

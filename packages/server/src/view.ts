@@ -13,9 +13,9 @@
  * so a browser adopts it unchanged.
  */
 import type { DocumentLike, FlatRenderList, PreparedRange, PrintedRowBuffer, ServerView, TemplateNode, ViewDocument, ViewTemplate } from '@auwla/runtime';
-import { classValue, type Creations } from '@auwla/runtime/server';
+import { classValue, isAriaAttribute, isHtmlBooleanAttribute, textValue, type Creations } from '@auwla/runtime/server';
 import { getActiveEnvironment, ViewCond, ViewFused, ViewLeaf, ViewRegion, ViewRows } from '@auwla/runtime';
-import { escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
+import { assertAttributeName, escapeAttribute, escapeHtml, rawText, tagInfo, ViewElement, type ServerNode, type TagInfo } from './element-record';
 import { numbered, writingCreations } from './creation-numbers';
 import type { StreamNode } from './stream-regions';
 
@@ -461,11 +461,102 @@ function printedView(captured: CapturedRender, id: string | undefined, namespace
  * A written row's template as its writer takes it (`PrintedProgram.write`): the constant HTML
  * between its cuts, the suffix of its root's number, and a fresh record for an element's hole.
  */
+/** Precomputed open-tag pieces for an element whose sole dynamic site is one plain attribute. */
+export interface AttrTagPlan {
+  readonly bare: string;
+  readonly prefix: string;
+  readonly suffix: string;
+  readonly boolOpen: string;
+  readonly trueOpen: string;
+  readonly falseOpen: string;
+}
+
+/**
+ * Per-hole cache slot for `AttrTagPlan`. Structurally identical templates share one plan even when
+ * different writers bind different attributes to hole `k`, so cache hits must match both `attrName`
+ * and `nextStatic`. The first `(attrName, nextStatic)` pair sits inline with zero allocations; any
+ * additional pairs on a shared template spill into `extra`.
+ */
+export interface AttrTagCacheSlot {
+  readonly attrName: string;
+  readonly nextStatic: number;
+  readonly plan: AttrTagPlan;
+  extra?: Map<string, AttrTagPlan>;
+}
+
+export function cachedAttrTagMiss(
+  slots: (AttrTagCacheSlot | undefined)[],
+  k: number,
+  attrName: string,
+  nextStatic: number,
+  tag: string,
+  namespace: string,
+  statics: readonly string[],
+  nextStaticHtml: string,
+  info: TagInfo,
+  value: unknown,
+): string {
+  const slot = slots[k];
+  if (slot !== undefined) {
+    const key = `${nextStatic}\0${attrName}`;
+    let extra = slot.extra;
+    if (extra === undefined) slot.extra = extra = new Map();
+    let plan = extra.get(key);
+    if (plan === undefined) {
+      plan = buildAttrTagPlan(tag, namespace, statics, attrName, nextStaticHtml, info);
+      extra.set(key, plan);
+    }
+    return writeAttrTag(plan, value);
+  }
+  const plan = buildAttrTagPlan(tag, namespace, statics, attrName, nextStaticHtml, info);
+  slots[k] = { attrName, nextStatic, plan };
+  return writeAttrTag(plan, value);
+}
+
+export function buildAttrTagPlan(
+  tag: string,
+  namespace: string,
+  statics: readonly string[],
+  attrName: string,
+  nextStatic: string,
+  info?: TagInfo,
+): AttrTagPlan {
+  assertAttributeName(attrName);
+  const isHtml = namespace === HTML_NAMESPACE;
+  const attrKey = isHtml ? attrName.toLowerCase() : attrName;
+  const resolved = info ?? tagInfo(tag, namespace);
+  const staticOpen = statics.length === 0
+    ? resolved.open
+    : staticElement(tag, namespace, statics).openTag(false);
+  const openHead = staticOpen.slice(0, -1);
+  const bare = flat(staticOpen + nextStatic);
+  const prefix = flat(`${openHead} ${attrKey}="`);
+  const suffix = flat(`">${nextStatic}`);
+  const boolOpen = flat(`${openHead} ${attrKey}>${nextStatic}`);
+  const trueOpen = isHtml && isHtmlBooleanAttribute(attrName)
+    ? boolOpen
+    : flat(`${openHead} ${attrKey}="true">${nextStatic}`);
+  const falseOpen = isAriaAttribute(attrName)
+    ? flat(`${openHead} ${attrKey}="false">${nextStatic}`)
+    : bare;
+  return { bare, prefix, suffix, boolOpen, trueOpen, falseOpen };
+}
+
+export function writeAttrTag(plan: AttrTagPlan, value: unknown): string {
+  if (typeof value === 'number') return plan.prefix + value + plan.suffix;
+  if (typeof value === 'string') return value === '' ? plan.boolOpen : plan.prefix + escapeAttribute(value) + plan.suffix;
+  if (value == null) return plan.bare;
+  if (value === true) return plan.trueOpen;
+  if (value === false) return plan.falseOpen;
+  const text = textValue(value);
+  return text === '' ? plan.boolOpen : plan.prefix + escapeAttribute(text) + plan.suffix;
+}
+
 interface PrintPlan {
   readonly statics: readonly string[];
   readonly suffix: string;
   element(k: number): ViewElement;
-  classTag(k: number, value: unknown, nextStatic: number): string;
+  classTag(k: number, value: unknown, nextStatic: number, attrName?: string): string;
 }
 
 /** Each compiled view's plans by their cuts, made at a first written row: each set is checked. */
@@ -499,6 +590,8 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
     } else if ((segment.op === TEXT && segment.suffix === null || segment.op === OPEN && segment.plain) && segment.k === cuts[cut]) {
       cut++;
       statics.push('');
+    } else if (segment.op === OPEN && segment.plain && segment.info.tag !== 'form') {
+      statics[cut] += segment.open;
     } else {
       throw mismatch();
     }
@@ -511,6 +604,7 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
   const openNext: (string | undefined)[] = [];
   const classPrefix: (string | undefined)[] = [];
   const classSuffix: (string | undefined)[] = [];
+  const attrPlans: (AttrTagCacheSlot | undefined)[] = [];
   const plan: PrintPlan = {
     // Each row links these into the page: one piece each (`flat`).
     statics: flatStatics,
@@ -530,7 +624,26 @@ function printPlan(view: CompiledView, cuts: readonly number[]): PrintPlan {
       }
       return record;
     },
-    classTag(k, value, nextStatic) {
+    classTag(k, value, nextStatic, attrName) {
+      if (attrName !== undefined) {
+        const slot = attrPlans[k];
+        if (slot !== undefined && slot.attrName === attrName && slot.nextStatic === nextStatic) {
+          return writeAttrTag(slot.plan, value);
+        }
+        const hole = holes[k]!;
+        return cachedAttrTagMiss(
+          attrPlans,
+          k,
+          attrName,
+          nextStatic,
+          hole.tag,
+          hole.namespace,
+          hole.statics,
+          flatStatics[nextStatic]!,
+          infos[k] ??= tagInfo(hole.tag, hole.namespace),
+          value,
+        );
+      }
       if (value === '' || value == null || value === false) {
         const cached = openNext[nextStatic];
         if (cached !== undefined) return cached;
