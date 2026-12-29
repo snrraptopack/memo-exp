@@ -10,7 +10,7 @@ import { is } from 'yuku/utils';
 import { findAll, type Module } from '../syntax';
 import type { Site, Template } from '../plan';
 import { mappingCall } from '../../optimize/mapping-calls';
-import { copy, originOf } from './copy';
+import { copy, finishCopy, originOf } from './copy';
 import type { Names } from './names';
 import { expression as buildExpression, numberLiteral, statement } from './quote';
 import type { ViewCut, ViewHole } from './template';
@@ -93,6 +93,8 @@ export function printGuardedList(
   replacements: Map<Node, Node>,
   names: Names,
   runtime: string,
+  data?: string,
+  preSourceReplacements?: ReadonlyMap<Node, Node>,
 ): void {
   const guarded = replacements.get(call);
   // `presentSourceValue(whenSourceInputs(…), policy)`. A guard that also keeps the choices made in
@@ -101,13 +103,54 @@ export function printGuardedList(
   if (guarded === undefined || waits === undefined || !isRuntimeCall(waits, 'whenSourceInputs')) return;
   const own = findAll(waits, 'CallExpression').filter((node) => originOf(node) === call).at(-1);
   if (own === undefined || own === waits) return;
-  const printed = printedListCall(call, module, printedLists, replacements, names, runtime, own);
+  const printed = printedListCall(call, module, printedLists, replacements, names, runtime, own, data, preSourceReplacements);
   if (printed !== null) replacements.set(call, copy(guarded, new Map<Node, Node>([[own, printed]])));
 }
 
 function isRuntimeCall(node: Node, name: string): node is Extract<Node, { type: 'CallExpression' }> {
   return is.CallExpression(node) && is.MemberExpression(node.callee) && !node.callee.computed
     && is.Identifier(node.callee.property) && node.callee.property.name === name;
+}
+
+/**
+ * Whether `expr` contains only pure reads of `paramBindings`, literals, and
+ * side-effect-free operators (no calls, constructors, JSX, awaits, or outer bindings).
+ */
+function isPureParamExpression(
+  expr: Expression,
+  module: Module,
+  paramBindings: ReadonlySet<unknown>,
+): boolean {
+  let pure = true;
+  const disallowed = findAll(expr, [
+    'CallExpression',
+    'NewExpression',
+    'AwaitExpression',
+    'YieldExpression',
+    'JSXElement',
+    'JSXFragment',
+    'AssignmentExpression',
+    'UpdateExpression',
+    'TaggedTemplateExpression',
+    'FunctionExpression',
+    'ArrowFunctionExpression',
+    'ThisExpression',
+    'Super',
+    'MetaProperty',
+  ]);
+  if (disallowed.length > 0) return false;
+  for (const ident of findAll(expr, 'Identifier')) {
+    const parent = module.parentOf(ident);
+    if (is.MemberExpression(parent) && !parent.computed && parent.property === ident) continue;
+    if (is.Property(parent) && !parent.computed && parent.key === ident && !parent.shorthand) continue;
+    if (ident.name === 'undefined') continue;
+    const binding = module.referenceOf(ident)?.binding;
+    if (binding == null || !paramBindings.has(binding)) {
+      pure = false;
+      break;
+    }
+  }
+  return pure;
 }
 
 function printedListCall(
@@ -119,6 +162,8 @@ function printedListCall(
   runtime: string,
   /** The call as a guard holds it, whose items are read there. */
   guarded?: Extract<Node, { type: 'CallExpression' }>,
+  data?: string,
+  preSourceReplacements?: ReadonlyMap<Node, Node>,
 ): Expression | null {
   if (!is.CallExpression(call)) return null;
 
@@ -132,7 +177,60 @@ function printedListCall(
   let jsxBody: Node = callback.body;
   while (is.ParenthesizedExpression(jsxBody)) jsxBody = jsxBody.expression;
   const info = printedLists.get(jsxBody);
-  if (info === undefined || replacements.get(jsxBody) !== info.replacement) return null;
+  if (info === undefined) return null;
+
+  const isGuardedRow = replacements.get(jsxBody) !== info.replacement;
+  if (isGuardedRow) {
+    // When `sourceFlow` wrapped the row markup (e.g. an unresolved external import
+    // marked `#unknown = true`), emit a runtime fast path gated on `plainSourceArray`:
+    // when zero sources exist and `items` is a plain Array, capture rows directly into
+    // `createPrintedList` without per-row `whenSourceInputs` wrappers; otherwise run `guarded`.
+    if (guarded === undefined || data === undefined || mapped.form !== 'map' || !is.Identifier(mapped.items)) {
+      return null;
+    }
+    if (preSourceReplacements?.has(mapped.items)) return null;
+    const paramBindings = new Set(
+      callback.params.map((param) => module.bindings.find((b) => b.declarations[0] === param)).filter(Boolean),
+    );
+    if (paramBindings.size !== callback.params.length) return null;
+    if (!info.captured.every((expr) => isPureParamExpression(expr, module, paramBindings))) return null;
+
+    const buf = names.fresh('_buf');
+    const offset = names.fresh('_o');
+    const bodyStatements = info.captured.map((expr, index) => {
+      const slot = index === 0
+        ? buildExpression('$$buf[$$offset]', { buf, offset })
+        : buildExpression('$$buf[$$offset + $$index]', { buf, offset, index: numberLiteral(index) });
+      return b.ExpressionStatement({
+        expression: b.AssignmentExpression({
+          operator: '=',
+          left: slot as never,
+          right: copy(expr) as never,
+        }),
+      }) as Statement;
+    });
+    const captureArrow = b.ArrowFunctionExpression({
+      params: [b.Identifier({ name: buf }), b.Identifier({ name: offset }), ...callback.params.map((param) => copy(param) as never)],
+      body: b.BlockStatement({ body: bodyStatements }),
+      async: false,
+      expression: false,
+      generator: false,
+    });
+    const printed = buildExpression('$$runtime.createPrintedList($$items, false, $$program, $$stride, $$keyIndex, $$capture)', {
+      runtime,
+      items: copy(mapped.items),
+      program: info.program,
+      stride: numberLiteral(info.stride),
+      keyIndex: info.keyIndex === null ? b.Literal({ value: null, raw: 'null' }) : numberLiteral(info.keyIndex),
+      capture: finishCopy(captureArrow) as Expression,
+    });
+    return buildExpression('($$data.plainSourceArray($$items) ? $$printed : $$fallback)', {
+      data,
+      items: copy(mapped.items),
+      printed,
+      fallback: copy(guarded),
+    });
+  }
 
   const buf = names.fresh('_buf');
   const offset = names.fresh('_o');

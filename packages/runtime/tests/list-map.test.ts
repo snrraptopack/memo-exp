@@ -446,3 +446,28 @@ it('marks a reused result verified only until anything is edited', () => {
   mutationTarget({}, 'x', () => {}).value = 1;
   expect(takeVerified(first[1] as object)).toBe(false);
 });
+
+it('reuses all cached rows in linear time across 500-item reversal and mass prepend', () => {
+  const cache = createRowCache(false);
+  const rows = items(500);
+  const { calls, callback } = counted();
+  const initial = cache.map(rows, callback, undefined);
+  expect(calls.length).toBe(500);
+  calls.length = 0;
+
+  // Full reversal reuses every cached row with zero callback invocations.
+  const reversed = cache.map(rows.slice().reverse(), callback, undefined);
+  expect(calls.length).toBe(0);
+  expect(reversed.length).toBe(500);
+  for (let i = 0; i < 500; i++) {
+    expect(reversed[i]).toBe(initial[499 - i]);
+  }
+
+  // Mass prepend of 500 new items followed by the 500 existing items reuses all 500 existing rows.
+  const fresh = Array.from({ length: 500 }, (_, i) => ({ id: 1000 + i }));
+  const prepended = cache.map([...fresh, ...rows], callback, undefined);
+  expect(calls.length).toBe(500);
+  for (let i = 0; i < 500; i++) {
+    expect(prepended[500 + i]).toBe(initial[i]);
+  }
+});

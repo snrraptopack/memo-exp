@@ -6,6 +6,7 @@ import type { ResolvedValue } from './types';
 
 interface SourceOwner {
   readonly id: string | null;
+  readonly isText: boolean;
   sources: WeakSet<object> | null;
   bindings: Map<string, RetainedSource> | null;
 }
@@ -16,7 +17,16 @@ interface RetainedSource {
   readonly computation: ReturnType<typeof createComputation>;
 }
 
-const owners = new WeakMap<object, SourceOwner>();
+const SOURCE_OWNER = Symbol('auwla:source-owner');
+type OwnedFrameOwner = object & { [SOURCE_OWNER]?: SourceOwner };
+
+function ownerOf(frameOwner: object): SourceOwner | undefined {
+  return (frameOwner as OwnedFrameOwner)[SOURCE_OWNER];
+}
+
+function setOwner(frameOwner: object, owner: SourceOwner): void {
+  (frameOwner as OwnedFrameOwner)[SOURCE_OWNER] = owner;
+}
 
 function entityOwners(): Map<string, SourceOwner> {
   return getExtensionStore('aw:source-owners', () => new Map());
@@ -24,15 +34,17 @@ function entityOwners(): Map<string, SourceOwner> {
 
 /** Helpers and factories inherit the component that actually invoked them. */
 export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
-  if (!owners.has(frame.owner)) {
-    const created: SourceOwner = { id: owner, sources: null, bindings: null };
+  frame.sourceOwned = true;
+  if (ownerOf(frame.owner) === undefined) {
+    const isText = frame.store.runtime?.state.text !== undefined;
+    const created: SourceOwner = { id: owner, isText, sources: null, bindings: null };
 
-    owners.set(frame.owner, created);
+    setOwner(frame.owner, created);
 
     // Request-scoped text renders discard the whole runtime at dispose and never run imperative
     // handlers outside build frames, so registering a per-component cleanup just to clear
     // `entityOwners` would force `endTextPage` off its zero-cleanup fast path.
-    if (owner !== null && frame.store.runtime?.state.text === undefined) {
+    if (owner !== null && !isText) {
       const entities = entityOwners();
 
       entities.set(owner, created);
@@ -52,11 +64,14 @@ export function isSourceComputation(): boolean {
   return currentSourceFrame() !== null;
 }
 
-/** Topmost build frame when inside a source-owned computation, or null (single ALS lookup). */
+/** Topmost build frame when inside a source-owned computation, or null (single O(1) check). */
 export function currentSourceFrame(): BuildFrame | null {
   const top = currentBuildFrame();
-  for (let frame = top; frame !== null; frame = frame.previous) {
-    if (owners.has(frame.owner)) {
+  if (top === null) return null;
+  if (top.sourceOwned) return top;
+  for (let frame: BuildFrame | null = top; frame !== null; frame = frame.previous) {
+    if (ownerOf(frame.owner) !== undefined) {
+      top.sourceOwned = true;
       return top;
     }
   }
@@ -68,7 +83,7 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   let owner: SourceOwner | undefined;
 
   for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    owner = owners.get(frame.owner);
+    owner = ownerOf(frame.owner);
 
     if (owner !== undefined) {
       break;
@@ -123,7 +138,7 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   retained.inputs = inputs;
   (owner.bindings ??= new Map()).set(site, retained);
 
-  if (previous === undefined && owner.id !== null) {
+  if (previous === undefined && owner.id !== null && !owner.isText) {
     ownCleanup(owner.id, () => retained.computation.dispose());
   }
 
@@ -144,7 +159,7 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
   }
 
   for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const owner = owners.get(frame.owner);
+    const owner = ownerOf(frame.owner);
 
     if (owner === undefined) {
       continue;
@@ -178,7 +193,7 @@ export function describeSourceValue(key: string, create: () => unknown): ModuleS
     const scope = createBuildScope();
     const frame = scope.enter();
 
-    owners.set(frame.owner, { id: null, sources: null, bindings: null });
+    setOwner(frame.owner, { id: null, isText: false, sources: null, bindings: null });
 
     return scope.finish(frame, create()) as ResolvedValue<unknown>;
   });

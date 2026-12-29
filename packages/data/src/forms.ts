@@ -76,6 +76,7 @@ interface FormController<T> {
 }
 
 const controllers = new WeakMap<object, FormController<unknown>>();
+let hasFormSources = false;
 let nextFormExecutionId = 1;
 
 function message(cause: unknown): string {
@@ -282,6 +283,7 @@ function createForm<TFields, TResult>(
     get values() { return values; },
     submit,
   });
+  hasFormSources = true;
   controllers.set(form, controller as FormController<unknown>);
   if (server !== undefined) registerNativeFormAction(form, { path: server.path, instance: server.instance, submit });
   return form;
@@ -328,7 +330,7 @@ export function $forms<TFields, TResult>(
 }
 
 export function isFormSource(value: unknown): value is FormSource<unknown> {
-  return typeof value === 'object' && value !== null && controllers.has(value);
+  return hasFormSources && typeof value === 'object' && value !== null && controllers.has(value);
 }
 
 export function formSourceSnapshot<T>(form: FormSource<T>): ResourceSnapshot<FormSource<T>> {

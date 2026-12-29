@@ -1857,7 +1857,7 @@ export class TextView extends TextNode {
    */
   private placeList(k: number, slot: TextSlot, list: object, indexed: boolean): string | null {
     const time = mutationTime();
-    if (slot.list === list && slot.time === time) {
+    if (slot.list === list && (slot.time === time || FlatRenderList.of(list) !== undefined)) {
       const html = slot.written === null ? slot.html : slot.written.again();
       if (html !== null) return html;
     }
@@ -1900,10 +1900,13 @@ export class TextView extends TextNode {
     // Null for a text; undefined for what only a site can show: another list, a page, a value still waiting.
     const captures: (CapturedRender | null | undefined)[] = [];
     let places: number[] | null = null;
+    let firstFlatProgram: RenderProgram | null = null;
+    let allSameFlat = slot.rows === null && length > 0;
     for (let index = 0; index < length; index++) {
       if (!(index in list)) {
         // A hole shows nothing. The rows after it keep their place in the array as their identity.
         places ??= items.map((_item, at) => at);
+        allSameFlat = false;
         continue;
       }
       places?.push(index);
@@ -1913,8 +1916,72 @@ export class TextView extends TextNode {
         captured = capturedRender(item);
         if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
       }
+      if (allSameFlat) {
+        if (captured !== undefined && captured !== null
+          && (captured.key === undefined || captured.key === null || (typeof captured.key !== 'object' && typeof captured.key !== 'function'))) {
+          if (firstFlatProgram === null) {
+            if (captured.program.flat !== undefined) firstFlatProgram = captured.program;
+            else allSameFlat = false;
+          } else if (captured.program !== firstFlatProgram) {
+            allSameFlat = false;
+          }
+        } else {
+          allSameFlat = false;
+        }
+      }
       items.push(item);
       captures.push(captured);
+    }
+
+    // Fast path for fresh homogeneous flat-printed lists (common SSR initial render of
+    // `.map()` lists not lowered to `TextView.list()`): hoists `flatActive`, `try/finally`,
+    // `scope.first('r')`, and `printer.plan` outside the row loop while skipping `ownerIn`
+    // and `ensureRows` unless a row bails out.
+    if (allSameFlat && firstFlatProgram !== null) {
+      const flat = firstFlatProgram.flat!;
+      const plan = printer.plan(flat.template, flat.svg ? 'svg' : namespace);
+      const head = scope?.first('r');
+      const mark = `v${plan.roots[0]!}-->`;
+      const oneNode = plan.oneNode;
+      let html = '';
+      let last = -1;
+      let bailed = false;
+      this.left = null;
+      this.from = 0;
+      this.scratchCount = 0;
+      this.scratchSites ??= [];
+      this.flatActive = true;
+      try {
+        if (head === undefined) {
+          for (let at = 0; at < captures.length; at++) {
+            this.scratchCount = 0;
+            const written = flat.print(plan, this, captures[at]!.values, 0);
+            if (written === null) {
+              bailed = true;
+              break;
+            }
+            html += written;
+          }
+        } else {
+          for (let at = 0; at < captures.length; at++) {
+            this.scratchCount = 0;
+            const written = flat.print(plan, this, captures[at]!.values, 0);
+            if (written === null) {
+              bailed = true;
+              break;
+            }
+            html += (last === at - 1 && last !== -1 && oneNode ? NEXT_ROW : `${head}${at}${mark}`) + written;
+            last = oneNode ? at : -1;
+          }
+        }
+      } finally {
+        this.flatActive = false;
+      }
+      if (!bailed) {
+        if (head !== undefined) page.numbers!.cloned = true;
+        slot.rows = null;
+        return html;
+      }
     }
 
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
@@ -1972,7 +2039,13 @@ export class TextView extends TextNode {
         continue;
       }
       const { program, values, key } = captured;
-      const before = kept === null ? undefined : kept.take(identityOf(key, index));
+      const isObjectKey = key !== undefined && key !== null && (typeof key === 'object' || typeof key === 'function');
+      let rowIdentity: Identity | undefined;
+      if (kept !== null || isObjectKey) {
+        rowIdentity = identityOf(key, index);
+        if (isObjectKey && rows === null) rows = ensureRows(at);
+      }
+      const before = kept === null ? undefined : kept.take(rowIdentity!);
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
         numbers?.move(before, at);
@@ -2018,14 +2091,14 @@ export class TextView extends TextNode {
         rows = ensureRows(at);
         html += written;
         parts.push(entry.view);
-        rows.push({ identity: identityOf(key, index), number, program, entry });
+        rows.push({ identity: rowIdentity ?? identityOf(key, index), number, program, entry });
         instances = true;
         continue;
       }
       html += written;
       if (rows !== null) {
         parts.push(written);
-        rows.push({ identity: identityOf(key, index), number, program, entry: null });
+        rows.push({ identity: rowIdentity ?? identityOf(key, index), number, program, entry: null });
       }
     }
     slot.rows = instances ? rows : null;

@@ -6,11 +6,12 @@ import {
   getActiveApplicationRuntime,
   getExtensionStore,
   publishVersions,
+  runSyncInApplicationRuntime,
   runWithApplicationRuntime,
   tracking,
   trackRead,
 } from '@auwla/runtime';
-import { getActiveDataRuntime } from './active-runtime';
+import { getActiveDataRuntime, hasExternalDataSources } from './active-runtime';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
 import {
   disposeFetchResource,
@@ -34,6 +35,7 @@ import type {
   TrackedValue,
 } from './types';
 import {
+  hasModuleSources,
   isModuleSourceRef,
   resolveModuleSource,
   type ModuleSourceRef,
@@ -221,7 +223,7 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
 
     // The resource itself, so an explicit one, which is not a source, is followed too.
     created.disconnect = observeResource(resource, () => {
-      runWithApplicationRuntime(runtime, () => {
+      const notify = () => {
         const next = sourceView(resource as FetchResource<unknown>);
         const keys = [created.statusKey];
 
@@ -240,14 +242,21 @@ function trackResourceRead(resource: FetchResource<unknown>, read: SourceRead): 
         // A page written as text evaluates what read this again anyway (above).
         const { text } = runtime.state;
         if (settling && text !== undefined) text.clock--;
-      });
+      };
+      // Text SSR uses NOOP_SCHEDULER and advances synchronously, so no microtask
+      // needs AsyncLocalStorage propagation; view/streaming/browser modes still do.
+      if (runtime.state.text !== undefined) runSyncInApplicationRuntime(runtime, notify);
+      else runWithApplicationRuntime(runtime, notify);
     });
 
     // Runtime disposal releases subscriptions, while an unreachable local source
     // and its dependency can be collected before the application itself leaves.
-    const reference = new WeakRef(created);
-
-    registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
+    // On a request-scoped text render with no module/external sources, the resource
+    // belongs to this request's DataRuntime and dies with the render.
+    if (text === undefined || hasModuleSources() || hasExternalDataSources()) {
+      const reference = new WeakRef(created);
+      registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
+    }
     dependency = created;
   }
 

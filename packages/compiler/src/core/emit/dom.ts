@@ -307,7 +307,7 @@ export function emitDom(plan: ModulePlan, options: CompileModulesOptions, routeS
     for (const component of plan.components.values()) {
       for (const site of component.sites) {
         if (site.kind === 'text' && site.spread !== true && component.convertingSites?.has(site.expression) !== true) {
-          printGuardedList(site.expression, module, printedLists, replacements, names, runtime);
+          printGuardedList(site.expression, module, printedLists, replacements, names, runtime, data, shared.replacements);
         }
       }
     }

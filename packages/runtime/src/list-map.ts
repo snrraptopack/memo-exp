@@ -129,6 +129,7 @@ class Rows {
 class RowMatcher {
   private offset = 0;
   private end: number;
+  private misses = 0;
   private skippedOne: Row | null = null;
   private skipped: Rows | null = null;
 
@@ -149,6 +150,14 @@ class RowMatcher {
     this.skipped.put(row);
   }
 
+  private flushRemaining(): void {
+    const previous = this.previous!;
+    for (let i = this.offset; i < this.end; i++) {
+      this.putSkipped(previous[i]!);
+    }
+    this.offset = this.end;
+  }
+
   take(item: unknown): Row | undefined {
     if (this.skippedOne !== null && (this.skippedOne.item === item || Object.is(this.skippedOne.item, item))) {
       const hit = this.skippedOne;
@@ -164,6 +173,7 @@ class RowMatcher {
       this.offset++;
       return first;
     }
+
     if (this.offset + 1 < this.end) {
       const second = this.previous[this.offset + 1]!;
       if (second.item === item || Object.is(second.item, item)) {
@@ -173,12 +183,17 @@ class RowMatcher {
       }
     }
 
-    // Look ahead without eagerly flushing `previous` into a Map: a newly inserted
-    // front item (not present at all) or a tail element moved to the front
-    // (`hit === end - 1`) leaves `offset` untouched so the remaining ordered run
-    // still hits `previous[offset]` in O(1) with zero Map allocations.
+    // Allow one non-local scan so single front insertion (`insertFirst`) or
+    // tail-to-front move skips building a Map; on repeated misses, reversals, or
+    // shuffles, index the remaining rows once so matching stays strictly O(N).
+    if (this.misses > 0) {
+      this.flushRemaining();
+      return this.skipped?.take(item);
+    }
+    this.misses++;
+
     let hit = -1;
-    for (let i = this.offset + 1; i < this.end; i++) {
+    for (let i = this.offset + 2; i < this.end; i++) {
       const row = this.previous[i]!;
       if (row.item === item || Object.is(row.item, item)) {
         hit = i;

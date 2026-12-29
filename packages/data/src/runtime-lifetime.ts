@@ -165,10 +165,6 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
   followers.add(follow);
   /** Whether any request is under way. One that a provider did not tell of is found when no other is left. */
   const look = (): boolean => running > 0 ? dataRuntimeWaits(runtime) : followAll();
-  /** What comes from memory is here before the host does anything else, and needs no timer. */
-  const turns = async (): Promise<void> => {
-    for (let turn = 0; turn < TURNS_WITHOUT_TIMER && running > 0; turn++) await null;
-  };
 
   return {
     async next() {
@@ -181,7 +177,7 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
           ended = 0;
           return 'progress';
         }
-        await turns();
+        for (let turn = 0; turn < TURNS_WITHOUT_TIMER && running > 0; turn++) await null;
         if (ended === 0 && running > 0) {
           const left = deadline - performance.now();
           if (left <= 0) return 'timeout';
@@ -192,7 +188,7 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
           wake = null;
           if (ended === 0) return 'timeout';
           // Others can end in the same turn of the host, and one evaluation shows them all.
-          await turns();
+          for (let turn = 0; turn < TURNS_WITHOUT_TIMER && running > 0; turn++) await null;
         }
         if (ended > 0) {
           ended = 0;
