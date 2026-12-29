@@ -23,7 +23,7 @@ import {
   type RequestScope,
 } from './http-router';
 import { makeServerPageFetch } from './handler-results';
-import { fetchInitMeta, forwardedHeaders, hasForwardedHeaders, InnerRequest, pageRequests, signalOf } from './inner-request';
+import { fetchInitMeta, forwardedHeaders, hasForwardedHeaders, InnerRequest, pageRequests, signalOf, signalOfTwo } from './inner-request';
 import { hostText, textResponse } from './json-check';
 import { renderForDocument } from './render';
 import {
@@ -356,46 +356,41 @@ function createServerFetch<
 ): typeof globalThis.fetch {
   const routes = (pathname: string, method: string): boolean =>
     router.matches(pathname, method) || router.allowedMethods(pathname).length > 0;
-  /** The request for one of the application's own routes, or `undefined` for anything else. */
-  const ownRequest = (input: RequestInfo | URL, init: RequestInit | undefined): Request | undefined => {
-    if (typeof input !== 'string' || init === undefined || !PLAIN_PATH.test(input)) return undefined;
-    const query = input.indexOf('?');
-    const inner = InnerRequest.of(parent.url.origin + input, parent.request, init);
-    return inner !== undefined && routes(query === -1 ? input : input.slice(0, query), inner.method) ? inner : undefined;
-  };
   return ((input, init) => {
     let matchedPath: string | undefined;
-    let request = ownRequest(input, init);
-    if (request !== undefined) {
-      const query = (input as string).indexOf('?');
-      const raw = query === -1 ? (input as string) : (input as string).slice(0, query);
-      if (raw.length === 1 || !raw.endsWith('/')) matchedPath = raw;
-    } else if (typeof input === 'string' && PLAIN_PATH.test(input)) {
+    let request: Request;
+    if (typeof input === 'string' && PLAIN_PATH.test(input)) {
       const query = input.indexOf('?');
       const pathname = query === -1 ? input : input.slice(0, query);
-      const method = (init?.method ?? 'GET').toUpperCase();
       const fullUrl = parent.url.origin + input;
-      const meta = fetchInitMeta(init);
-      const ownHeaders = meta !== undefined ? meta.headers : init?.headers;
-      const signal = signalOf([parent.request.signal, init?.signal]);
-      if (!routes(pathname, method)) {
-        return hostFetch(new Request(fullUrl, {
-          ...init,
-          ...(ownHeaders === undefined ? {} : { headers: ownHeaders }),
+      const inner = init === undefined ? undefined : InnerRequest.of(fullUrl, parent.request, init);
+      if (inner !== undefined && routes(pathname, inner.method)) {
+        request = inner;
+        if (pathname.length === 1 || !pathname.endsWith('/')) matchedPath = pathname;
+      } else {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const meta = fetchInitMeta(init);
+        const ownHeaders = meta !== undefined ? meta.headers : init?.headers;
+        const signal = signalOfTwo(parent.request.signal, init?.signal);
+        if (!routes(pathname, method)) {
+          return hostFetch(new Request(fullUrl, {
+            ...init,
+            ...(ownHeaders === undefined ? {} : { headers: ownHeaders }),
+            ...(signal === undefined ? {} : { signal }),
+          }));
+        }
+        if (pathname.length === 1 || !pathname.endsWith('/')) matchedPath = pathname;
+        // Single Request allocation with forwarded headers when needed (skip Headers allocation if both are empty).
+        const headers = ownHeaders !== undefined || hasForwardedHeaders(parent.request)
+          ? forwardedHeaders(ownHeaders, parent.request)
+          : undefined;
+        request = new Request(fullUrl, {
+          method,
+          ...(init?.body === undefined ? {} : { body: init.body }),
+          ...(headers === undefined ? {} : { headers }),
           ...(signal === undefined ? {} : { signal }),
-        }));
+        });
       }
-      if (pathname.length === 1 || !pathname.endsWith('/')) matchedPath = pathname;
-      // Single Request allocation with forwarded headers when needed (skip Headers allocation if both are empty).
-      const headers = ownHeaders !== undefined || hasForwardedHeaders(parent.request)
-        ? forwardedHeaders(ownHeaders, parent.request)
-        : undefined;
-      request = new Request(fullUrl, {
-        method,
-        ...(init?.body === undefined ? {} : { body: init.body }),
-        ...(headers === undefined ? {} : { headers }),
-        ...(signal === undefined ? {} : { signal }),
-      });
     } else {
       const url = new URL(
         input instanceof Request ? input.url : String(input),

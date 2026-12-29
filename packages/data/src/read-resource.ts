@@ -36,11 +36,19 @@ export class ReadStore {
   }
 }
 
+const INITIAL_PENDING_SNAPSHOT: ResourceSnapshot<never> = Object.freeze({
+  data: undefined,
+  error: null,
+  status: 'pending',
+  pending: true,
+  refreshing: false,
+});
+
 class ReadController<T> {
   // Created on first subscription: text SSR follows readiness via ReadStore, not per-source listeners.
   private _notifier: SnapshotNotifier<ResourceSnapshot<T>> | null = null;
   readonly store: ReadStore;
-  operationId = `read-${nextReadId++}`;
+  private _operationId: string | undefined = undefined;
   disposed = false;
   status: ResourceSnapshot<T>['status'] = 'pending';
   data: T | undefined;
@@ -61,7 +69,11 @@ class ReadController<T> {
     this.promise = promise;
     this.replay = replay;
     store.controllers.add(this as ReadController<unknown>);
-    void this.observe(promise, this.generation);
+    this.observe(promise, this.generation, true);
+  }
+
+  get operationId(): string {
+    return (this._operationId ??= `read-${nextReadId++}`);
   }
 
   subscribe(listener: ResourceListener<T>): () => void {
@@ -73,17 +85,25 @@ class ReadController<T> {
   }
 
   snapshot(): ResourceSnapshot<T> {
-    return this.cachedSnapshot ??= Object.freeze({
+    if (this.cachedSnapshot !== null) return this.cachedSnapshot;
+    if (this.status === 'pending' && this.data === undefined && this.error === null && this.pending && !this.refreshing) {
+      return (this.cachedSnapshot = INITIAL_PENDING_SNAPSHOT as ResourceSnapshot<T>);
+    }
+    return (this.cachedSnapshot = Object.freeze({
       data: this.data,
       error: this.error,
       status: this.status,
       pending: this.pending,
       refreshing: this.refreshing,
-    });
+    }));
   }
 
-  private observe(promise: PromiseLike<T>, generation: number): Promise<T> {
-    const work = Promise.resolve(promise).then(
+  private observe(promise: PromiseLike<T>, generation: number, swallowRejection = false): Promise<T> {
+    // Native Promise instances satisfy Promise.resolve(p) === p without an extra wrapper call.
+    const base = promise !== null && typeof promise === 'object' && (promise as { constructor?: unknown }).constructor === Promise
+      ? (promise as Promise<T>)
+      : Promise.resolve(promise);
+    const work = base.then(
       result => {
         this.store.active.delete(work);
         if (!this.disposed && generation === this.generation) {
@@ -108,19 +128,20 @@ class ReadController<T> {
           this.cachedSnapshot = null;
           this.notify();
         }
-        throw error;
+        if (!swallowRejection) throw error;
+        return undefined as T;
       },
     );
     this.store.active.add(work);
     this.store.started?.(work);
-    void work.catch(() => {});
+    if (!swallowRejection) void work.catch(() => {});
     return work;
   }
 
   replace(promise: PromiseLike<T>, replay = this.replay): Promise<T> {
     if (this.disposed) return Promise.reject(new Error('Cannot rebind a disposed read source'));
     this.generation++;
-    this.operationId = `read-${nextReadId++}`;
+    this._operationId = undefined;
     this.promise = promise;
     this.replay = replay;
     this.refreshing = this.status === 'success';
@@ -261,6 +282,11 @@ export function readResourceSnapshot<T>(resource: FetchResource<T>): ResourceSna
 /** Live internal state without freezing a copy: read many times during render readiness checks. */
 export function readResourcePayloadSnapshot<T>(resource: FetchResource<T>): ResourceSnapshot<T> {
   return controller(resource) as unknown as ResourceSnapshot<T>;
+}
+
+/** Single-WeakMap lookup returning the live payload snapshot when `value` is a `$read` handle. */
+export function tryReadResourcePayloadSnapshot(value: object): ResourceSnapshot<unknown> | undefined {
+  return hasReadResources ? (controllers.get(value) as unknown as ResourceSnapshot<unknown> | undefined) : undefined;
 }
 
 export function readResourceOperationId<T>(resource: FetchResource<T>): string {

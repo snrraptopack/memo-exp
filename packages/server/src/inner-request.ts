@@ -57,6 +57,16 @@ export function signalOf(signals: readonly (AbortSignal | null | undefined)[]): 
   return given.length < 2 ? given[0] : AbortSignal.any(given);
 }
 
+/** Zero-allocation 2-signal specialization of `signalOf` for in-memory `$fetch`. */
+export function signalOfTwo(
+  first: AbortSignal | null | undefined,
+  second: AbortSignal | null | undefined,
+): AbortSignal | undefined {
+  if (first === undefined || first === null) return second ?? undefined;
+  if (second === undefined || second === null || second === first) return first;
+  return AbortSignal.any([first, second]);
+}
+
 export class InnerRequest {
   readonly #url: string;
   readonly #method: 'GET' | 'HEAD';

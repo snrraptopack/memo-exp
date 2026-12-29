@@ -139,15 +139,15 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
   let wake: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  const over = (): void => {
+    running--;
+    ended++;
+    wake?.();
+  };
   const follow = (work: Promise<unknown>): void => {
     if (known.has(work)) return;
     known.add(work);
     running++;
-    const over = (): void => {
-      running--;
-      ended++;
-      wake?.();
-    };
     work.then(over, over);
   };
   const followAll = (): boolean => {
@@ -170,8 +170,8 @@ export function followDataRuntimeSources(runtime: object, timeoutMs: number): Da
     async next() {
       for (;;) {
         // Resource completion and derived callbacks can enqueue another request.
-        await Promise.resolve();
-        await Promise.resolve();
+        await undefined;
+        await undefined;
         if (!look()) {
           if (ended === 0) return 'idle';
           ended = 0;

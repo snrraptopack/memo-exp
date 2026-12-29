@@ -1598,4 +1598,70 @@ describe('server views', () => {
       expect(text.html).toContain('class="leaf"');
     }
   });
+
+  it('disposes transient child $fetch sources on mid-render branch unmount during text SSR', async () => {
+    const { compileModules } = await import('@auwla/compiler');
+    const runtimeServer = await import('@auwla/runtime/server');
+    const dataMod = await import('@auwla/data');
+    const dataInternal = await import('@auwla/data/internal');
+    const { render: renderApp } = await import('../src/render');
+
+    const source = `
+      import { $fetch, $track } from '@auwla/data';
+      function SlowChild() {
+        const never = $fetch<string>('/api/never');
+        return <p>{never}</p>;
+      }
+      export function Page() {
+        const flag = $fetch<{ show: boolean }>('/api/flag');
+        const show = $track(flag).pending ? true : flag.show;
+        return <main>{show ? <SlowChild /> : <span>done</span>}</main>;
+      }
+    `;
+    const compiled = compileModules(
+      { './TransientUnmount.tsx': source },
+      { entries: ['./TransientUnmount.tsx'], routedEnvironment: 'server', runtimePath: '@auwla/runtime', resolveImport: () => false },
+    )['./TransientUnmount.tsx']!;
+    const body = compiled
+      .replace(/^import [^\n]+$/gm, '')
+      .replace(/export function /g, 'function ')
+      + '\nreturn { Page };';
+    const App = new Function('_MD', '_data', '$fetch', '$track', body)(
+      runtimeServer,
+      dataInternal,
+      dataMod.$fetch,
+      dataMod.$track,
+    ) as { Page: ServerComponent };
+
+    let neverStarted = false;
+    let neverAborted = false;
+    const customFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/flag')) {
+        return new Promise((resolve) => {
+          setTimeout(() => resolve(new Response(JSON.stringify({ show: false }), {
+            headers: { 'content-type': 'application/json' },
+          })), 5);
+        });
+      }
+      neverStarted = true;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          neverAborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+
+    const result = await renderApp(App.Page, {
+      mode: 'resolve',
+      text: true,
+      timeout: 500,
+      fetch: customFetch,
+    });
+    expect(neverStarted).toBe(true);
+    expect(result.settlement.status).toBe('complete');
+    expect(neverAborted).toBe(true);
+    expect(result.html.replace(/<!--.*?-->/g, '')).toBe('<main><span>done</span></main>');
+  });
 });

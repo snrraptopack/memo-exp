@@ -68,21 +68,26 @@ function holdsPlainJson(value: object, ancestors: object[]): boolean {
 const answers = new WeakMap<object, string>();
 const ANSWER = Symbol.for('auwla:answer');
 
+async function readAnswerText(response: Response): Promise<unknown> {
+  const text = await response.text();
+  const data: unknown = JSON.parse(text);
+  if (data !== null && typeof data === 'object') answers.set(data, text);
+  return data;
+}
+
 /** `response.json()`, keeping the text. A stand-in for a response, as a test's `fetch` gives, may only have `json`. */
-async function readAnswer(response: Response): Promise<unknown> {
+function readAnswer(response: Response): unknown {
   if (typeof response.text !== 'function') return response.json();
   // The page's own server function answered in the process, with the value as JSON carries it
-  // (`answerToPage`, `server/src/handler-results.ts`).
+  // (`answerToPage`, `server/src/handler-results.ts`). Returning it synchronously skips two
+  // unnecessary microtask hops on every in-process SSR `$fetch`.
   const own = Reflect.get(response, ANSWER) as { readonly data: object; readonly text: string } | undefined;
   if (own !== undefined && !response.bodyUsed) {
     Reflect.deleteProperty(response, ANSWER);
     answers.set(own.data, own.text);
     return own.data;
   }
-  const text = await response.text();
-  const data: unknown = JSON.parse(text);
-  if (data !== null && typeof data === 'object') answers.set(data, text);
-  return data;
+  return readAnswerText(response);
 }
 
 /** Whether a text starts as one written for people does: with space after its first bracket or name. */

@@ -166,8 +166,13 @@ function settleAbandoned(store: BuildStore, stop: BuildFrame | null): void {
   for (let frame = store.current; frame !== null && frame !== stop; frame = frame.previous) {
     // Recovery can run after a retry has already mounted the same id.
     const entity = frame.setupEntity;
-    if (entity !== undefined && getEntity(entity.id) === entity) {
-      unregisterSubtree(entity.id);
+    if (entity !== undefined) {
+      if (getEntity(entity.id) === entity) {
+        unregisterSubtree(entity.id);
+      } else {
+        const abandon = (entity as Entity & { abandonTransient?(): void }).abandonTransient;
+        if (typeof abandon === 'function') abandon.call(entity);
+      }
     }
     frame.onAbandon?.();
   }

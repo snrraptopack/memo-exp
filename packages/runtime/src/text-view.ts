@@ -2569,15 +2569,48 @@ export class ComponentView extends TextView implements Entity, RenderOwner {
     }
   }
 
+  /** Disposers needed only if this view unmounts mid-render (request-scoped sources are otherwise
+   * disposed wholesale by `DataRuntime.clear()` after `endTextPage`). */
+  private midDisposers: (() => void) | (() => void)[] | null = null;
+
+  /** @internal Register a disposer that runs on mid-render unmount without forcing `endTextPage` off its zero-cleanup path. */
+  ownTransient(disposer: () => void): void {
+    const existing = this.midDisposers;
+    if (existing === null) this.midDisposers = disposer;
+    else if (typeof existing === 'function') this.midDisposers = [existing, disposer];
+    else existing.push(disposer);
+  }
+
+  /** @internal Drain transient source disposers if setup throws and is abandoned before attaching. */
+  abandonTransient(): void {
+    const transient = this.midDisposers;
+    this.midDisposers = null;
+    if (transient === null) return;
+    if (typeof transient === 'function') transient();
+    else for (let i = transient.length - 1; i >= 0; i--) transient[i]!();
+  }
+
   override release(): void {
     super.release();
     this.waiting = null;
     this.prevWaitReceiver = null;
+    this.midDisposers = null;
   }
 
   override finish(errors: unknown[]): void {
     if (this.ended) return;
+    const transient = this.midDisposers;
+    this.midDisposers = null;
     super.finish(errors);
+    if (transient !== null) {
+      if (typeof transient === 'function') {
+        try { transient(); } catch (error) { errors.push(error); }
+      } else {
+        for (let i = transient.length - 1; i >= 0; i--) {
+          try { transient[i]!(); } catch (error) { errors.push(error); }
+        }
+      }
+    }
     endOwner(this.id, errors);
   }
 }

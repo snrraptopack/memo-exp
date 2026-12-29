@@ -8,7 +8,10 @@ import {
   fetchResourceUpdates,
   isFetchResource,
 } from '../src/resource';
-import { isReadResource } from '../src/read-resource';
+import { isReadResource, readResourceOperationId, readResourceSnapshot } from '../src/read-resource';
+import { isModuleSourceRef } from '../src/transparent-module';
+import { isResolvedSource, readOrTrackSourceValue, tryResolvedValueSnapshot } from '../src/transparent';
+import { decodeResponse } from '../src/request';
 import type {
   FetchResource,
   StandardSchemaV1,
@@ -495,5 +498,98 @@ describe('$fetch', () => {
 
     disposeFetchResource(fetched);
     client.clear();
+  });
+
+  it('preserves frozen snapshots, lazy unique operationIds, custom thenables, and rejection semantics on $read', async () => {
+    const client = createDataRuntime();
+    let rejectFirst!: (reason: unknown) => void;
+    const firstPromise = new Promise<number>((_resolve, reject) => { rejectFirst = reject; });
+    let attempt = 0;
+    const read = client.$read<number>(firstPromise, () => {
+      attempt++;
+      if (attempt === 1) return Promise.reject(new Error('replay failed'));
+      // Custom non-Promise thenable
+      return {
+        then(onFulfilled) {
+          return Promise.resolve(onFulfilled ? onFulfilled(99) : (99 as never));
+        },
+      };
+    });
+
+    const pendingSnap = readResourceSnapshot(read);
+    expect(Object.isFrozen(pendingSnap)).toBe(true);
+    expect(pendingSnap).toEqual({
+      data: undefined,
+      error: null,
+      status: 'pending',
+      pending: true,
+      refreshing: false,
+    });
+    const firstOpId = readResourceOperationId(read);
+    expect(firstOpId).toMatch(/^read-\d+$/);
+    expect(readResourceOperationId(read)).toBe(firstOpId);
+
+    rejectFirst(new Error('initial boom'));
+    await settled(read);
+    expect(read.status).toBe('error');
+    expect(read.error).toBeInstanceOf(RequestError);
+    expect(read.error?.message).toBe('initial boom');
+    expect(Object.isFrozen(readResourceSnapshot(read))).toBe(true);
+
+    // refresh() must still reject for callers awaiting it, and rotate operationId
+    await expect(read.refresh()).rejects.toMatchObject({ message: 'replay failed' });
+    const secondOpId = readResourceOperationId(read);
+    expect(secondOpId).not.toBe(firstOpId);
+
+    // Custom non-Promise thenable resolves cleanly
+    await expect(read.refresh()).resolves.toBe(99);
+    expect(read.status).toBe('success');
+    expect(read.data).toBe(99);
+    expect(Object.isFrozen(readResourceSnapshot(read))).toBe(true);
+
+    client.clear();
+  });
+
+  it('never invokes Proxy get or getPrototypeOf traps during module/source lookups', () => {
+    const hostile = new Proxy({}, {
+      get() {
+        throw new Error('get trap should not run');
+      },
+      getPrototypeOf() {
+        throw new Error('getPrototypeOf trap should not run');
+      },
+    });
+    expect(() => isModuleSourceRef(hostile)).not.toThrow();
+    expect(isModuleSourceRef(hostile)).toBe(false);
+    expect(() => isResolvedSource(hostile)).not.toThrow();
+    expect(isResolvedSource(hostile)).toBe(false);
+    expect(() => tryResolvedValueSnapshot(hostile)).not.toThrow();
+    expect(tryResolvedValueSnapshot(hostile)).toBeUndefined();
+    expect(() => readOrTrackSourceValue(hostile)).not.toThrow();
+    expect(readOrTrackSourceValue(hostile)).toBe(hostile);
+  });
+
+  it('handles falsy values, synchronous throws, AbortError, and async rejections in decodeResponse fast path', async () => {
+    const okJson = new Response('null', { status: 200, headers: { 'content-type': 'application/json' } });
+    expect(decodeResponse(okJson, undefined, () => null)).toBeNull();
+    expect(decodeResponse(okJson, undefined, () => false)).toBe(false);
+    expect(decodeResponse(okJson, undefined, () => 0)).toBe(0);
+    expect(decodeResponse(okJson, undefined, () => '')).toBe('');
+
+    await expect(
+      decodeResponse(okJson, undefined, () => { throw new SyntaxError('bad json'); }) as Promise<unknown>,
+    ).rejects.toMatchObject({ kind: 'decode', status: 200 });
+
+    const abortError = new DOMException('aborted', 'AbortError');
+    await expect(
+      decodeResponse(okJson, undefined, () => { throw abortError; }) as Promise<unknown>,
+    ).rejects.toBe(abortError);
+
+    await expect(
+      decodeResponse(okJson, undefined, () => Promise.reject(new SyntaxError('async bad json'))) as Promise<unknown>,
+    ).rejects.toMatchObject({ kind: 'decode', status: 200 });
+
+    const noContent = new Response(null, { status: 204, headers: { 'content-type': 'application/json' } });
+    await expect(decodeResponse(noContent, undefined, () => ({ shouldNotRun: true })) as Promise<unknown>).resolves.toBeUndefined();
   });
 });
