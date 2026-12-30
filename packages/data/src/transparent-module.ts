@@ -22,7 +22,7 @@
 
 import { getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
-import { markKnownSourceObject } from './global-controllers';
+import { markKnownSourceObject, sourceOrigins } from './global-controllers';
 import { installActiveDataRestoration } from './active-restoration';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
 import type { FetchOptions, FetchResource, ResolvedValue } from './types';
@@ -50,11 +50,6 @@ interface CachedInstance {
 
 const describedSources = new Map<string, DescribedSource>();
 
-/** Whether any module-scope source description has been registered in this process. */
-export function hasModuleSources(): boolean {
-  return describedSources.size > 0;
-}
-
 /**
  * Register (or replace) the factory for a module-scope source. Called by the
  * compiled declaration; replacing an existing factory bumps the description
@@ -66,6 +61,7 @@ export function describeModuleSource<T>(
   create: () => ResolvedValue<T>,
 ): void {
   const existing = describedSources.get(key);
+  sourceOrigins.module = true;
   describedSources.set(key, {
     factory: create as SourceFactory,
     version: (existing?.version ?? 0) + 1,

@@ -4,15 +4,8 @@
  * program with no opaque call or hidden read has neither. Those modules install
  * themselves here when loaded, so a counter does not retain them.
  */
-import type { KernelState } from './kernel';
-
 const nothing = (): void => {};
 const nothingToRestore = (): (() => void) => nothing;
-const alwaysFalse = (): boolean => false;
-const returnNull = (): unknown => null;
-
-/** Sentinel returned by `peekComputation` when active notifications need full closure capture. */
-export const SLOW_CAPTURE: unique symbol = Symbol('auwla:slow-capture');
 
 export const recoveryHooks = {
   recoverMutations: nothing,
@@ -28,10 +21,8 @@ export const recoveryHooks = {
   noteOutsideCaller: nothing,
   resumeMutations: nothing,
   captureMutations: nothingToRestore,
-  hasPendingMutations: alwaysFalse as (state?: KernelState) => boolean,
-  restoreEmptyMutations: nothing,
+  /** Report what the observed calls changed that a throw left open: those begun since `opened`, and those above the `calls` still running then. */
+  recoverMutationsSince: nothing as (opened: number, calls: number) => void,
   resetComputations: nothing,
   captureComputations: nothingToRestore as (kept: boolean) => () => void,
-  peekComputation: returnNull as (state?: KernelState) => unknown,
-  restoreComputation: nothing as (saved: unknown) => void,
 };

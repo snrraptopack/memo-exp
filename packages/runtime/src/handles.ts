@@ -1,6 +1,6 @@
 /**
  * Objects that are never an application's data, so a mutation walk (`mutation.ts`) does not look
- * inside them: the platform's DOM objects (a node, a document, a window) and the framework's own
+ * inside them: the platform's DOM objects (a node, a document, a window, an element's `style`) and the framework's own
  * handles, such as an application runtime (`kernel.ts`). Their fields are implementation state: a
  * DOM shim's listener lists, a runtime's caches. Walking them made a call such as
  * `document.addEventListener(...)` in an effect look like an edit of `document`, and a call on an
@@ -21,10 +21,25 @@ export function markHandle<T extends object>(value: T): T {
   return value;
 }
 
+/**
+ * The classes of the page's own objects: nodes and windows, and what an element keeps its styles and its `data-` attributes
+ * in. A store in one of those two (`element.style.touchAction = 'pan-y'`) says nothing of the app's data. It was taken for
+ * an edit of any object, and looked for in all of the data: in a list whose rows each set one, every new row walked what
+ * all the others show (2026-12-30).
+ */
+interface PageClasses {
+  readonly EventTarget?: abstract new () => object;
+  readonly CSSStyleDeclaration?: abstract new () => object;
+  readonly DOMStringMap?: abstract new () => object;
+}
+
 export function isHandle(value: object): boolean {
   if (marked.has(value)) return true;
-  const target = (globalThis as { EventTarget?: abstract new () => object }).EventTarget;
+  // Read each time: a test installs a document after this module loads.
+  const { EventTarget: target, CSSStyleDeclaration: styles, DOMStringMap: fields } = globalThis as PageClasses;
   if (typeof target === 'function' && value instanceof target) return true;
+  if (typeof styles === 'function' && value instanceof styles) return true;
+  if (typeof fields === 'function' && value instanceof fields) return true;
   // A DOM from another realm or a shim (happy-dom's own window in tests): a node or a window.
   try {
     const candidate = value as { [HANDLE]?: boolean; nodeType?: unknown; nodeName?: unknown; window?: unknown; addEventListener?: unknown };

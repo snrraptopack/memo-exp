@@ -14,8 +14,8 @@ import {
   trackRead,
   type Fields,
 } from '@auwla/runtime';
-import { getActiveDataRuntime, hasExternalDataSources } from './active-runtime';
-import { isKnownSourceObject } from './global-controllers';
+import { getActiveDataRuntime } from './active-runtime';
+import { knownSourceObjects, sourceOrigins } from './global-controllers';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
 import {
   disposeFetchResource,
@@ -41,7 +41,6 @@ import type {
   TrackedValue,
 } from './types';
 import {
-  hasModuleSources,
   isModuleSourceRef,
   resolveModuleSource,
   type ModuleSourceRef,
@@ -105,7 +104,7 @@ function source<T>(value: ResolvedValue<T> | ModuleSourceRef): FetchResource<T> 
 export function isResolvedSource(value: unknown): boolean {
   // Every read that may be a source is asked this, and most values are text and numbers.
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
-  if (!isKnownSourceObject(value)) return false;
+  if (!knownSourceObjects.has(value)) return false;
   return isModuleSourceRef(value) || (isFetchResource(value) && !isExplicitResource(value));
 }
 
@@ -306,7 +305,7 @@ function trackResourceReadWithSnapshot(
     // and its dependency can be collected before the application itself leaves.
     // On a request-scoped text render with no module/external sources, the resource
     // belongs to this request's DataRuntime and dies with the render.
-    if (text === undefined || hasModuleSources() || hasExternalDataSources()) {
+    if (text === undefined || sourceOrigins.module || sourceOrigins.external) {
       const reference = new WeakRef(created);
       registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
     }
@@ -503,7 +502,7 @@ export function tryResolvedValueSnapshot(
   value: unknown,
   read: SourceRead = 'payload',
 ): ResourceSnapshot<unknown> | undefined {
-  if (typeof value !== 'object' || value === null || !isKnownSourceObject(value)) return undefined;
+  if (typeof value !== 'object' || value === null || !knownSourceObjects.has(value)) return undefined;
   if (isModuleSourceRef(value)) {
     const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);

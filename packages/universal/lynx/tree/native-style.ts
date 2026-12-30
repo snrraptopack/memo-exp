@@ -1,3 +1,4 @@
+import { HANDLE } from '@auwla/runtime/client';
 import { cssName, isDrawnStyle } from '../../src/shared/style-names';
 
 /** An element that has a `view-transition-name` now, and the `view-transition-class` that goes with it. */
@@ -32,6 +33,11 @@ export class NativeStyle {
 
   constructor(initial: string, private readonly apply: (text: string) => void, private readonly node?: unknown) {
     this.read(initial);
+  }
+
+  /** None of the app's data, as a browser's is not (`runtime/src/handles.ts`). */
+  get [HANDLE](): true {
+    return true;
   }
 
   private tell(): void {

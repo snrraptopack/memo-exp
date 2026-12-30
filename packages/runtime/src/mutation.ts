@@ -2,6 +2,7 @@
 import {
   getActiveApplicationRuntime,
   getExtensionStore,
+  known as active,
   onEntityDispose,
   onRuntimeCreated,
   onRuntimeDisposed,
@@ -9,7 +10,6 @@ import {
   runInApplicationRuntime,
   type ApplicationRuntime,
   type Entity,
-  type KernelState,
 } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
@@ -297,8 +297,48 @@ function reachable(
   container?: object,
   key: LinkKey = null,
 ): void {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function') || seen.has(value)) return;
   try {
-    reachableFrom(value, visit, seen, onUntrackedRead, container, key);
+    // DOM work through a mounted ref never changes that ref's binding. Its
+    // implementation fields (including a DOM shim's symbols) are not state. Nor are any DOM
+    // object's or the framework's own handles' (`handles.ts`).
+    if (isRefNode(value) || isHandle(value)) return;
+    seen.add(value);
+    if (visit(value, container, key) === false) return;
+    if (value instanceof Map) Map.prototype.forEach.call(value, (item: unknown, entry: unknown) => {
+      reachable(entry, visit, seen, onUntrackedRead, value, ENTRY);
+      reachable(item, visit, seen, onUntrackedRead, value, ENTRY);
+    });
+    if (value instanceof Set) {
+      Set.prototype.forEach.call(value, (item: unknown) => reachable(item, visit, seen, onUntrackedRead, value, ENTRY));
+    }
+    const array = onUntrackedRead !== undefined && arrayIsArray(value);
+    let length: unknown;
+    let elements = 0;
+    for (const field of Reflect.ownKeys(value)) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, field)!;
+      if (array) {
+        if (field === 'length' && 'value' in descriptor) {
+          length = descriptor.value;
+        } else if (arrayIndex(field)) {
+          elements++;
+        }
+      }
+      if ('value' in descriptor) {
+        const held: unknown = descriptor.value;
+        // Most fields are texts and numbers, and reach nothing.
+        if (held !== null && (typeof held === 'object' || typeof held === 'function')) {
+          reachable(held, visit, seen, onUntrackedRead, value, field);
+        }
+      } else {
+        onUntrackedRead?.();
+      }
+    }
+    // A native array method can materialize an inherited value from a hole.
+    // Descriptor traversal deliberately does not read that inherited element.
+    if (array && elements !== length) {
+      onUntrackedRead!();
+    }
   } catch {
     // Unreadable for now: a leaf, and `walk` tries again at the next edit.
     interrupted = true;
@@ -307,53 +347,6 @@ function reachable(
 
 /** A walk met an object it could not read, so what it found may be partial. */
 let interrupted = false;
-
-function reachableFrom(
-  value: unknown,
-  visit: Visit,
-  seen: Set<object>,
-  onUntrackedRead: (() => void) | undefined,
-  container: object | undefined,
-  key: LinkKey,
-): void {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function') || seen.has(value)) return;
-  // DOM work through a mounted ref never changes that ref's binding. Its
-  // implementation fields (including a DOM shim's symbols) are not state. Nor are any DOM
-  // object's or the framework's own handles' (`handles.ts`).
-  if (isRefNode(value) || isHandle(value)) return;
-  seen.add(value);
-  if (visit(value, container, key) === false) return;
-  if (value instanceof Map) Map.prototype.forEach.call(value, (item: unknown, entry: unknown) => {
-    reachable(entry, visit, seen, onUntrackedRead, value, ENTRY);
-    reachable(item, visit, seen, onUntrackedRead, value, ENTRY);
-  });
-  if (value instanceof Set) {
-    Set.prototype.forEach.call(value, (item: unknown) => reachable(item, visit, seen, onUntrackedRead, value, ENTRY));
-  }
-  const array = onUntrackedRead !== undefined && arrayIsArray(value);
-  let length: unknown;
-  let elements = 0;
-  for (const field of Reflect.ownKeys(value)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, field)!;
-    if (array) {
-      if (field === 'length' && 'value' in descriptor) {
-        length = descriptor.value;
-      } else if (arrayIndex(field)) {
-        elements++;
-      }
-    }
-    if ('value' in descriptor) {
-      reachable(descriptor.value, visit, seen, onUntrackedRead, value, field);
-    } else {
-      onUntrackedRead?.();
-    }
-  }
-  // A native array method can materialize an inherited value from a hole.
-  // Descriptor traversal deliberately does not read that inherited element.
-  if (array && elements !== length) {
-    onUntrackedRead!();
-  }
-}
 
 function arrayIndex(key: PropertyKey): boolean {
   if (typeof key !== 'string') {
@@ -1105,21 +1098,25 @@ function readSnapshot(object: object): unknown[] {
 
 interface Observation { finish<T>(result: T): T; recover(): void }
 interface MutationStore {
-  readonly pending: Set<WeakRef<Observation>>;
+  /** The observations still open, each with its number: how many had been opened before it. */
+  readonly pending: Map<WeakRef<Observation>, number>;
   readonly unrecovered: Map<WeakRef<Observation>, Observation>;
   /** Calls of compiled functions still running, innermost last (`observeCompiled`). */
   readonly compiled: CompiledCall[];
+  /** How many observations have been opened. A guard notes it, and what a throw left open has a number from there on (`recoverSince`). */
+  opened: number;
   queued: boolean;
 }
 
 function mutationStore(): MutationStore {
-  const kernelState = getActiveApplicationRuntime().state;
+  const kernelState = (active.runtime ?? getActiveApplicationRuntime()).state;
   let current = kernelState.mutations as MutationStore | undefined;
   if (current === undefined) {
     current = {
-      pending: new Set(),
+      pending: new Map(),
       unrecovered: new Map(),
       compiled: [],
+      opened: 0,
       queued: false,
     };
     kernelState.mutations = current;
@@ -1140,7 +1137,7 @@ function recoverObservation(state: MutationStore, reference: WeakRef<Observation
 function recoverPending(state: MutationStore): void {
   // A boundary of the app's code ended or resumed since the last check (`foreignBoundary`).
   if (checkDue) checkTouchable();
-  for (const reference of state.pending) {
+  for (const reference of state.pending.keys()) {
     recoverObservation(state, reference);
   }
 
@@ -1182,20 +1179,20 @@ export function resumeMutations(): void {
 
 export function captureMutationScope(): () => void {
   const state = mutationStore();
-  const pending = state.pending;
-  const before = pending.size === 0 ? undefined : new Set(pending);
+  const { opened } = state;
   const depth = state.compiled.length;
-  return () => {
-    for (const reference of pending) {
-      if (before?.has(reference) !== true) {
-        recoverObservation(state, reference);
-      }
-    }
+  return () => recoverSince(state, opened, depth);
+}
 
-    // Compiled calls opened inside the guarded block and still open were left by the throw
-    // this boundary caught: report their edits and close them.
-    closeAbove(state.compiled, depth);
-  };
+/** Report what the calls edited that a caught throw left open: those that began when `opened` had been and `depth` compiled ones were running. */
+function recoverSince(state: MutationStore, opened: number, depth: number): void {
+  for (const [reference, number] of state.pending) {
+    if (number >= opened) recoverObservation(state, reference);
+  }
+
+  // Compiled calls opened inside the guarded block and still open were left by the throw
+  // this boundary caught: report their edits and close them.
+  closeAbove(state.compiled, depth);
 }
 
 /**
@@ -1323,17 +1320,9 @@ recoveryHooks.touchedByForeign = makeTouchable;
 recoveryHooks.noteOutsideCaller = noteOutsideCaller;
 recoveryHooks.resumeMutations = resumeMutations;
 recoveryHooks.captureMutations = captureMutationScope;
-recoveryHooks.hasPendingMutations = (kernelState?: KernelState): boolean => {
-  const state = (kernelState !== undefined
-    ? kernelState.mutations
-    : getActiveApplicationRuntime().state.mutations) as MutationStore | undefined;
-  return state !== undefined && (state.pending.size > 0 || state.compiled.length > 0);
-};
-recoveryHooks.restoreEmptyMutations = (): void => {
+recoveryHooks.recoverMutationsSince = (opened, depth) => {
   const state = getActiveApplicationRuntime().state.mutations as MutationStore | undefined;
-  if (state === undefined) return;
-  for (const reference of state.pending) recoverObservation(state, reference);
-  closeAbove(state.compiled, 0);
+  if (state !== undefined) recoverSince(state, opened, depth);
 };
 
 /**
@@ -2399,7 +2388,7 @@ export function observeMutation(
     },
   };
   const reference = new WeakRef(observation);
-  pending.add(reference);
+  pending.set(reference, state.opened++);
   // An exception can abandon the native call before finish. Keep its observer
   // alive until its first recovery, even if GC runs before that boundary. An
   // awaiting call keeps its own handle alive after recovery through native JS.

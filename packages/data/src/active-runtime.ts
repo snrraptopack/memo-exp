@@ -8,6 +8,7 @@
  */
 
 import { createStorage } from '@auwla/runtime';
+import { sourceOrigins } from './global-controllers';
 import {
   createCoreDataRuntime,
   type CoreDataRuntime,
@@ -48,15 +49,13 @@ export function createRequestScopedDataRuntime<T extends object>(create: () => T
 export function noteProviderRegistration(runtime: object): void {
   if (creatingRequestDataRuntime === 0 && (runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] !== true) {
     externalSourceRegistered = true;
+    noteOrigins();
   }
 }
 
-/**
- * O(1) zero-ALS check: whether any data source may exist outside the current request's
- * `KernelState.hasRequestData` flag (e.g. default browser runtime, override, or standalone runtime).
- */
-export function hasExternalDataSources(): boolean {
-  return externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null;
+/** A source may exist outside a request: in the browser's own data runtime, an override's or a standalone one's. */
+function noteOrigins(): void {
+  sourceOrigins.external = externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null;
 }
 
 /** Optional delivery capability; does not eagerly construct the singleton. */
@@ -65,7 +64,10 @@ export function installActiveRuntimeInitializer(initialize: (runtime: CoreDataRu
 }
 
 function defaultRuntime(): CoreDataRuntime {
-  defaultDataRuntime ??= createCoreDataRuntime();
+  if (defaultDataRuntime === undefined) {
+    defaultDataRuntime = createCoreDataRuntime();
+    noteOrigins();
+  }
   return defaultDataRuntime;
 }
 
@@ -118,5 +120,6 @@ export function setActiveDataRuntime(
 ): CoreDataRuntime {
   const previous = getActiveDataRuntime();
   activeOverride = runtime;
+  noteOrigins();
   return previous;
 }

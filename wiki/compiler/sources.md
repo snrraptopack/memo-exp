@@ -810,17 +810,17 @@ Some reads reach a source by a path no input names: a computed key (`queries[tab
 field (`store.user.name`), a `Map` (`map.get('user').name`), a call (`sources[0]().name`, where the
 helper returns a waiting marker). The guard's inputs cannot list that source, so the read reaches
 the transparent handle and throws `UnresolvedDataReadError` (or the source's failure, or
-`readSourceValue` meets the marker). The guard runs the computation through `computeOrWait`
-(`packages/data/src/source-readiness.ts`), the one runtime `catch` (`../decisions.md`,
+`readSourceValue` meets the marker). The guard catches it (`onUnresolvedRead`,
+`packages/data/src/source-readiness.ts`), the one runtime `catch` (`../decisions.md`,
 2026-11-11): such an error carries its sources, the computation waits for them as for a named input,
-and what the code left open is restored as after an authored `try` (`captureBuildScope`). Any other
+and what the code left open is restored as after an authored `try` (`tryBuildScope`). Any other
 error is rethrown. Before, these crashed while the source loaded. The reference's `$when` catches
 its own not-ready error the same way, and reads through a call's result with `$value`. Cases:
 `tests/cases/sources.unnamed.test.ts`; the rethrow, which the harness cannot expect, in
 `features/sources/unnamed.dom.test.ts`.
 
 **A statement that builds a value waits the same way.** `if (peer !== null) status = lastSeenText(peer.seen);`
-is handed to `runSourceBuilder` as a function, which runs it through `computeOrWait`. When the helper reads
+is handed to `runSourceBuilder` as a function, which runs it in the same guard (`whenSourceInputs`). When the helper reads
 something still on its way, the values the statement builds wait for that too, and it runs again from their
 declarations, so a loop that had pushed some rows does not push them twice. A statement that declares a `var` is
 the exception: a function would keep the `var` to itself, so it waits for the sources it names only.
@@ -828,6 +828,21 @@ the exception: a function would keep the `var` to itself, so it waits for the so
 **What the compiler unwraps, it also counts as a read that may wait.** `at + settings.get('zone').name` reads
 through a value that may be a request (`memberObjects`), so the function around it may wait, and so does its caller
 (`#readsHeld`, `reach.ts`). The two must ask the same question: a read that is unwrapped but not guarded throws.
+
+### What a guard that waits for nothing costs (2026-12-30)
+
+Nearly every guard waits for nothing, and a row of a chat went through a hundred of them. On the native target the page
+runs in an interpreter, where a call costs about as much as thirty plain steps. A guard of two values made 23 calls and now
+makes 11: its two closures, one question for each value it is given and reads, and three of ours. So on this path
+(`whenSourceInputs`, `readSourceValue`, `tryBuildScope`):
+
+- a question is a field or a set read in place (`knownSourceObjects`, `sourceOrigins`, `known.runtime`), and no function;
+- what a throw goes back to is read into variables, not captured in closures: which computation runs, how many compiled
+  calls are open, and how many observations have been opened (`MutationStore.opened`), as those that the throw left open
+  have a number from there on;
+- a statement (`runSourceBuilder`) goes through the same function, and needs no build frame of its own.
+
+Making a guard cheap is second best. The best is none, where nothing in it can wait ("Where readiness is emitted").
 
 ## Cases to test
 

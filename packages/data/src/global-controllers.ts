@@ -6,17 +6,23 @@ export function getGlobalControllers(): WeakMap<object, unknown> {
   return (g[GLOBAL_CONTROLLER_KEY] ??= new WeakMap<object, unknown>()) as WeakMap<object, unknown>;
 }
 
-const knownSourceObjects: WeakSet<object> = (() => {
+/**
+ * Every resource handle, module source ref, form source and `WaitingSourceInputs` marker. What is not in it is plain data,
+ * and asking runs no trap of a proxy. Each value that a guarded expression reads is asked for here, with no function of ours
+ * around the question: an interpreter pays for each call (`whenSourceInputs`).
+ */
+export const knownSourceObjects: WeakSet<object> = (() => {
   const g = globalThis as unknown as Record<string, unknown>;
   return (g[GLOBAL_KNOWN_SOURCES_KEY] ??= new WeakSet<object>()) as WeakSet<object>;
 })();
 
-/** Register a resource handle, module source ref, form source, or WaitingSourceInputs marker for O(1) plain-object filtering. */
 export function markKnownSourceObject(value: object): void {
   knownSourceObjects.add(value);
 }
 
-/** O(1), Proxy-safe check: false guarantees `value` is neither a source handle nor a WaitingSourceInputs marker. */
-export function isKnownSourceObject(value: object): boolean {
-  return knownSourceObjects.has(value);
-}
+/**
+ * Whether a value can be a request at all, as far as this process has seen. `module`: a module has one of its own
+ * (`describeModuleSource`). `external`: one may exist outside a server request's data runtime (`active-runtime.ts`), whose
+ * own are told by `KernelState.hasRequestData`.
+ */
+export const sourceOrigins = { module: false, external: false };

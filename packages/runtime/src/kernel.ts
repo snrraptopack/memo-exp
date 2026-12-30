@@ -109,6 +109,19 @@ const MAX_COMMIT_PASSES = 100;
  */
 const MAX_ENTITY_RENDERS_PER_COMMIT = 12;
 
+/** What a guard reads of `computation.ts`'s store, to go back to it when what it runs throws (`tryBuildScope`). */
+interface RunningComputations {
+  current: unknown;
+  notifying: unknown;
+  singleNotifying: unknown;
+}
+
+/** What a guard reads of `mutation.ts`'s store: how many calls it was observing, and how many it had begun to observe. */
+interface ObservedCalls {
+  readonly compiled: { readonly length: number };
+  readonly opened: number;
+}
+
 /**
  * All mutable kernel bookkeeping for one application/request. Nothing else
  * in the kernel may hold render-affecting state at module scope.
@@ -140,8 +153,8 @@ export interface KernelState {
   readonly extensions: Map<string, unknown>;
   /** Direct slots for hot kernel-adjacent stores, avoiding repeated Map lookups. */
   buildScope?: unknown;
-  computation?: unknown;
-  mutations?: unknown;
+  computation?: RunningComputations;
+  mutations?: ObservedCalls;
   /** True once a request-scoped data runtime has been materialized for this application runtime. */
   hasRequestData?: boolean;
   /** Capability descriptor selecting browser/server behavior. */
@@ -231,6 +244,7 @@ export function createApplicationRuntime(
         // Re-activating the default keeps ambient semantics predictable
         // after a server request disposes its runtime mid-flight.
         activeRuntime = defaultRuntime;
+        noteRunning();
       }
       if (errors.length === 1) throw errors[0];
       if (errors.length > 1) throw new AggregateError(errors, '[auwla] runtime disposal failed');
@@ -267,13 +281,26 @@ let applicationScope: ApplicationRuntimeScope | undefined;
  */
 let syncRuntime: ApplicationRuntime | null = null;
 
+/**
+ * The active runtime where the kernel knows it without asking the host's storage, else null: `known.runtime ??
+ * getActiveApplicationRuntime()`. Each guarded expression and each tracked read of an app needs it, several times over. A phone has
+ * no compiler for its JavaScript, and there the calls to find it were most of what a guard cost.
+ */
+export const known: { runtime: ApplicationRuntime | null } = { runtime: defaultRuntime };
+
+/** `syncRuntime`, `applicationScope` or `activeRuntime` changed. */
+function noteRunning(): void {
+  known.runtime = syncRuntime ?? (applicationScope === undefined ? activeRuntime : null);
+}
+
 export function installApplicationRuntimeScope(scope: ApplicationRuntimeScope): void {
   applicationScope = scope;
+  noteRunning();
 }
 
 /** The runtime all kernel operations currently route through. */
 export function getActiveApplicationRuntime(): ApplicationRuntime {
-  return syncRuntime ?? applicationScope?.getStore() ?? activeRuntime;
+  return known.runtime ?? applicationScope?.getStore() ?? activeRuntime;
 }
 
 /**
@@ -286,10 +313,12 @@ export function runSyncInApplicationRuntime<T>(
 ): T {
   const prevSync = syncRuntime;
   syncRuntime = runtime;
+  noteRunning();
   try {
     return fn();
   } finally {
     syncRuntime = prevSync;
+    noteRunning();
   }
 }
 
@@ -319,6 +348,7 @@ export function setActiveApplicationRuntime(
 ): ApplicationRuntime {
   const previous = activeRuntime;
   activeRuntime = runtime;
+  noteRunning();
   return previous;
 }
 
@@ -334,11 +364,13 @@ export function runInApplicationRuntime<T>(
     // Pin `syncRuntime` for the synchronous body so hot reads (`getActiveApplicationRuntime`)
     // skip `applicationScope.getStore()` until `fn()` returns or suspends at its first `await`.
     if (applicationScope !== undefined || prevSync !== null) syncRuntime = runtime;
+    noteRunning();
     try {
       return fn();
     } finally {
       activeRuntime = previous;
       syncRuntime = prevSync;
+      noteRunning();
     }
   };
   // Inside its own scope already: entering it again would copy the host's context for nothing.
@@ -365,7 +397,7 @@ function replaceScheduler(runtime: ApplicationRuntime, fn: Scheduler): void {
 
 /** The capability descriptor of the ACTIVE runtime. */
 export function getActiveEnvironment(): RenderEnvironment {
-  return getActiveApplicationRuntime().state.environment;
+  return (known.runtime ?? getActiveApplicationRuntime()).state.environment;
 }
 
 /**
@@ -395,7 +427,7 @@ export function runWithRenderEnvironment<T>(
 
 /** @internal Read-only probes and disposal must not initialize a feature. */
 export function peekExtensionStore<T>(key: string): T | undefined {
-  return getActiveApplicationRuntime().state.extensions.get(key) as T | undefined;
+  return (known.runtime ?? getActiveApplicationRuntime()).state.extensions.get(key) as T | undefined;
 }
 
 /**
@@ -404,7 +436,7 @@ export function peekExtensionStore<T>(key: string): T | undefined {
  * same instance, so concurrent runtimes never share module state.
  */
 export function getExtensionStore<T>(key: string, create: () => T): T {
-  const extensions = getActiveApplicationRuntime().state.extensions;
+  const extensions = (known.runtime ?? getActiveApplicationRuntime()).state.extensions;
   const existing = extensions.get(key);
   if (existing !== undefined) return existing as T;
   const created = create();

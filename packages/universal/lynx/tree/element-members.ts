@@ -9,6 +9,7 @@
  * page does not survive (`flush.ts`). So what the same handler has just changed is not in the answer yet.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
+import { markHandle } from '@auwla/runtime/client';
 import { computedStyle } from '../window/computed-style';
 import { moved, readOrigin, readTransform, type Rectangle } from '../window/transforms';
 import { anyUnderway, pageLeftToGo } from './destination';
@@ -32,9 +33,9 @@ function dataAttribute(key: string): string {
   return `data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 }
 
-/** `element.dataset`: its `data-` attributes as an object's members. */
+/** `element.dataset`: its `data-` attributes as an object's members. None of the app's data (`runtime/src/handles.ts`). */
 export function datasetOf(element: WithAttributes): Record<string, string | undefined> {
-  return new Proxy({}, {
+  return markHandle(new Proxy({}, {
     get: (_target, key) => (typeof key === 'string' ? element.getAttribute(dataAttribute(key)) ?? undefined : undefined),
     has: (_target, key) => typeof key === 'string' && element.hasAttribute(dataAttribute(key)),
     set: (_target, key, value) => {
@@ -45,7 +46,7 @@ export function datasetOf(element: WithAttributes): Record<string, string | unde
       element.removeAttribute(dataAttribute(String(key)));
       return true;
     },
-  });
+  }));
 }
 
 /** `element.classList`: the classes in its `class`, one by one. */
