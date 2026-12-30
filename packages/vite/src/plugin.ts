@@ -45,6 +45,7 @@ import { longPath } from './paths';
 import { viteHost, type ViteResolver } from './host';
 import { openEditor, openEditorEndpoint } from './open-editor';
 import { createPrograms, type Edit, type Programs } from './programs';
+import { noticeQuickSaves } from './quick-saves';
 import { createServerFiles, hideServerFiles, refuseServerFile, type ServerFiles } from './server-files';
 
 /** Packages whose subpaths share state: prebundling them would give the app a second copy. */
@@ -482,6 +483,7 @@ export function auwla(options: AuwlaViteOptions): Plugin {
 
     configureServer(server) {
       devServer = server;
+      noticeQuickSaves(server);
       api.openEditor = openEditor({
         root: server.config.root,
         async modules() {

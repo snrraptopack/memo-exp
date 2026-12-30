@@ -207,8 +207,14 @@ development an edit to such a module then reloads the page instead of updating i
   state is kept too ("What is kept", above); an error shows Vite's overlay over the last good page, and the fix clears it
   with an ordinary update, state kept (Vite's client reloads only when the first update after a
   load is a fix); an entry edit reloads. An edit that changes only a comment prints the same
-  output, so nothing is sent. Two saves of one file a few milliseconds apart can reach Vite's
-  watcher as one, so the test spaces them as a person would.
+  output, so nothing is sent. The test spaces its saves of one file as a person would.
+- **Quick saves** (`packages/vite/src/quick-saves.ts`, 2026-12-30). Vite's watcher passes on a change
+  of a file and then no other change of it for 50 ms. A save in that time was seen by nothing: the
+  page stayed on the one before it until the file was saved again. A formatter at each save and a
+  tool that makes two edits in a row do that. The plugin looks at a changed file once more after
+  60 ms and passes on what the watcher left out. Of 48 saves, made 0 to 150 ms after the page showed
+  the one before, two runs lost 4 and 9; now none is lost. The native watcher
+  (`packages/universal/src/android/live-updates.ts`) waits for the files to settle, so it never had this.
 - **Updates run one at a time** (`server/application.ts`, 2026-11-16). Edits that arrive while an
   update waits join it, so saves made during a build cost one more build together, and a build
   waits for the update before it. The Vite plugin could start two updates together, both reading
@@ -805,6 +811,7 @@ last good one.
 | `project/start.test.ts` | Standalone start arguments, build selection, port precedence and graceful shutdown |
 | `project/cli.test.ts` | Arguments, checking, a client build, a static page's report, a lazy route's report and a budget failing the build, a server build serving its page, its script (which hydrates) and a server function, and the same as a Cloudflare Worker run in workerd |
 | `packages/vite/src/plugin.ts` | The Vite plugin over an application: loading, resolving generated modules, hot updates, errors, delivery, declarations |
+| `packages/vite/src/quick-saves.ts` | Passes on a save that Vite's watcher leaves out, as it came right after another one |
 | `packages/vite/src/host.ts` | The project host Vite gives: files from disk, native packages by the project's rule, aliases resolved by Vite |
 | `packages/vite/src/fullstack.ts` | The Vite half of delivery: the dev page and files from Vite's server, and pointing server chunks at the client folder |
 | `packages/vite/tests/next-plugin.test.ts` | A client build with an alias; a build from a Windows short name; dev: component, helper and entry edits; a compile error and its fix; dev SSR re-rendering an edit; a full-stack build serving its page, its script and a server function |

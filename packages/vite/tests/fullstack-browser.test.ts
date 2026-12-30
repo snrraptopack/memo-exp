@@ -178,7 +178,8 @@ describe('fullstack browser integration', () => {
     `);
     // The app starts the devtools itself, as an app installing `@auwla/devtools` does.
     await mkdir(resolve(fixture, 'node_modules/@auwla'), { recursive: true });
-    await symlink(resolve(repository, 'packages/devtools'), resolve(fixture, 'node_modules/@auwla/devtools'), 'dir');
+    // A junction, which Windows lets anyone make. Elsewhere the kind is not looked at.
+    await symlink(resolve(repository, 'packages/devtools'), resolve(fixture, 'node_modules/@auwla/devtools'), 'junction');
     await writeFile(resolve(fixture, 'main.ts'), `
       import { mount } from '@auwla/runtime';
       import { startDevtools } from '@auwla/devtools';
