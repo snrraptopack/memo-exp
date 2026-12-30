@@ -20,6 +20,17 @@
   animation: none;
 }
 
+/*
+  Pages that move sideways are cut off at the region's own sides. The browser draws them above the whole page, so where the
+  region is a column in a wide window, nothing else would: not even `overflow: hidden` on the column. Up and down they are
+  whole, as the page that leaves can be the taller one.
+*/
+::view-transition-group(.slide),
+::view-transition-group(.push) {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
 ::view-transition-old(.fade),
 ::view-transition-old(.slide),
 ::view-transition-old(.push),

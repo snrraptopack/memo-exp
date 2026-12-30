@@ -629,6 +629,9 @@ the browser has shown itself, as Safari does for a swipe (`hasUAVisualTransition
 `look` becomes the region's `view-transition-class` while it is captured. The ready-made looks are plain CSS
 (`runtime/transitions.css`). An old page that was scrolled would be drawn at the top of its box, where the new one
 begins, so the region also has `--aw-shift` set on the root: how far down the old one starts.
+The browser draws both above the whole page, so nothing the region stands in cuts them off. A look that moves sideways
+(`slide`, `push`) therefore clips its `::view-transition-group` at the sides, for a region that is a column in a wide
+window (`transition.test.ts`). A new look with `translateX` needs the same.
 
 `@auwla/runtime/transition` provides the named DOM region and the explicit
 `createTransition().run(update)` API. The region stores its selection function
