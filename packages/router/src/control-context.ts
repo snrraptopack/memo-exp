@@ -114,6 +114,8 @@ export interface CoreRouteEngineHost {
   };
   renewMatches(nextMatches: readonly RouteMatch[], nextParams: Readonly<Record<string, string>>): void;
   setWaitingReader(reader: () => RouteNavigationLocation | null): void;
+  /** Release the tick-0 early link click listener once the permanent browser host is ready. */
+  releaseEarlyClick(): void;
 }
 
 export interface AttachedNavigationEngine {

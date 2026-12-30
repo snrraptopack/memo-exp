@@ -294,6 +294,7 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       const syncHost = ensureSyncHost();
       if (syncHost !== null) {
         syncHost.listen();
+        core.releaseEarlyClick();
         hostListening = true;
       } else {
         const useNavigation = browserHostMode === 'navigation'
@@ -303,11 +304,15 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
           : import('./history-host').then(m => m.createHistoryHost(host))
         ).then(loaded => {
           if (core.disposed || gen !== connectGeneration || core.connectionCount === 0 || browserHost !== null) return;
+          // Attach the permanent host before releasing the early click listener so there is never an interception gap.
           browserHost = loaded;
           browserHost.listen();
+          core.releaseEarlyClick();
           hostListening = true;
         });
       }
+    } else {
+      core.releaseEarlyClick();
     }
     if (
       routeHistory === undefined &&
@@ -579,6 +584,7 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       if (core.connectionCount > 0 && routeHistory === undefined && browserHost === null) {
         browserHost = factory(host);
         browserHost.listen();
+        core.releaseEarlyClick();
         hostListening = true;
       }
     },

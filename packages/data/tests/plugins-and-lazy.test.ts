@@ -48,9 +48,11 @@ describe('data plugins and lazy browser transport', () => {
       });
       expect(sentForm.get('__aw_f_0')).toBeInstanceOf(File);
 
-      // Binary Uint8Array body is also lazily cloned on transport without upfront binary plugin.
+      // Binary Uint8Array body is snapshotted synchronously at $fetch() time even before lazy
+      // transport finishes loading, so subsequent caller mutations never alter the sent bytes.
       const bytes = new Uint8Array([1, 2, 3, 4]);
       const bin = runtime.$fetch<{ ok: boolean }>('/api/bytes', { method: 'POST', body: bytes });
+      bytes[0] = 9;
       await runtime.settle();
       expect(bin.data).toEqual({ ok: true });
       expect(seenBodies[1]).toBeInstanceOf(Uint8Array);
