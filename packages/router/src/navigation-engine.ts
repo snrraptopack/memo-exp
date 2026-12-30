@@ -276,19 +276,11 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
 
   function connect(): void {
     const gen = ++connectGeneration;
+    let shouldLazyLoadScroll = false;
     if (scrollCoordinator !== NOOP_SCROLL_COORDINATOR) {
       disconnectScroll = scrollCoordinator.connect();
     } else if (scrollEnabled && routeHistory === undefined && typeof window !== 'undefined') {
-      void import('./scroll').then(({ createScrollCoordinator }) => {
-        if (core.disposed || gen !== connectGeneration || core.connectionCount === 0 || !scrollEnabled || scrollCoordinator !== NOOP_SCROLL_COORDINATOR) return;
-        scrollCoordinator = createScrollCoordinator({
-          window,
-          document: typeof document === 'undefined' ? undefined : document,
-          history: environment.history,
-          policy: () => readScrollPolicy(core.matches),
-        });
-        disconnectScroll = scrollCoordinator.connect();
-      });
+      shouldLazyLoadScroll = true;
     }
     if (routeHistory === undefined && browserHostMode !== false) {
       const syncHost = ensureSyncHost();
@@ -329,6 +321,26 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       );
     }
     scrollCoordinator.restore(core.url, 'load', position.key);
+    if (shouldLazyLoadScroll) {
+      const initialRevision = core.locationRevision;
+      void import('./scroll').then(({ createScrollCoordinator }) => {
+        if (core.disposed || gen !== connectGeneration || core.connectionCount === 0 || !scrollEnabled || scrollCoordinator !== NOOP_SCROLL_COORDINATOR) return;
+        scrollCoordinator = createScrollCoordinator({
+          window,
+          document: typeof document === 'undefined' ? undefined : document,
+          history: environment.history,
+          policy: () => readScrollPolicy(core.matches),
+        });
+        disconnectScroll = scrollCoordinator.connect();
+        // Run the initial load restore once the coordinator arrives so `activeKey` and `#hash`
+        // / reload restoration work; if a navigation already happened meanwhile, sync `activeKey`.
+        if (core.locationRevision === initialRevision) {
+          scrollCoordinator.restore(core.url, 'load', position.key);
+        } else {
+          scrollCoordinator.retarget(position.key);
+        }
+      });
+    }
   }
 
   function disconnect(): void {
@@ -569,7 +581,10 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       if (core.disposed || scrollCoordinator !== NOOP_SCROLL_COORDINATOR) return;
       scrollEnabled = true;
       scrollCoordinator = create(() => readScrollPolicy(core.matches));
-      if (core.connectionCount > 0) disconnectScroll = scrollCoordinator.connect();
+      if (core.connectionCount > 0) {
+        disconnectScroll = scrollCoordinator.connect();
+        scrollCoordinator.retarget(position.key);
+      }
     },
     disableScrollRestoration() {
       scrollEnabled = false;

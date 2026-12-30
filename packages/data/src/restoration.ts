@@ -41,6 +41,7 @@ function isSerializedSourceRecord(v: unknown): v is SerializedSourceRecord {
 
 class RestoredFetchStore implements RestoredFetchStoreInternal {
   readonly restoreRecords = new Map<string, SerializedSourceRecord>();
+  generation = 0;
   streamWaiters: Map<string, Set<FetchEntry>> | undefined;
   streamHandler: StreamRestorationHandler | undefined;
   private hydrationBlocked = false;
@@ -139,6 +140,7 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
   }
 
   cancelHydration(): void {
+    this.generation++;
     this.hydrationBlocked = false;
     for (const entry of [...this.deferredStarts]) entry.cancelDeferredStart();
   }
@@ -156,6 +158,7 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
   }
 
   clear(): void {
+    this.generation++;
     this.restoreRecords.clear();
     this.streamWaiters?.clear();
     this.streamHandler?.clear();

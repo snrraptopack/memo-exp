@@ -13,39 +13,78 @@ interface ActiveDataRuntimeBridge {
   endStream?(): void;
   pendingState?: unknown;
 }
+type StreamOp = { kind: 'deliver'; state: SerializedDataState } | { kind: 'end' };
+interface PendingStreamQueue {
+  readonly generation: number;
+  readonly restorationGeneration: number;
+  readonly ops: StreamOp[];
+}
 let installed = false;
 type StreamModule = typeof import('./lazy-transport');
 let streamModule: StreamModule | null = null;
 let streamLoad: Promise<StreamModule> | null = null;
-const pendingStreamOps = new WeakMap<CoreDataRuntime, Array<{ kind: 'deliver'; state: SerializedDataState } | { kind: 'end' }>>();
+const pendingStreamOps = new WeakMap<CoreDataRuntime, PendingStreamQueue>();
+const streamGeneration = new WeakMap<CoreDataRuntime, number>();
 
-function runStreamOp(runtime: CoreDataRuntime, op: { kind: 'deliver'; state: SerializedDataState } | { kind: 'end' }): void {
+function isQueueCurrent(runtime: CoreDataRuntime, queue: PendingStreamQueue): boolean {
+  if ((streamGeneration.get(runtime) ?? 0) !== queue.generation) return false;
+  const current = fetchRestorationForRuntime(runtime) as RestoredFetchStoreInternal | undefined;
+  return (current?.generation ?? -1) === queue.restorationGeneration;
+}
+
+function applyStreamOp(loaded: StreamModule, runtime: CoreDataRuntime, op: StreamOp): void {
+  if (op.kind === 'deliver') loaded.deliverStreamedDataState(runtime, op.state);
+  else loaded.endDataStream(runtime);
+}
+
+function runStreamOp(runtime: CoreDataRuntime, op: StreamOp): void {
   if (streamModule !== null) {
-    if (op.kind === 'deliver') streamModule.deliverStreamedDataState(runtime, op.state);
-    else streamModule.endDataStream(runtime);
+    const queued = pendingStreamOps.get(runtime);
+    if (queued !== undefined) {
+      pendingStreamOps.delete(runtime);
+      if (isQueueCurrent(runtime, queued)) {
+        for (const item of queued.ops) applyStreamOp(streamModule, runtime, item);
+      }
+    }
+    applyStreamOp(streamModule, runtime, op);
     return;
   }
   const existing = fetchRestorationForRuntime(runtime) as RestoredFetchStoreInternal | undefined;
   if (existing?.streamHandler !== undefined) {
+    const queued = pendingStreamOps.get(runtime);
+    if (queued !== undefined) {
+      pendingStreamOps.delete(runtime);
+      if (isQueueCurrent(runtime, queued)) {
+        for (const item of queued.ops) {
+          if (item.kind === 'deliver') existing.streamHandler.deliverStreamedState(item.state);
+          else existing.streamHandler.endStream();
+        }
+      }
+    }
     if (op.kind === 'deliver') existing.streamHandler.deliverStreamedState(op.state);
     else existing.streamHandler.endStream();
     return;
   }
+  const gen = streamGeneration.get(runtime) ?? 0;
+  const restorationGen = existing?.generation ?? -1;
   let queue = pendingStreamOps.get(runtime);
-  if (queue === undefined) pendingStreamOps.set(runtime, queue = []);
-  queue.push(op);
+  const needsFlush = queue === undefined || queue.generation !== gen || queue.restorationGeneration !== restorationGen;
+  if (needsFlush) {
+    queue = { generation: gen, restorationGeneration: restorationGen, ops: [] };
+    pendingStreamOps.set(runtime, queue);
+  }
+  queue!.ops.push(op);
+  if (!needsFlush) return;
+  const expected = queue!;
   streamLoad ??= import('./lazy-transport').then(loaded => {
     streamModule = loaded;
     return loaded;
   });
   void streamLoad.then(loaded => {
-    const queued = pendingStreamOps.get(runtime);
-    if (queued === undefined) return;
+    if (pendingStreamOps.get(runtime) !== expected) return;
     pendingStreamOps.delete(runtime);
-    for (const item of queued) {
-      if (item.kind === 'deliver') loaded.deliverStreamedDataState(runtime, item.state);
-      else loaded.endDataStream(runtime);
-    }
+    if (!isQueueCurrent(runtime, expected)) return;
+    for (const item of expected.ops) applyStreamOp(loaded, runtime, item);
   });
 }
 
@@ -70,6 +109,9 @@ export function installActiveDataRestoration(): void {
   bridge.endStream = () => runStreamOp(getActiveDataRuntime(), { kind: 'end' });
   bridge.cancelHydration = () => {
     const runtime = getActiveDataRuntime();
+    // Invalidate any stream chunks queued while `lazy-transport` is still loading.
+    streamGeneration.set(runtime, (streamGeneration.get(runtime) ?? 0) + 1);
+    pendingStreamOps.delete(runtime);
     cancelDataHydration(runtime);
     runtime.clear();
   };

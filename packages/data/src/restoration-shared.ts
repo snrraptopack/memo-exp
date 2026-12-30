@@ -57,6 +57,8 @@ export interface StreamRestorationHandler {
 export interface RestoredFetchStoreInternal extends FetchRestoration {
   readonly store: FetchStore;
   readonly restoreRecords: Map<string, SerializedSourceRecord>;
+  /** Incremented whenever hydration is cancelled or cleared so queued async stream deliveries drop cleanly. */
+  readonly generation: number;
   streamWaiters: Map<string, Set<FetchEntry>> | undefined;
   streamHandler: StreamRestorationHandler | undefined;
   records(state: SerializedDataState): SerializedSourceRecord[];
