@@ -8,11 +8,12 @@
  * `export = x` is `export default x`, and `import x = require('m')` is `import x from 'm'` when
  * `m` has `export =`, or `import * as x from 'm'` when it does not.
  */
-import { API, JsxEmit, ModuleKind } from 'typescript/sync';
+import { type API, JsxEmit, ModuleKind } from 'typescript/sync';
 import { ScriptTarget } from 'typescript/ast';
 import { parse } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll } from '../../src/core/syntax';
+import { startTypeScript } from './native-typescript';
 
 /** One native compiler for the process, started on first use. */
 let api: API | undefined;
@@ -74,7 +75,7 @@ export function lowerWithTypeScript(
   sources: Readonly<Record<string, string>>,
   resolve: (specifier: string, importer: string) => string | false | null,
 ): Record<string, string> {
-  api ??= new API();
+  api ??= startTypeScript();
   const assigns = new Map(Object.entries(sources).map(([path, source]) => [path, assignsExports(path, source)]));
   return Object.fromEntries(Object.entries(sources).map(([path, source]) => {
     const forms = withModuleForms(path, source, (specifier) => {
@@ -96,7 +97,7 @@ function transpile(source: string, fileName: string): string {
     return api!.transpileModule(source, options).outputText;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EPIPE') throw error;
-    api = new API();
+    api = startTypeScript();
     return api.transpileModule(source, options).outputText;
   }
 }
