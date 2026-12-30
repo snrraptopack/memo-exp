@@ -1,0 +1,821 @@
+// One live canvas: connects to a room over WebSocket, draws locally at once,
+// and applies strokes sent by every other painter in the room.
+import { getPresence, joinCanvas } from '#server-functions/canvas';
+import {
+  CELL_PIXELS,
+  GRID,
+  PIXEL_COLORS,
+  countPainted,
+  type CanvasEvent,
+  type CellChange,
+  type Tool,
+} from '../shared/protocol';
+import {
+  cellAtPoint,
+  drawAll,
+  drawCell,
+  floodFill,
+  initials,
+  lineIndices,
+  randomAlias,
+} from './lib/canvas-art';
+
+const NAME_KEY = 'pixel-plaza:name';
+
+export function CanvasStudio({
+  roomId,
+  attempt,
+  onRetry,
+}: {
+  roomId: string;
+  attempt: number;
+  onRetry: () => void;
+}) {
+  const room = joinCanvas(roomId);
+  const presence = getPresence(roomId);
+  const connection = $track(room);
+
+  let canvas: HTMLCanvasElement | undefined;
+  const pixels: (string | null)[] = new Array<string | null>(GRID * GRID).fill(null);
+  const stroke = { active: false, pointerId: -1, lastCell: -1 };
+
+  let tool: Tool = 'brush';
+  let color = '#ef476f';
+  let selfId = '';
+  let name = '';
+  let nameDraft = '';
+  let paintedCount = 0;
+  let copied = false;
+  let copiedTimer = 0;
+  let reconnectTimer = 0;
+  let disposed = false;
+
+  const totalCells = GRID * GRID;
+  const painters = presence;
+  const shownPainters = painters.slice(0, 7);
+  const extraPainters = painters.length - shownPainters.length;
+  const isLive = connection.status === 'open';
+  const onlineLabel = painters.length === 1 ? '1 painter online' : `${painters.length} painters online`;
+  const presenceLabel = isLive
+    ? onlineLabel
+    : connection.status === 'connecting'
+      ? 'Connecting to the room…'
+      : 'Reconnecting to the room…';
+  const connectionLabel =
+    connection.status === 'open'
+      ? 'Live'
+      : connection.status === 'connecting'
+        ? 'Connecting'
+        : 'Reconnecting';
+
+  room.onMessage(handleEvent);
+
+  $cleanup(() => {
+    disposed = true;
+    clearTimeout(copiedTimer);
+    clearTimeout(reconnectTimer);
+    room.close();
+  });
+
+  // Load or invent a painter name. localStorage only exists in the browser,
+  // so this runs in an effect.
+  $effect(() => {
+    let saved = localStorage.getItem(NAME_KEY);
+    if (saved === null || saved.trim() === '') {
+      saved = randomAlias();
+      localStorage.setItem(NAME_KEY, saved);
+    }
+    name = saved.trim().slice(0, 20);
+    nameDraft = name;
+  });
+
+  // Draw all of it once, as the element is there. Not in an effect: that would follow `pixels`, and
+  // draw the whole board again for each square, which `applyChanges` draws by itself.
+  function showCanvas(element: HTMLCanvasElement) {
+    canvas = element;
+    drawAll(element, pixels);
+  }
+
+  // Say hello on first connect and after every reconnect or name change.
+  $effect(() => {
+    if (connection.status === 'open' && name !== '') {
+      void room.send({ type: 'hello', name });
+    }
+  });
+
+  // A failed socket does not retry on its own. If this one stalls while
+  // connecting, or closes while the studio is still on screen, swap in a
+  // fresh connection by asking the page to remount the studio.
+  $effect(() => {
+    const status = connection.status;
+    if (disposed || status === 'open') {
+      return;
+    }
+
+    const delay = status === 'connecting' ? 6_000 : Math.min(500 * 2 ** attempt, 4_000);
+    reconnectTimer = window.setTimeout(() => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      room.close();
+      onRetry();
+    }, delay);
+
+    return () => {
+      window.clearTimeout(reconnectTimer);
+    };
+  });
+
+  // Keep this painter's heartbeat fresh while the connection is open.
+  $effect(() => {
+    if (connection.status !== 'open') {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void room.send({ type: 'ping' });
+    }, 20_000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  });
+
+  function handleEvent(event: CanvasEvent) {
+    if (event.type === 'snapshot') {
+      selfId = event.you;
+      pixels.splice(0, pixels.length, ...event.pixels);
+      paintedCount = countPainted(pixels);
+      if (canvas) {
+        drawAll(canvas, pixels);
+      }
+      return;
+    }
+
+    if (event.type === 'paint') {
+      applyChanges(event.changes);
+      return;
+    }
+
+    if (event.type === 'clear') {
+      pixels.fill(null);
+      paintedCount = 0;
+      if (canvas) {
+        drawAll(canvas, pixels);
+      }
+      return;
+    }
+
+  }
+
+  function applyChanges(changes: CellChange[]) {
+    let count = paintedCount;
+    for (const change of changes) {
+      if (change.index < 0 || change.index >= pixels.length) {
+        continue;
+      }
+
+      const previous = pixels[change.index];
+      if (previous === change.color) {
+        continue;
+      }
+
+      if (previous === null && change.color !== null) {
+        count++;
+      } else if (previous !== null && change.color === null) {
+        count--;
+      }
+
+      pixels[change.index] = change.color;
+      if (canvas) {
+        drawCell(canvas, change.index, change.color);
+      }
+    }
+    paintedCount = count;
+  }
+
+  function sendChanges(changes: CellChange[]) {
+    if (changes.length === 0) {
+      return;
+    }
+    applyChanges(changes);
+    void room.send({ type: 'paint', changes });
+  }
+
+  function strokeColor(): string | null {
+    return tool === 'eraser' ? null : color;
+  }
+
+  function handlePointerDown(event: PointerEvent) {
+    if (connection.status !== 'open') {
+      return;
+    }
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+
+    const element = canvas;
+    if (!element) {
+      return;
+    }
+
+    const index = cellAtPoint(element, event.clientX, event.clientY);
+    if (index < 0) {
+      return;
+    }
+    event.preventDefault();
+
+    if (tool === 'fill') {
+      const replacement = color;
+      const indices = floodFill(pixels, index, replacement);
+      const changes: CellChange[] = indices.map((cell) => ({ index: cell, color: replacement }));
+      sendChanges(changes);
+      return;
+    }
+
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic events and already-released pointers can still draw.
+    }
+
+    stroke.active = true;
+    stroke.pointerId = event.pointerId;
+    stroke.lastCell = index;
+
+    const nextColor = strokeColor();
+    if (pixels[index] !== nextColor) {
+      sendChanges([{ index, color: nextColor }]);
+    }
+  }
+
+  function handlePointerMove(event: PointerEvent) {
+    if (!stroke.active || event.pointerId !== stroke.pointerId) {
+      return;
+    }
+
+    const element = canvas;
+    if (!element) {
+      return;
+    }
+
+    const index = cellAtPoint(element, event.clientX, event.clientY);
+    if (index < 0 || index === stroke.lastCell) {
+      return;
+    }
+    event.preventDefault();
+
+    const path = lineIndices(stroke.lastCell, index);
+    stroke.lastCell = index;
+
+    const nextColor = strokeColor();
+    const changes: CellChange[] = [];
+    for (const cell of path) {
+      if (pixels[cell] !== nextColor) {
+        changes.push({ index: cell, color: nextColor });
+      }
+    }
+    sendChanges(changes);
+  }
+
+  function handlePointerUp(event: PointerEvent) {
+    if (event.pointerId !== stroke.pointerId) {
+      return;
+    }
+    stroke.active = false;
+    stroke.pointerId = -1;
+    stroke.lastCell = -1;
+  }
+
+  function selectTool(next: Tool) {
+    tool = next;
+  }
+
+  function chooseColor(next: string) {
+    color = next;
+    if (tool === 'eraser') {
+      tool = 'brush';
+    }
+  }
+
+  function updateNameDraft(event: InputEvent) {
+    nameDraft = (event.currentTarget as HTMLInputElement).value;
+  }
+
+  function commitName() {
+    const cleaned = nameDraft.replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (cleaned === '') {
+      nameDraft = name;
+      return;
+    }
+
+    name = cleaned;
+    nameDraft = cleaned;
+    localStorage.setItem(NAME_KEY, cleaned);
+  }
+
+  function handleNameKey(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      commitName();
+      (event.currentTarget as HTMLInputElement).blur();
+    }
+  }
+
+  function copyInvite() {
+    const path = roomId === 'lobby' ? '/' : `/room/${roomId}`;
+    const url = new URL(path, window.location.origin).href;
+    void navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        copied = true;
+        window.clearTimeout(copiedTimer);
+        copiedTimer = window.setTimeout(() => {
+          copied = false;
+        }, 1800);
+      })
+      .catch(() => {
+        copied = false;
+      });
+  }
+
+  function downloadPng() {
+    if (!canvas) {
+      return;
+    }
+
+    const link = document.createElement('a');
+    link.href = canvas.toDataURL('image/png');
+    link.download = `pixel-plaza-${roomId}.png`;
+    link.click();
+  }
+
+  function clearCanvas() {
+    if (!window.confirm('Clear every pixel in this room for everyone?')) {
+      return;
+    }
+
+    pixels.fill(null);
+    paintedCount = 0;
+    if (canvas) {
+      drawAll(canvas, pixels);
+    }
+    void room.send({ type: 'clear' });
+  }
+
+  return (
+    <section class="studio">
+      <div class="studio-top">
+        <div class="presence">
+          if (painters.length > 0) {
+            <div class="avatars">
+              for (const painter of shownPainters) {
+                <span
+                  key={painter.id}
+                  class={painter.id === selfId ? 'painter self' : 'painter'}
+                  style="background: {painter.color}"
+                  title={painter.name}
+                >
+                  initials(painter.name)
+                </span>
+              }
+              if (extraPainters > 0) {
+                <span class="avatar-more">"+{extraPainters}"</span>
+              }
+            </div>
+          }
+          <span class="presence-count">presenceLabel</span>
+        </div>
+
+        <div class="studio-meta">
+          <span class="pixel-count">"{paintedCount} / {totalCells} pixels"</span>
+          <span class={isLive ? 'status-pill live' : 'status-pill pending'}>connectionLabel</span>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <div class="board-frame">
+          <div class={tool === 'fill' ? 'board fill-mode' : 'board'}>
+            <canvas
+              ref=showCanvas
+              class="board-canvas"
+              width={GRID * CELL_PIXELS}
+              height={GRID * CELL_PIXELS}
+              onPointerDown=handlePointerDown
+              onPointerMove=handlePointerMove
+              onPointerUp=handlePointerUp
+              onPointerCancel=handlePointerUp
+              aria-label="Shared pixel canvas. Click or drag to paint."
+            />
+            <div class="grid-lines" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <aside class="panel">
+          <div class="panel-section">
+            <p class="panel-title">"Tool"</p>
+            <div class="tools" role="group" aria-label="Drawing tools">
+              <button
+                type="button"
+                class={tool === 'brush' ? 'tool active' : 'tool'}
+                aria-pressed=(tool === 'brush')
+                onClick=(() => selectTool('brush'))
+              >
+                "Brush"
+              </button>
+              <button
+                type="button"
+                class={tool === 'eraser' ? 'tool active' : 'tool'}
+                aria-pressed=(tool === 'eraser')
+                onClick=(() => selectTool('eraser'))
+              >
+                "Eraser"
+              </button>
+              <button
+                type="button"
+                class={tool === 'fill' ? 'tool active' : 'tool'}
+                aria-pressed=(tool === 'fill')
+                onClick=(() => selectTool('fill'))
+              >
+                "Fill"
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-heading">
+              <p class="panel-title">"Color"</p>
+              <span class="color-chip" style="background: {color}"></span>
+            </div>
+            <div class="palette" role="group" aria-label="Paint colors">
+              for (const swatch of PIXEL_COLORS) {
+                <button
+                  key={swatch}
+                  type="button"
+                  class={tool !== 'eraser' && color === swatch ? 'swatch active' : 'swatch'}
+                  style="background: {swatch}"
+                  aria-label="Paint with {swatch}"
+                  aria-pressed=(tool !== 'eraser' && color === swatch)
+                  onClick=(() => chooseColor(swatch))
+                />
+              }
+            </div>
+            if (tool === 'eraser') {
+              <p class="panel-hint">"Eraser is on. Pick a color to go back to painting."</p>
+            } else if (tool === 'fill') {
+              <p class="panel-hint">"Fill floods the connected area with your chosen color."</p>
+            } else {
+              <p class="panel-hint">"Click or drag on the canvas to paint."</p>
+            }
+          </div>
+
+          <div class="panel-section">
+            <p class="panel-title">"Painter name"</p>
+            <input
+              class="name-input"
+              value={nameDraft}
+              maxlength={20}
+              placeholder="Guest"
+              autocomplete="off"
+              aria-label="Your painter name"
+              onInput=updateNameDraft
+              onChange=commitName
+              onKeyDown=handleNameKey
+            />
+          </div>
+
+          <div class="panel-actions">
+            <button type="button" class="action primary" onClick=copyInvite>
+              copied ? "Link copied!" : "Copy invite link"
+            </button>
+            <div class="action-row">
+              <button type="button" class="action" onClick=downloadPng>"Save PNG"</button>
+              <button type="button" class="action danger" onClick=clearCanvas>"Clear"</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+<style>
+  .studio {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .studio-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .presence {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 30px;
+  }
+
+  .avatars {
+    display: flex;
+    align-items: center;
+    padding-left: 8px;
+  }
+
+  .painter {
+    width: 30px;
+    height: 30px;
+    margin-left: -8px;
+    border-radius: 50%;
+    border: 2px solid var(--surface);
+    display: grid;
+    place-items: center;
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    box-shadow: 0 1px 3px rgba(28, 27, 46, 0.2);
+  }
+
+  .painter.self {
+    box-shadow: 0 0 0 2px var(--ink);
+    z-index: 1;
+  }
+
+  .avatar-more {
+    margin-left: 4px;
+    font-size: 0.76rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .presence-count {
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+
+  .studio-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .pixel-count {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    background: var(--paper-deep);
+    color: var(--muted);
+  }
+
+  .status-pill::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    display: inline-block;
+  }
+
+  .status-pill.live {
+    background: color-mix(in srgb, var(--teal) 16%, var(--surface));
+    color: #0b7a5f;
+  }
+
+  .status-pill.live::before {
+    animation: pulse-dot 1.8s ease-in-out infinite;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  @media (min-width: 920px) {
+    .workspace {
+      grid-template-columns: minmax(0, 1fr) 244px;
+      align-items: start;
+    }
+  }
+
+  .board-frame {
+    background: var(--paper-deep);
+    border-radius: 18px;
+    padding: 10px;
+    border: 1px solid var(--line);
+  }
+
+  .board {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ffffff;
+    box-shadow: inset 0 0 0 1px rgba(28, 27, 46, 0.08);
+  }
+
+  .board-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+
+  .board.fill-mode .board-canvas {
+    cursor: cell;
+  }
+
+  .grid-lines {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(28, 27, 46, 0.09) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(28, 27, 46, 0.09) 1px, transparent 1px);
+    background-size: calc(100% / 32) calc(100% / 32);
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 4px 2px;
+  }
+
+  .panel-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .panel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .panel-title {
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .color-chip {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    border: 1px solid rgba(28, 27, 46, 0.2);
+  }
+
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .tool {
+    padding: 9px 6px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition:
+      background 120ms ease,
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+
+  .tool:hover {
+    border-color: var(--ink);
+  }
+
+  .tool.active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #ffffff;
+  }
+
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid rgba(28, 27, 46, 0.16);
+    transition:
+      transform 100ms ease,
+      outline-color 100ms ease;
+  }
+
+  .swatch:hover {
+    transform: scale(1.08);
+  }
+
+  .swatch.active {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+    transform: scale(1.04);
+  }
+
+  .panel-hint {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+
+  .name-input {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    outline: none;
+    font-size: 0.88rem;
+  }
+
+  .name-input:focus {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px rgba(28, 27, 46, 0.12);
+  }
+
+  .panel-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .action-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .action {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition:
+      background 120ms ease,
+      border-color 120ms ease;
+  }
+
+  .action:hover {
+    border-color: var(--ink);
+  }
+
+  .action.primary {
+    background: var(--coral);
+    border-color: var(--coral);
+    color: #ffffff;
+  }
+
+  .action.primary:hover {
+    background: #d93a62;
+    border-color: #d93a62;
+  }
+
+  .action.danger {
+    color: #b2253f;
+  }
+
+  .action.danger:hover {
+    background: #fdecef;
+    border-color: #f0b6c1;
+  }
+</style>

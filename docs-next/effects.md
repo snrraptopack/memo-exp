@@ -6,9 +6,11 @@ A component effect follows that component's lifetime. A
 changed from anywhere in the app and keep running across navigation.
 
 Use an effect when a browser API or external system needs to follow your state,
-such as `localStorage`, a timer, a WebSocket, or a chart library. Computed values
-and markup already update when the values they read change. For page titles and
-metadata, see [Head management](./head-management.md).
+such as `localStorage`, a WebSocket, or a chart library.
+
+Computed values and markup already update when the values they read change, and a
+timer or a click needs no effect either. If you come from another framework, read
+[You might not need an effect](./you-might-not-need-an-effect.md) first.
 
 `$effect` and `$cleanup` are available in every file without an import.
 
@@ -185,17 +187,16 @@ too. It belongs to the component that ran the helper.
 ## What makes an effect run again
 
 An effect runs again when something it **reads** changes. Changing a value isn't
-reading it, so an effect that counts doesn't trigger itself:
+reading it, so an effect that also counts doesn't trigger itself:
 
 ```auwla
 export function SearchBox() {
   let query = '';
-  let searches = 0;
+  let saves = 0;
 
   $effect(() => {
-    if (query !== '') {
-      searches++;
-    }
+    localStorage.setItem('query', query);
+    saves++;
   });
 
   function updateQuery(event: InputEvent) {
@@ -206,13 +207,14 @@ export function SearchBox() {
   return (
     <section>
       <input value=query onInput=updateQuery />
-      <p>"Searched {searches} times"</p>
+      <p>"Saved {saves} times"</p>
     </section>
   );
 }
 ```
 
-This effect reads `query` and writes `searches`. Typing runs it once per change.
+This effect reads `query` and writes `saves`. It runs once as the component appears,
+and once for each change as you type.
 
 A few more details:
 
@@ -261,12 +263,3 @@ route. Components that read `settings.theme` update too. The effect belongs to
 the module's runtime scope and stays active as individual pages come and go.
 Keep browser APIs such as `document` and `localStorage` inside the effect so
 the module can also load during server rendering.
-
-## You don't need an effect for
-
-- **Computed values.** Write `const total = price * quantity`, not an effect that
-  sets `total`.
-- **Elements.** Refs update on their own. You don't need a ref plus an effect to
-  react to an element appearing. See [Refs](./refs.md).
-- **Loading data.** `$fetch` and server functions already follow the values they
-  use. See [Data](./data.md).

@@ -942,6 +942,14 @@ class ComponentRewrite {
         this.handledSites.add(node);
         node.argument = runtimeCall('$spread', [waitForExpression(node.argument, this.readsOf())]);
       },
+      // `return user.name;`: what the component shows waits as a child of an element does.
+      ReturnStatement: (node) => {
+        const value = node.argument;
+        if (value === null || is.Function(value) || is.JSXElement(value) || is.JSXFragment(value)) return;
+        // Not `return $return0`, which passes on what waits already (`earlyReturn`). Generated code has no position.
+        const written = value.start !== value.end;
+        if (written && this.enclosingFunction(node) === this.component) node.argument = waitForExpression(value, this.readsOf());
+      },
     });
   }
 

@@ -1,0 +1,10 @@
+{
+  // The Lynx code's unit tests and the smoke checks' pages. They run in Bun, whose globals are a
+  // browser's (the shared test helpers use its `RequestInfo`), so they have the DOM's types; the
+  // Lynx code itself is checked without them (`lynx/tsconfig.json`).
+  "extends": "../../lynx/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"]
+  },
+  "include": [".", "../smoke/*.ts", "../../lynx/lynx-globals.d.ts"]
+}

@@ -90,7 +90,7 @@ it.each([true, false])('reports an edit through a plain function\'s destructured
   const output = compile(source, optimize);
   expect(output).toMatch(/function mark\(\{ task \}\) \{\s*_MD\.mutationTarget\(task, "done", _\w+\)\.value = true;\s*\}/);
   expect(output).toContain('observeCompiled(');
-  expect(output).not.toContain('observeMutation(');
+  expect(output).not.toMatch(/observe(Mutation|Aliases)\(/);
 
   const host = await mount(source, optimize);
   host.querySelector('button')!.click();

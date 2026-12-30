@@ -46,6 +46,7 @@ import { resolveConstructedClass } from './store-methods';
 export { outerParent };
 
 const verdicts = new WeakMap<Binding, boolean>();
+const programRuntimePaths = new WeakMap<Module, string>();
 
 /** Host globals that run code from text: what they make is foreign code. */
 const CODE_FROM_TEXT = new Set(['Function', 'eval']);
@@ -77,7 +78,7 @@ function decide(binding: Binding): boolean {
   const imported = importOf(binding);
   if (imported !== undefined) {
     if (imported.typeOnly) return false;
-    if (imported.resolvedFile === null) return foreignSpecifier(imported.specifier);
+    if (imported.resolvedFile === null) return foreignSpecifier(binding.file, imported.specifier);
     if (imported.name === null) return isNamespaceImport(imported) && exportsForeign(imported.resolvedFile);
     return exportHoldsForeign(imported.resolvedFile, imported.name);
   }
@@ -87,14 +88,25 @@ function decide(binding: Binding): boolean {
     || givenByForeignCode(binding);
 }
 
+function isFrameworkSpecifier(module: Module, specifier: string): boolean {
+  if (specifier.startsWith('@auwla/')) return true;
+  const runtimePath = programRuntimePaths.get(module);
+  return runtimePath !== undefined && (specifier === runtimePath || specifier.startsWith(`${runtimePath}/`));
+}
+
 /**
  * Whether an import outside the compiled modules is foreign code: anything but the framework's own
- * (`@auwla/…`). A relative one too: a file the compiler was not given (`./outside.js`) runs
- * uncompiled, and one not yet written turns into compiled code when it is, which recompiles its
- * importer (`project/project.test.ts`).
+ * (`@auwla/…` or the configured `runtimePath`). A relative one too: a file the compiler was not
+ * given (`./outside.js`) runs uncompiled, and one not yet written turns into compiled code when it
+ * is, which recompiles its importer (`project/project.test.ts`).
  */
-function foreignSpecifier(specifier: string): boolean {
-  return !specifier.startsWith('@auwla/');
+function foreignSpecifier(module: Module, specifier: string): boolean {
+  return !isFrameworkSpecifier(module, specifier);
+}
+
+/** Whether any of the packages a module passes on is foreign code. */
+function anyForeign(module: Module, specifiers: readonly string[]): boolean {
+  return specifiers.some((specifier) => foreignSpecifier(module, specifier));
 }
 
 /**
@@ -122,7 +134,7 @@ function namespaceMember(module: Module, member: Extract<Node, { type: 'MemberEx
 
 /** Whether a module of the program forwards `name` from a package, through any number of barrels. */
 function forwardsForeign(module: Module, name: string): boolean {
-  return outsideSpecifiers(module, name).some(foreignSpecifier);
+  return anyForeign(module, outsideSpecifiers(module, name));
 }
 
 /** Whether a module's namespace (`import * as kit`, `await import('./kit')`) gives any foreign value. */
@@ -131,7 +143,7 @@ function exportsForeign(module: Module): boolean {
   if (known !== undefined) return known;
   // A module exporting its own namespace holds what the rest of it does.
   namespaceVerdicts.set(module, false);
-  const verdict = forwardedSpecifiers(module).some(foreignSpecifier)
+  const verdict = anyForeign(module, forwardedSpecifiers(module))
     || module.exportedNames().some((name) => exportHoldsForeign(module, name));
   namespaceVerdicts.set(module, verdict);
   return verdict;
@@ -148,7 +160,7 @@ function loadedModule(module: Module, load: Extract<Node, { type: 'ImportExpress
   const specifier = load.source.value;
   const entry = module.imports.find((imported) => imported.kind === 'dynamic' && imported.specifier === specifier);
   if (entry !== undefined && entry.resolvedFile !== null) return entry.resolvedFile;
-  return foreignSpecifier(specifier) ? 'foreign' : 'framework';
+  return foreignSpecifier(module, specifier) ? 'foreign' : 'framework';
 }
 
 /**
@@ -171,10 +183,10 @@ function takesLoaded(module: Module, load: Node): boolean {
   return !is.ExpressionStatement(parent);
 }
 
-/** A name imported from the framework (`@auwla/…`): its functions are the framework's own code. */
+/** A name imported from the framework (`@auwla/…` or `runtimePath`): its functions are the framework's own code. */
 function frameworkImport(binding: Binding): boolean {
   const imported = importOf(binding);
-  return imported !== undefined && imported.resolvedFile === null && imported.specifier.startsWith('@auwla/');
+  return imported !== undefined && imported.resolvedFile === null && isFrameworkSpecifier(binding.file, imported.specifier);
 }
 
 /**
@@ -293,7 +305,7 @@ function holdsOnlyForeign(binding: Binding, deciding: Set<Binding>): boolean {
     const definition = importedDefinition(binding);
     if (definition !== null) return holdsOnlyForeign(definition, deciding);
     const outside = imported.name === null ? [] : outsideSpecifiers(imported.resolvedFile, imported.name);
-    return outside.length > 0 && outside.every(foreignSpecifier);
+    return outside.length > 0 && outside.every((specifier) => foreignSpecifier(binding.file, specifier));
   }
   if (deciding.has(binding)) return true;
   const module = binding.file;
@@ -379,11 +391,11 @@ export function foreignSources(module: Module): { imports: Binding[]; globals: s
     // The same test `holdsForeignValue` makes of an imported binding.
     const local = entry.local;
     if (entry.typeOnly || local === null) continue;
-    const foreign = entry.resolvedFile === null ? foreignSpecifier(entry.specifier)
+    const foreign = entry.resolvedFile === null ? foreignSpecifier(module, entry.specifier)
       : entry.name !== null && forwardsForeign(entry.resolvedFile, entry.name);
     if (foreign && !imports.includes(local) && holdsForeignValue(local)) imports.push(local);
   }
-  const unnamed = forwardedSpecifiers(module).some(foreignSpecifier)
+  const unnamed = anyForeign(module, forwardedSpecifiers(module))
     || findAll(module.program, 'ImportExpression').some((load) => loadsForeign(module, load) && takesLoaded(module, load));
   const globals: string[] = [];
   let codeFromText = false;
@@ -462,7 +474,14 @@ const foreignPrograms = new WeakMap<Module, boolean>();
  * between modules can reach foreign code from any of them, so the answer is the program's. A
  * module `apart` runs where the page's data is not (server-only code): its sources do not count.
  */
-export function markForeignProgram(modules: readonly Module[], apart: (module: Module) => boolean = () => false): void {
+export function markForeignProgram(
+  modules: readonly Module[],
+  apart: (module: Module) => boolean = () => false,
+  runtimePath?: string,
+): void {
+  if (runtimePath !== undefined) {
+    for (const module of modules) programRuntimePaths.set(module, runtimePath);
+  }
   const any = modules.some((module) => {
     if (apart(module)) return false;
     const sources = foreignSources(module);
@@ -609,6 +628,18 @@ export function handsToForeign(module: Module, operation: Node): boolean {
   if (!inForeignProgram(module)) return false;
   if (is.Super(operation.callee)) return true;
   return foreignCallee(module, operation.callee);
+}
+
+/**
+ * Whether a call that may run foreign code (`handsToForeign`) names some: its callee, or what it is
+ * called on, holds what foreign code made. The runtime is told so. A callee nobody can trace
+ * (`props.onPick(item)`) is most often the program's own function, and there the runtime decides,
+ * by whether the function came from foreign code (`runtime/src/mutation.ts`, `runsForeignCode`).
+ */
+export function namesForeignCallee(module: Module, operation: Node): boolean {
+  if (is.TaggedTemplateExpression(operation)) return mayBeForeign(module, operation.tag);
+  if (!is.CallExpression(operation) && !is.NewExpression(operation)) return false;
+  return is.Super(operation.callee) || mayBeForeign(module, operation.callee);
 }
 
 /** Whether calling `callee` may run foreign code (`handsToForeign`). */

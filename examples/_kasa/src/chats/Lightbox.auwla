@@ -1,0 +1,166 @@
+import { holdSystemBars } from '../lib/system-bars';
+import { Icon } from '../components/Icon.auwla';
+import { clockTime, listTime } from '../lib/time';
+import { clock } from '../lib/clock';
+import { follow, settle, swipe } from '../lib/swipe';
+import type { Chat, Message } from '../lib/types';
+
+/** A photo full screen, with arrows through the chat's other photos. */
+export function Lightbox({ message, chat, onClose }: { message: Message; chat: Chat; onClose: () => void }) {
+  let dialog: HTMLDialogElement | undefined;
+  const photos = chat.messages.filter((item) => item.kind === 'image' && item.media !== null && !item.deleted);
+  let index = Math.max(0, photos.findIndex((item) => item.id === message.id));
+  const current = photos[index] ?? message;
+  const sender = chat.members.find((member) => member.id === current.senderId);
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+
+  // The status bar goes dark with the photo viewer.
+  $effect(() => holdSystemBars('#05080e'));
+
+  function step(by: number) {
+    index = Math.min(photos.length - 1, Math.max(0, index + by));
+  }
+
+  // Swipe left or right through photos, down to close.
+  const swipePhotos = swipe({
+    axis: 'both',
+    threshold: 60,
+    onMove(dx, dy, element) {
+      follow(element, dx, Math.max(0, dy), 300);
+    },
+    onEnd(direction, _dx, _dy, element) {
+      settle(element);
+      if (direction === 'left') step(1);
+      else if (direction === 'right') step(-1);
+      else if (direction === 'down') dialog?.close();
+    },
+  });
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === 'ArrowLeft') step(-1);
+    if (event.key === 'ArrowRight') step(1);
+  }
+
+  return (
+    <dialog class="lightbox" ref=dialog onClose=onClose onKeyDown=onKeyDown>
+      <header>
+        <span class="who">
+          <strong>sender?.name ?? 'Photo'</strong>
+          <span>"{listTime(current.createdAt, clock.now)} at {clockTime(current.createdAt)}"</span>
+        </span>
+        <a class="icon-button" href={current.media!} download aria-label="Download"><Icon name="arrowDown" /></a>
+        <button class="icon-button" onClick=onClose aria-label="Close" autofocus><Icon name="close" /></button>
+      </header>
+      <div class="stage" onClick=((event: MouseEvent) => {
+        if (event.target === event.currentTarget) onClose();
+      })>
+        if (index > 0) {
+          <button class="nav prev" onClick=(() => step(-1)) aria-label="Previous photo"><Icon name="back" size={26} /></button>
+        }
+        <img key={current.id} ref=swipePhotos src={current.media!} alt="Photo" draggable={false} />
+        if (index < photos.length - 1) {
+          <button class="nav next" onClick=(() => step(1)) aria-label="Next photo"><Icon name="forward" size={26} /></button>
+        }
+      </div>
+      if (current.text !== '') {
+        <p class="caption">current.text</p>
+      }
+    </dialog>
+  );
+}
+
+<style>
+  .lightbox {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: rgb(5 8 14 / 0.94);
+    color: white;
+  }
+
+  .lightbox[open] {
+    display: flex;
+    flex-direction: column;
+    animation: fade-in 0.15s ease-out;
+  }
+
+  .lightbox::backdrop {
+    background: transparent;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+
+    .icon-button {
+      color: white;
+    }
+
+    .icon-button:hover {
+      background: rgb(255 255 255 / 0.12);
+    }
+  }
+
+  .who {
+    flex: 1;
+    display: grid;
+
+    span {
+      font-size: 13px;
+      opacity: 0.7;
+    }
+  }
+
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    padding: 8px 56px 24px;
+
+    img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 8px;
+      object-fit: contain;
+      animation: pop-in 0.18s ease-out;
+    }
+  }
+
+  .nav {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.12);
+    color: white;
+  }
+
+  .prev {
+    left: 10px;
+  }
+
+  .next {
+    right: 10px;
+  }
+
+  .caption {
+    margin: 0 auto 24px;
+    max-width: 640px;
+    text-align: center;
+  }
+</style>

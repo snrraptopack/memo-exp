@@ -26,7 +26,7 @@ function compile(helper: string, optimize = true): string {
  * helper's call is a plain call, observed by neither.
  */
 function observes(code: string): boolean {
-  return code.includes('observeMutation(') || code.includes('observeCompiled(');
+  return /observe(Mutation|Compiled|Aliases)\(/.test(code);
 }
 
 function app(call: string) {

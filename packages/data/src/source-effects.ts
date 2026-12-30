@@ -8,6 +8,7 @@ export function ownedSourceEffect(
   args: readonly unknown[],
   readInputs: () => readonly unknown[],
   owner: string,
+  fields?: Parameters<typeof ownedEffect>[4],
 ): void {
   // Preparation must discover an active effect's prerequisites before lifecycle
   // activation, which is deliberately postponed until the DOM is published.
@@ -45,5 +46,5 @@ export function ownedSourceEffect(
 
       return;
     }
-  }], readInputs, owner);
+  }], readInputs, owner, fields);
 }

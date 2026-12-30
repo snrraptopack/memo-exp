@@ -1,0 +1,121 @@
+import { forwardMessage, getInbox } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import type { Message } from '../lib/types';
+
+/** Sends a copy of a message to up to ten chats. */
+export function ForwardDialog({ message, onClose }: { message: Message; onClose: () => void }) {
+  const inbox = getInbox();
+  let dialog: HTMLDialogElement | undefined;
+  let query = '';
+  let sent = 0;
+  const chosen = new Set<string>();
+  const needle = query.trim().toLowerCase();
+  const shown = inbox.filter((chat) => needle === '' || chat.title.toLowerCase().includes(needle));
+
+  const form = $forms(async () => {
+    const result = await forwardMessage(message.id, [...chosen]);
+    sent = result.sent;
+    setTimeout(onClose, 700);
+    return result;
+  });
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal();
+  });
+
+  function toggle(id: string) {
+    if (chosen.has(id)) chosen.delete(id);
+    else if (chosen.size < 10) chosen.add(id);
+  }
+
+  return (
+    <dialog class="sheet" ref=dialog onClose=onClose>
+      <form class="content" onSubmit=(form.submit)>
+        <header>
+          <h2>"Forward to…"</h2>
+          <button type="button" class="icon-button" onClick=onClose aria-label="Close"><Icon name="close" /></button>
+        </header>
+        <label class="search-field">
+          <Icon name="search" size={18} />
+          <input value=query onInput=((event: InputEvent) => (query = (event.currentTarget as HTMLInputElement).value)) placeholder="Search chats" aria-label="Search chats" />
+        </label>
+        <ul class="chats">
+          for (const chat of shown) {
+            <li key={chat.id}>
+              <label class="chat">
+                <Avatar name={chat.title} color={chat.color} src={chat.avatar} group={chat.kind === 'group'} size={40} />
+                <span>chat.title</span>
+                <input type="checkbox" checked={chosen.has(chat.id)} onChange=(() => toggle(chat.id)) />
+              </label>
+            </li>
+          }
+        </ul>
+        for (const failure of form.errors) {
+          <p class="error-text" role="alert">failure.message</p>
+        }
+        <button class="button" type="submit" disabled=(chosen.size === 0 || form.pending || sent > 0)>
+          if (sent > 0) {
+            "Sent ✓"
+          } else if (form.pending) {
+            "Sending…"
+          } else {
+            "Forward to {chosen.size} chat{chosen.size === 1 ? '' : 's'}"
+          }
+        </button>
+      </form>
+    </dialog>
+  );
+}
+
+<style>
+  .content {
+    display: grid;
+    gap: 12px;
+    padding: 18px 20px 20px;
+    min-height: 0;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+  }
+
+  .chats {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 340px;
+    overflow-y: auto;
+  }
+
+  .chat {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    border-radius: 12px;
+    cursor: pointer;
+
+    span {
+      flex: 1;
+      font-weight: 600;
+    }
+
+    input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+    }
+  }
+
+  .chat:hover {
+    background: var(--hover);
+  }
+</style>

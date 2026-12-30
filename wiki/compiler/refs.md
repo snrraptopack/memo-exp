@@ -26,7 +26,10 @@ Makes element refs reactive, so a user never needs a ref plus an effect
   runtime is a leaf too (`runtime/src/handles.ts`, 2026-12-06): an effect calling
   `settings.document.addEventListener(...)`, or a method on an object holding a runtime, looked
   like an edit of that object on every run (a DOM shim's listener lists grew; a runtime's weak
-  maps never compare equal), and an effect reading it ran again forever.
+  maps never compare equal), and an effect reading it ran again forever. So are an element's `style`
+  and `dataset` (2026-12-30): `element.style.touchAction = 'pan-y'` in a ref tells what it was written
+  through and looks for no other holder. It was taken for an edit of any object, so in a list whose
+  rows each did it, every new row walked the data of all the others.
 - A ref mounts once with its element. Stored markup (a list row) evaluates its `ref` again on every
   render, and a call there makes a new ref each time: `ref={on("click", () => pick(item))}`. The
   mounted ref stays, and `refreshRef` hands it the newer one, which `@auwla/events`' `on` takes over

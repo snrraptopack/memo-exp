@@ -884,6 +884,8 @@ export function lowerTagEvents(options: LowerTagEventsOptions): {
   readonly replacements: Replacement[];
   readonly bindHandled: boolean;
   readonly absorbedEventProp: ExistingAttributeInfo | null;
+  /** Whether a replacement stands for the value of the authored `ref`, which is written as it was otherwise. */
+  readonly refMerged: boolean;
 } {
   const { source, tagName, events, existingRef, existingEventProps, existingEventHandlers, bindPlan, imports } = options;
   const intrinsic = isIntrinsicTag(tagName);
@@ -1060,7 +1062,7 @@ export function lowerTagEvents(options: LowerTagEventsOptions): {
     }
   }
 
-  return { replacements, bindHandled, absorbedEventProp };
+  return { replacements, bindHandled, absorbedEventProp, refMerged: runtimeRefs.length > 0 && existingRef !== null };
 }
 
 /** Build the single appended ESM import statement for auto-imported `@auwla/events` helpers. */

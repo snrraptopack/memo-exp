@@ -43,7 +43,7 @@ A `bind` attribute may appear on `<input>`, `<textarea>`, and `<select>` opening
 3. **`<input type="radio">`:** Requires a `value` attribute (`JPX1022`). Keeps the authored `value` attribute in place and assigns the exact `value` expression (preserving literal union types such as `'free' | 'pro'`).
 4. **`<select>` and `<select multiple>`:** `<select value={...}>` applies after `<option>` children mount (supporting dynamic `for` option lists) and `setSelectValue` accepts `readonly string[]` for `<select multiple>`. The value is selected again when it or the options changed, and only then: another update leaves the user's choice alone.
 5. **`<input type="file">`:** Rejected with `JPX1021` because file inputs are read-only in browsers; use `@change={files = $event.currentTarget.files}`.
-6. **Unsupported elements (`<div>`, `<button>`, components):** Rejected with `JPX1021` (reserving `bind:prop` for any future multi-prop component bindings).
+6. **Unsupported elements (`<div>`, `<button>`, components):** Rejected with `JPX1021` (reserving `bind:prop` for any future multi-prop component bindings). Components are an idea on hold: [bind-on-components.md](../bind-on-components.md).
 7. **Conflicting attributes:** Explicit `value` on text/number/range/select or explicit `checked` on checkbox/radio alongside `bind` reports `JPX1022`.
 
 ## Ordering with `@event` and `onInput`/`onChange` (`S-BIND-ORDER`)

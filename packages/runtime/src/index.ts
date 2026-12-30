@@ -61,7 +61,14 @@ export {
 export { formTag, setFormAction } from './server-form-action';
 export { encodePageHtml, decodePageHtml, encodePageFrame, encodePageFailure, decodePageFrames } from './page-html';
 export { collectRenderReadiness, isRenderReady } from './render-readiness';
-export { readRouteTransition } from './route-transition';
+export { installPageKeeper, type PageKeeper } from './page-keeper';
+export { staysToLeave } from './leave-bridge';
+export { installListWindows, type ListWindow, type OpenListWindow, type RowGap } from './list-window';
+export type { RenderEntry, RenderOwner } from './render-value';
+export type { CapturedRender } from './render-capture';
+export {
+  installRouteHost, installRouteTransition, readRouteTransition, type RouteTransition, type TransitionDirection, type TransitionLocation,
+} from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';
 export { mountRef, assignRef, refreshRef } from './refs';
@@ -87,13 +94,24 @@ export {
 } from './write-batch';
 export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeCompiled, watchForeign, touchedByForeign, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
+  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
 } from './mutation';
 export { watchMutationRoots, checkMutationRoots, watchSharedRoots } from './mutation-roots';
-export { mutatedSince, mutationTime, reuseRow } from './mutation-clock';
+export { mutatedSince, mutationTime, reuseRow, sameFields, type Fields } from './mutation-clock';
 export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
-export { headValue, serverPageHead, type ServerHeadTag } from './head';
+export {
+  headValue,
+  selectHeadMenuItem,
+  serverPageHead,
+  setHeadAside,
+  setHeadTarget,
+  type HeadMenu,
+  type HeadMenuItem,
+  type HeadTag,
+  type HeadTarget,
+  type ServerHeadTag,
+} from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
 export { createComputation, createSiteComputation, noteOwnOutput, trackRead, tracking, untracked } from './computation';

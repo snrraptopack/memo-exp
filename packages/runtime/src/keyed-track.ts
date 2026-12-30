@@ -7,7 +7,7 @@
  */
 import {
   computationStore,
-  dependFrame,
+  depend,
   installKeyedTrackHook,
   type Computation,
   type Dependency,
@@ -67,11 +67,11 @@ export function trackEquals(value: unknown, other: unknown, peek: () => unknown,
   const current = computationStore().current;
   if (current === null) return result;
   ensureInstalled();
-  // A plain dependency on the key already covers this comparison (`dependFrame`),
+  // A plain dependency on the key already covers this comparison (`depend`),
   // so thousands of rows comparing one key allocate nothing after the merge.
   const existing = current.dependencies?.get(key);
   if (existing !== undefined && existing.keyed === undefined) return result;
-  dependFrame(current, key, {
+  depend(current, key, {
     read: () => (peek() === other ? 1 : 0),
     seen: result ? 1 : 0,
     keyed: { value: peek, equals: other, version },

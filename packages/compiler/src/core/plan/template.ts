@@ -68,15 +68,6 @@ export function siteWaits(site: Site): boolean {
   return site.kind === 'conditional' || (site.kind === 'text' && site.ready !== true);
 }
 
-/**
- * Whether evaluating a site in a module with sources can read one: it waits, or it runs code that
- * may. Its computation follows what it reads. A function literal runs later, outside it.
- */
-export function readsWhileShown(site: Site): boolean {
-  return siteWaits(site) || (!is.Function(unwrap(site.expression))
-    && findAll(site.expression, ['CallExpression', 'NewExpression', 'TaggedTemplateExpression', 'JSXElement']).length > 0);
-}
-
 export function containsJsx(node: Node): boolean {
   return findAll(node, ['JSXElement', 'JSXFragment']).length > 0;
 }

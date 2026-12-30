@@ -1,0 +1,107 @@
+/**
+ * `native.config.ts`: what a native app needs to be told that a web app does not, such as its name
+ * on a phone, its id in a store, and where its server is.
+ *
+ *     import { defineNative } from '@auwla/universal/config';
+ *
+ *     export default defineNative({
+ *       name: 'My App',
+ *       id: 'com.yourcompany.myapp',
+ *       version: '1.0.0',
+ *       icon: './icon.png',
+ *       server: 'https://api.yourapp.com',
+ *     });
+ *
+ * It sits beside `vite.config.ts`, which keeps only `universal: true`. Every setting is optional
+ * while developing, and so is the file; a release for a store needs an `id`, and a `server` when
+ * the app has one (`auwla android --release`).
+ *
+ * Much of it ends up inside the app, where anyone can read it. It is no place for a password, an
+ * API key or a signing key.
+ */
+
+/** Which server the app talks to, by how it is built. */
+export interface NativeServers {
+  /** For `auwla desktop`, `phone` and `android`. Left out, they start the app's server on this PC and use that. */
+  readonly development?: string;
+  /** For `auwla android --release`. */
+  readonly release?: string;
+}
+
+/** An app's `native.config.ts`. */
+export interface NativeConfig {
+  /** The name people see: under the app's icon, and on its window until a `<head>` sets a title. */
+  readonly name?: string;
+  /**
+   * The app's id in a store and on a phone, as a domain of yours written backwards:
+   * `com.yourcompany.myapp`. It names the app for good: a store takes another id as another app.
+   */
+  readonly id?: string;
+  /** The app's version, as three numbers: `1.4.0`. Default `1.0.0`. */
+  readonly version?: string;
+  /**
+   * The app's icon: a square PNG, 512 pixels or more, as a path from this file. A phone cuts it to
+   * its own shape, often a circle, so keep what matters away from the corners.
+   */
+  readonly icon?: string;
+  /**
+   * The server the app talks to. One address is where it is deployed: a release uses it, and while developing the app
+   * uses the server started on this PC. To develop on a deployed server too, name one for each:
+   *
+   *     server: { development: 'https://yourapp.com', release: 'https://yourapp.com' }
+   *
+   * `--server <url>` on the command line goes before both.
+   */
+  readonly server?: string | NativeServers;
+  /**
+   * The color behind the page: what shows while the app opens, and behind the phone's status and
+   * navigation bars unless the app is `edgeToEdge`. The bars' icons turn dark or light to show on
+   * it. As `#rrggbb`; default `#ffffff`.
+   *
+   * An app whose styles have a dark look (`@media (prefers-color-scheme: dark)`) gives one for each:
+   * `{ light: '#ffffff', dark: '#18181b' }`.
+   */
+  readonly background?: string | { readonly light: string; readonly dark: string };
+  /**
+   * Whether the page fills the whole screen, under the phone's bars too, as `viewport-fit=cover`
+   * makes a web page do. The page then keeps clear of them with `env(safe-area-inset-top)` and the
+   * other three edges. An app whose styles never name that one is kept between the bars all the same, and the
+   * build says so. Default false: the page gets the space between the bars.
+   */
+  readonly edgeToEdge?: boolean;
+  /**
+   * Whether the app keeps the last data it showed, on the phone too. A page opened again then shows it at once, and
+   * asks the server for the new data behind it, and the app opens without a network. Signing in or out drops it.
+   * Default true. Set it to false for an app whose data must not stay on the phone, or must never be a moment old.
+   */
+  readonly keepData?: boolean;
+  /**
+   * Native APIs to leave out of the app, although its code, or a library's, mentions them:
+   * `clipboard`, `share`, `vibrate`. `auwla android` says which an app has.
+   */
+  readonly leaveOut?: readonly string[];
+  /**
+   * Why the app wants what the person has to allow, in a sentence they read:
+   *
+   *     reasons: { location: 'To show the bikes near you.' }
+   *
+   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question.
+   */
+  readonly reasons?: {
+    readonly location?: string;
+    readonly notification?: string;
+  };
+  /** What only Android asks for. */
+  readonly android?: {
+    /**
+     * The number a store orders versions by: each upload's must be higher than the last. Default,
+     * made from `version`: 1.4.0 is 1004000.
+     */
+    readonly versionCode?: number;
+  };
+}
+
+/** The app's native configuration, as written, with its settings checked as you type. */
+export function defineNative(config: NativeConfig): NativeConfig {
+  return config;
+}

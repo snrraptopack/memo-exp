@@ -246,6 +246,7 @@ export function emitFlatComponent(
   const program = emitFlatMarkup(component.template, component, {
     names, runtime, view, replacements, versions: new Map(), evaluation: rowComponents.evaluation, rowComponents, acted: { count: calls.length }, numbering: { next: 1 },
     source: data === undefined ? undefined : { data, policy: expression('$$policy', { policy }) },
+    sourceSites: component.sourceSites,
   }, [view, props], [...storage, ...declaration, ...mutations.declarations, ...setup.map((entry) => copy(entry, replacements))], calls.length);
   if (data !== undefined && readsAny(program.print, [data])) {
     program.print.body.unshift(

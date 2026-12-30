@@ -113,23 +113,24 @@ function handleDirectResponse(
   entry.updates = updateStamps(response.headers.get('x-aw-updates'));
   const decoded = decodeResponse(response, undefined, entry.store.environment.readJson);
   if (!isPromiseLike(decoded)) {
-    entry.setSuccess(decoded);
+    const data = entry.setSuccess(decoded);
     if (generation === entry.currentGeneration()) {
       entry.request = null;
       entry.controller = null;
     }
-    resolve?.(decoded);
+    resolve?.(data);
     return null;
   }
   const decodedPromise = decoded instanceof Promise ? decoded : Promise.resolve(decoded);
   const settled = decodedPromise.then(
-    data => {
+    answer => {
       if (generation !== entry.currentGeneration()) {
-        resolve?.(data);
-        return data;
+        resolve?.(answer);
+        return answer;
       }
+      let data: unknown;
       try {
-        entry.setSuccess(data);
+        data = entry.setSuccess(answer);
       } finally {
         if (generation === entry.currentGeneration()) {
           entry.request = null;
@@ -165,7 +166,7 @@ export function executeFetchEntry(entry: FetchEntryTransportTarget, generation: 
     let rejectAsync: ((reason: unknown) => void) | undefined;
     let settled = false;
     const sink: DirectFetchSink = {
-      onDirect(data, text) {
+      onDirect(answer, text) {
         if (settled) return;
         settled = true;
         if (generation !== entry.currentGeneration()) {
@@ -177,7 +178,7 @@ export function executeFetchEntry(entry: FetchEntryTransportTarget, generation: 
           return;
         }
         entry.updates = [];
-        entry.setSuccess(data, false, undefined, text);
+        const data = entry.setSuccess(answer, false, undefined, text);
         if (generation === entry.currentGeneration()) {
           entry.request = null;
           entry.controller = null;
@@ -241,18 +242,17 @@ export function executeFetchEntry(entry: FetchEntryTransportTarget, generation: 
       return decodeResponse(response, entry.descriptor.schema, entry.store.environment.readJson);
     }, rejectedTransport))
   ).then(
-    data => {
-      if (generation !== entry.currentGeneration()) return data;
-      if (streaming) { entry.request = null; return data; }
+    answer => {
+      if (generation !== entry.currentGeneration()) return answer;
+      if (streaming) { entry.request = null; return answer; }
       try {
-        entry.setSuccess(data);
+        return entry.setSuccess(answer);
       } finally {
         if (generation === entry.currentGeneration()) {
           entry.request = null;
           entry.controller = null;
         }
       }
-      return data;
     },
     error => {
       if (generation !== entry.currentGeneration()) throw error;

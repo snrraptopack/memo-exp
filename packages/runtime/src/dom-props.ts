@@ -7,7 +7,7 @@
 
 import { consumeAdoptedAttribute } from './adoption-bridge';
 import { classValue, setClassValue, setStyleValue } from './dom-values';
-import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
+import { booleanText } from './html-attributes';
 import { formActionHook, nativeFormTarget } from './form-target';
 import { setLeave } from './leave';
 import { setNumberValue, setSelectValue } from './setters';
@@ -33,8 +33,6 @@ const HTML_PROPERTIES = new Set([
   'open',
   'controls',
   'loop',
-  'autoFocus',
-  'autoPlay',
   'tabIndex',
 ]);
 const ATTRIBUTE_NAMES: Record<string, string> = {
@@ -234,21 +232,19 @@ function setScalarDomValue(
     ? ATTRIBUTE_NAMES[name] ?? name
     : SVG_ATTRIBUTE_NAMES[name] ?? ATTRIBUTE_NAMES[name] ?? name;
   consumeAdoptedAttribute(element, attrName);
-  const omitFalse = value === false && !isAriaAttribute(attrName);
-  if (value == null || omitFalse) {
+  const next = value == null ? null
+    : typeof value === 'boolean' ? booleanText(attrName, value, html)
+    : String(value);
+  if (next === null) {
     if (element.hasAttribute(attrName)) element.removeAttribute(attrName);
-  } else if (value === true) {
-    const next = html && isHtmlBooleanAttribute(attrName) ? '' : 'true';
-    if (element.getAttribute(attrName) !== next) element.setAttribute(attrName, next);
-  } else if (!html && name === 'xlinkHref') {
+  } else if (!html && name === 'xlinkHref' && value !== true) {
     element.setAttributeNS(
       'http://www.w3.org/1999/xlink',
       'xlink:href',
-      String(value),
+      next,
     );
-  } else {
-    const next = String(value);
-    if (element.getAttribute(attrName) !== next) element.setAttribute(attrName, next);
+  } else if (element.getAttribute(attrName) !== next) {
+    element.setAttribute(attrName, next);
   }
 }
 

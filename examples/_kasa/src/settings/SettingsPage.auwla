@@ -1,0 +1,528 @@
+import { reloadData } from '@auwla/data';
+import { navigate } from '@auwla/router';
+import { getStarred, setAvatar, signOut, updateProfile } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { settings, WALLPAPERS, type Theme, type Wallpaper } from '../lib/settings';
+import { listTime } from '../lib/time';
+import { clock } from '../lib/clock';
+import { upload } from '../lib/upload';
+import { holdSystemBars } from '../lib/system-bars';
+import { install, promptInstall } from '../lib/install';
+import type { Me } from '../lib/types';
+import { AVATAR_COLORS, MAX_ABOUT_LENGTH, MAX_NAME_LENGTH } from '../../shared/chat';
+
+const THEMES: { id: Theme; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+];
+
+/** Profile, appearance, chat and notification settings. */
+export function SettingsPage({ me }: { me: Me }) {
+  // This screen's background is a shade darker than the others; the status bar follows it.
+  $effect(() => holdSystemBars('--surface-2'));
+
+  const starred = getStarred();
+  const starredReady = $track(starred).status === 'success';
+  let name = me.name;
+  let about = me.about;
+  let color = me.color as (typeof AVATAR_COLORS)[number];
+  let photoInput: HTMLInputElement | undefined;
+  let photoBusy = false;
+  let photoError = '';
+  let saved = false;
+  const dirty = name !== me.name || about !== me.about || color !== me.color;
+  const notificationSupport = typeof Notification === 'undefined' ? 'unsupported' : 'supported';
+
+  const profile = $forms(async () => {
+    await updateProfile({ name, about, color });
+    me.name = name.trim();
+    me.about = about.trim();
+    me.color = color;
+    saved = true;
+    setTimeout(() => (saved = false), 2000);
+    return true;
+  });
+
+  async function choosePhoto(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    photoBusy = true;
+    photoError = '';
+    try {
+      const key = await upload(file);
+      await setAvatar(key);
+      me.avatar = `/media/${key}`;
+    } catch (failure) {
+      photoError = failure instanceof Error ? failure.message : 'The photo didn’t upload.';
+    } finally {
+      photoBusy = false;
+    }
+  }
+
+  async function removePhoto() {
+    await setAvatar(null);
+    me.avatar = null;
+  }
+
+  async function toggleNotifications() {
+    if (settings.notifications) {
+      settings.notifications = false;
+      return;
+    }
+    if (typeof Notification === 'undefined') return;
+    const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    settings.notifications = permission === 'granted';
+  }
+
+  async function logOut() {
+    await signOut();
+    reloadData();
+    navigate('/', { replace: true });
+  }
+
+  return (
+    <div class="settings-page">
+      <div class="column">
+        <h1>"Settings"</h1>
+
+        <section class="card profile">
+          <div class="photo">
+            <Avatar name={name || me.name} color=color src={me.avatar} size={96} />
+            <button class="photo-button" onClick=(() => photoInput?.click()) disabled=photoBusy aria-label="Change photo">
+              <Icon name="camera" size={18} />
+            </button>
+            <input ref=photoInput type="file" accept="image/*" hidden onChange=choosePhoto />
+          </div>
+          if (me.avatar !== null) {
+            <button class="link" onClick=removePhoto>"Remove photo"</button>
+          }
+          if (photoError !== '') {
+            <p class="error-text">photoError</p>
+          }
+
+          <form class="fields" onSubmit=(profile.submit)>
+            <label>
+              <span>"Name"</span>
+              <input class="field" value=name onInput=((event: InputEvent) => (name = (event.currentTarget as HTMLInputElement).value)) maxlength={MAX_NAME_LENGTH} required />
+            </label>
+            <label>
+              <span>"About"</span>
+              <input class="field" value=about onInput=((event: InputEvent) => (about = (event.currentTarget as HTMLInputElement).value)) maxlength={MAX_ABOUT_LENGTH} />
+            </label>
+            <div class="label-row">
+              <span>"Colour"</span>
+              <div class="colors">
+                for (const option of AVATAR_COLORS) {
+                  <button key=option type="button" class="swatch" aria-pressed={option === color} style="--swatch: {option}" onClick=(() => (color = option)) aria-label="Colour {option}" />
+                }
+              </div>
+            </div>
+            <p class="handle">"Username: @{me.handle}"</p>
+            for (const failure of profile.errors) {
+              <p class="error-text" role="alert">failure.message</p>
+            }
+            <button class="button" type="submit" disabled=(!dirty || profile.pending)>
+              saved ? "Saved ✓" : profile.pending ? "Saving…" : "Save profile"
+            </button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2><Icon name="sun" size={18} />"Appearance"</h2>
+          <div class="segmented" role="radiogroup" aria-label="Theme">
+            for (const option of THEMES) {
+              <button key={option.id} role="radio" aria-checked={settings.theme === option.id} onClick=(() => (settings.theme = option.id))>option.label</button>
+            }
+          </div>
+          <span class="sub">"Chat wallpaper"</span>
+          <div class="wallpapers">
+            for (const [id, label] of Object.entries(WALLPAPERS)) {
+              <button key=id class="wallpaper wp-{id}" aria-pressed={settings.wallpaper === id} onClick=(() => (settings.wallpaper = id as Wallpaper))>
+                <span>label</span>
+              </button>
+            }
+          </div>
+          <label class="range">
+            <span>"Text size · {settings.textSize}px"</span>
+            <input type="range" min="13" max="19" step="1" value={String(settings.textSize)} onInput=((event: InputEvent) => (settings.textSize = Number((event.currentTarget as HTMLInputElement).value))) />
+          </label>
+        </section>
+
+        <section class="card">
+          <h2><Icon name="chat" size={18} />"Chats & notifications"</h2>
+          <label class="toggle">
+            <span>"Enter sends the message"<small>"Shift + Enter adds a new line"</small></span>
+            <input type="checkbox" checked={settings.enterToSend} onChange=(() => (settings.enterToSend = !settings.enterToSend)) />
+          </label>
+          <label class="toggle">
+            <span>"Sounds"<small>"Message tones and ringing"</small></span>
+            <input type="checkbox" checked={settings.sounds} onChange=(() => (settings.sounds = !settings.sounds)) />
+          </label>
+          <label class="toggle">
+            <span>"Desktop notifications"<small>notificationSupport === 'unsupported' ? "Not supported in this browser" : "When Kasa is in the background"</small></span>
+            <input type="checkbox" checked={settings.notifications} onChange=toggleNotifications disabled=(notificationSupport === 'unsupported') />
+          </label>
+        </section>
+
+        <section class="card">
+          <h2><Icon name="phone" size={18} />"Kasa app"</h2>
+          if (install.installed) {
+            <p class="muted-text">"You’re using the installed app: full screen, without the browser bar."</p>
+          } else {
+            <div class="install">
+              <span>"Install Kasa"<small>"It opens like an app, full screen, without the browser’s address bar."</small></span>
+              if (install.canPrompt) {
+                <button class="button" onClick=(() => void promptInstall())>"Install"</button>
+              }
+            </div>
+            if (!install.canPrompt) {
+              <p class="muted-text">install.iosHint ? "On iPhone or iPad: tap Share, then “Add to Home Screen”." : "Open your browser’s menu and choose “Install app” or “Add to Home screen”."</p>
+            }
+          }
+        </section>
+
+        <section class="card">
+          <h2><Icon name="star" size={18} />"Starred messages"</h2>
+          if (!starredReady) {
+            <p class="muted-text">"Loading…"</p>
+          } else if (starred.length === 0) {
+            <p class="muted-text">"Long-press or right-click a message and choose Star to keep it here."</p>
+          } else {
+            <ul class="starred">
+              for (const item of starred) {
+                <li key={item.id}>
+                  <a route-to={{ path: '/chat/:id', params: { id: item.chatId } }}>
+                    <Avatar name={item.sender.name} color={item.sender.color} src={item.sender.avatar} size={34} />
+                    <span>
+                      <strong>item.sender.id === me.id ? "You" : item.sender.name</strong>
+                      <span>item.preview</span>
+                    </span>
+                    <time>listTime(item.createdAt, clock.now)</time>
+                  </a>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <button class="button danger logout" onClick=logOut><Icon name="logout" size={18} />"Sign out"</button>
+        <p class="footnote">"Kasa · built with Auwla on Cloudflare Workers"</p>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .settings-page {
+    height: 100%;
+    overflow-y: auto;
+    background: var(--surface-2);
+  }
+
+  .column {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 18px 14px 40px;
+    display: grid;
+    gap: 14px;
+
+    h1 {
+      margin: 0 6px 4px;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+  }
+
+  .card {
+    padding: 18px;
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    display: grid;
+    gap: 12px;
+
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 16px;
+    }
+  }
+
+  .profile {
+    justify-items: center;
+  }
+
+  .photo {
+    position: relative;
+  }
+
+  .photo-button {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    border: 3px solid var(--surface);
+  }
+
+  .link {
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .fields {
+    width: 100%;
+    display: grid;
+    gap: 12px;
+
+    label {
+      display: grid;
+      gap: 6px;
+    }
+
+    label > span,
+    .label-row > span {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ink-3);
+    }
+  }
+
+  .label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .colors {
+    display: flex;
+    gap: 8px;
+  }
+
+  .swatch {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--swatch);
+  }
+
+  .swatch[aria-pressed='true'] {
+    outline: 2.5px solid var(--swatch);
+    outline-offset: 2px;
+  }
+
+  .handle {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--surface-3);
+
+    button {
+      height: 36px;
+      border-radius: 10px;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+
+    button[aria-checked='true'] {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-sm);
+    }
+  }
+
+  .sub {
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink-3);
+  }
+
+  .wallpapers {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .wallpaper {
+    height: 64px;
+    display: flex;
+    align-items: flex-end;
+    padding: 6px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 650;
+    background-color: var(--chat-bg);
+    border: 2px solid transparent;
+  }
+
+  .wallpaper[aria-pressed='true'] {
+    border-color: var(--accent);
+  }
+
+  .wp-dots {
+    background-image: radial-gradient(var(--pattern) 1.2px, transparent 1.3px);
+    background-size: 10px 10px;
+  }
+
+  .wp-grid {
+    background-image:
+      linear-gradient(var(--pattern) 1px, transparent 1px),
+      linear-gradient(90deg, var(--pattern) 1px, transparent 1px);
+    background-size: 14px 14px;
+  }
+
+  .wp-waves {
+    background-image:
+      radial-gradient(circle at 100% 50%, transparent 20%, var(--pattern) 21%, var(--pattern) 34%, transparent 35%, transparent),
+      radial-gradient(circle at 0% 50%, transparent 20%, var(--pattern) 21%, var(--pattern) 34%, transparent 35%, transparent);
+    background-size: 20px 30px;
+  }
+
+  .range {
+    display: grid;
+    gap: 6px;
+    font-size: 14px;
+
+    input {
+      accent-color: var(--accent);
+    }
+  }
+
+  .install {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    > span {
+      display: grid;
+    }
+
+    small {
+      font-size: 12.5px;
+      color: var(--ink-3);
+    }
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+
+    > span {
+      display: grid;
+    }
+
+    small {
+      font-size: 12.5px;
+      color: var(--ink-3);
+    }
+
+    input {
+      appearance: none;
+      flex: none;
+      width: 42px;
+      height: 25px;
+      border-radius: 13px;
+      background: var(--line-strong);
+      position: relative;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    input::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: white;
+      transition: translate 0.15s;
+    }
+
+    input:checked {
+      background: var(--accent);
+    }
+
+    input:checked::after {
+      translate: 17px 0;
+    }
+
+    input:disabled {
+      opacity: 0.5;
+    }
+  }
+
+  .starred {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px;
+      border-radius: 12px;
+      text-decoration: none;
+    }
+
+    a:hover {
+      background: var(--hover);
+    }
+
+    a > span {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      font-size: 14px;
+    }
+
+    a > span > span {
+      color: var(--ink-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    time {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+  }
+
+  .logout {
+    height: 48px;
+  }
+
+  .footnote {
+    margin: 0;
+    text-align: center;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+</style>

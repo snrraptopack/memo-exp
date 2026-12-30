@@ -1,0 +1,68 @@
+# Dabi (`examples/_dabi`): cards that are thrown, rows that are swiped and moved, stickers that are carried, and a sheet that
+# is pulled down. What the steps are: `../Look/Look.swift`.
+wait 7
+picture 1-opened
+
+# The first cards are thrown away, whichever way.
+drag "Dabi means someday" 0.4 0
+wait 2
+picture 2-thrown
+drag "Right is today" -0.4 0
+wait 2
+drag "Hold it, move it" 0.4 0
+wait 2
+tap "Deal me in"
+
+# To the right is for today, and to the left for later. One that is let go too early comes back.
+see "What about today?"
+wait 1
+picture 3-deck
+drag "Call someone you miss" 0.12 0.05
+wait 1
+picture 4-came-back
+drag "Call someone you miss" 0.45 0
+wait 2
+picture 5-for-today
+drag "Watch the sun come up" -0.45 0
+wait 2
+drag "Dance in the kitchen" 0.45 0
+wait 2
+# The button for the same as a throw to the right.
+tap 0.776 0.827
+wait 2
+picture 6-three-for-today
+
+tap 0.408 0.925
+wait 1
+picture 7-today
+# By its grip, the first row goes below the second.
+drag "Move Call someone you miss" 0 0.12
+wait 2
+picture 8-moved
+# To the right it is done, and to the left it goes back to the deck.
+drag "Dance in the kitchen" 0.5 0
+wait 1
+picture 9-done
+wait 2
+drag "Call someone you miss" -0.5 0
+wait 2
+picture 10-back
+
+# The sticker lands at 0.28 and 0.2 of the board, which is here on the screen, and is carried to the middle.
+tap 0.637 0.925
+wait 2
+picture 11-board
+drag 0.3 0.37 0.55 0.6
+wait 2
+picture 12-carried
+
+# The sheet, which is pulled away by its handle.
+tap "Write an idea"
+wait 2
+picture 13-sheet
+drag "Someday I" 0 0.3
+wait 2
+picture 14-not-by-its-words
+drag 0.5 0.518 0.5 0.93
+gone "Someday I"
+picture 15-sheet-gone

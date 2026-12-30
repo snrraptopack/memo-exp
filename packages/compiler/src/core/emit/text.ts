@@ -27,7 +27,7 @@ import { emitSelection, isIndexOnlySelection, usedBranchIndices, type EmitOnce }
 import type { Site, Template } from '../plan';
 import type { BindingNode } from '../graph';
 import type { SiteEvaluation } from '../plan/evaluation';
-import type { ConditionalSelection, ConditionalSite, RowListPlan, TextSite } from '../plan/model';
+import type { ComponentPlan, ConditionalSelection, ConditionalSite, RowListPlan, TextSite } from '../plan/model';
 import { copy } from './copy';
 import { bitmaskTest, type ComponentBitmask } from './names';
 import { expression, numberLiteral, statement, stringLiteral } from './quote';
@@ -36,7 +36,7 @@ import { emitPrintedListExpression } from './printed-fill';
 import { seenEdits } from '../../features/handlers/mutations';
 import { withoutUnusedLocals } from './locals';
 import { untrackedRoutes, type RowComponents } from './row-list';
-import { siteKey, writeValue, type SitesContext } from './sites';
+import { siteKey, sourceOf, writeValue, type SitesContext } from './sites';
 import { describe, inheritedNodes } from './template';
 
 /** The sites a program shows, and those whose value converts itself with the program's code (`SitesPlan`). */
@@ -62,6 +62,8 @@ export interface TextContext extends Pick<SitesContext, 'names' | 'runtime' | 'r
   readonly flat?: boolean;
   /** In `values`, where this program's own begin. */
   readonly offset?: string;
+  /** The sites that may wait for a source (`sourceOf`). */
+  readonly sourceSites?: ComponentPlan['sourceSites'];
   /** What evaluating an expression again would do. */
   readonly evaluation: SiteEvaluation;
   /** Which of a component's bindings changed (`ComponentBitmask`), and each site's own inputs. */
@@ -345,7 +347,8 @@ function emitTextSite(
   const raw = nodes.raw(site.node);
   const shows = (value: Expression) => statement('const $$html = $$value;', { html, value });
 
-  if (site.leaf !== undefined && rowComponents !== undefined && context.values === undefined && context.source === undefined) {
+  if (site.leaf !== undefined && rowComponents !== undefined && context.values === undefined
+    && sourceOf(site, context.sourceSites, context.source) === undefined) {
     const { component, localListeners, props } = site.leaf;
     const factory = rowComponents.factory({ kind: 'component', component, localListeners, props }, new Map());
     const shown = expression('$$view.leaf($$k, $$program, $$flat, $$values)', {
@@ -521,7 +524,8 @@ function choosingActs(site: ConditionalSite, evaluation: SiteEvaluation): boolea
 
 /** A conditional: the branch it shows is written where it is. */
 function emitUnmadeConditional(site: ConditionalSite, html: string, plan: string, nodes: TemplateNodes, context: TextContext): Statement[] {
-  const { names, runtime, view, replacements, versions, numbering, source } = context;
+  const { names, runtime, view, replacements, versions, numbering } = context;
+  const source = sourceOf(site, context.sourceSites, context.source);
   // The browser's two comments, then the region.
   const region = numbering!.next + 2;
   numbering!.next += 3;
@@ -810,7 +814,8 @@ function property(name: string, value: Expression) {
 function emitConditional(
   site: ConditionalSite, html: string, nodes: TemplateNodes, context: TextContext, prepare: Statement[],
 ): Statement[] {
-  const { names, runtime, view, replacements, versions, source } = context;
+  const { names, runtime, view, replacements, versions } = context;
+  const source = sourceOf(site, context.sourceSites, context.source);
   const chosen = names.fresh('_chosen');
   const used = usedBranchIndices(site.selection);
   const indexOnly = source === undefined && isIndexOnlySelection(site.selection)

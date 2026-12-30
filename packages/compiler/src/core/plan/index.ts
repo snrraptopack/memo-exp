@@ -17,7 +17,7 @@ import type {
   ComponentPlan, MemoGroupPlan, ModulePlan, RenderValuePlan, SharedOwnerPlan,
   SharedReadPlan, Site, Template,
 } from './model';
-import { buildTemplate, containsJsx, readsWhileShown, unsupported, type TemplateContext } from './template';
+import { buildTemplate, containsJsx, unsupported, type TemplateContext } from './template';
 import { canPlanConditional, planReturnProgram } from '../../features/conditionals/plan';
 import { unwrap } from './jsx';
 import { planLocalState } from '../../features/state/plan';
@@ -39,7 +39,7 @@ import { planRefs, refMutations, refWrites } from '../../features/refs/plan';
 import { planEffects } from '../../features/effects/plan';
 import { planSources, planSourceMemos } from '../../features/sources/plan';
 import { SourceQueries } from '../../features/sources/classify';
-import { hasSourceFlow, planSourceFlow } from '../../features/sources/flow-plan';
+import { hasSourceFlow, planSourceFlow, planSourceSites } from '../../features/sources/flow-plan';
 import { validateSourceActions } from '../../features/sources/actions';
 import { inForeignProgram, markForeignProgram } from '../../features/handlers/foreign-values';
 
@@ -63,7 +63,11 @@ export function preparePlanFacts(
   // Whether foreign code is anywhere in the program decides what may reach it (`foreign-values.ts`).
   // Server-only code runs apart from the page's data, so its packages are not counted. A server
   // build renders once and finds no change later, so nothing in it is foreign code's to watch.
-  markForeignProgram(graph.resolved.modules.map((entry) => entry.module), (module) => server || graph.resolved.serverOnly(module));
+  markForeignProgram(
+    graph.resolved.modules.map((entry) => entry.module),
+    (module) => server || graph.resolved.serverOnly(module),
+    graph.resolved.runtimePath,
+  );
   const foreignProgram = graph.resolved.modules.some((entry) => inForeignProgram(entry.module));
   const plain = plainFunctionValues(graph, components, queries);
   const requestOwned = planRequestOwned(graph, queries);
@@ -219,6 +223,10 @@ function planModule(
       const declaration = module.parentOf(declarator);
       return declaration !== null && module.parentOf(declaration) === fn.body;
     });
+    const sourceSites = sourceFlow === undefined ? undefined : planSourceSites(allSites(component.sites), module, sourceFlow, graph, components);
+    if (sourceSites !== undefined) {
+      for (const expr of sourceSites) dynamicSites.add(expr);
+    }
     const planned: ComponentPlan = {
       ...component,
       state: local,
@@ -240,10 +248,8 @@ function planModule(
         }),
       }, module, graph, queries),
       trackedReads,
-      dynamicSites: sourceFlow === undefined ? dynamicSites : new Set([
-        ...dynamicSites,
-        ...allSites(component.sites).filter(readsWhileShown).map((site) => site.expression),
-      ]),
+      dynamicSites,
+      ...(sourceSites === undefined ? {} : { sourceSites }),
       ...(convertingSites.size === 0 ? {} : { convertingSites }),
       mutationRoots,
     };

@@ -22,6 +22,7 @@ import { findAll, type Module } from '../core/syntax';
 import { hasDynamicScope } from './closed-lists';
 import { eventValues, runsSynchronously } from './handler-reads';
 import { holdsOnlyNodes } from './methods';
+import { sourceCarriedBindings } from './primitive-values';
 import type { Optimization } from '.';
 
 function cleanupCallbacks(plan: ModulePlan): ReadonlySet<Node> {
@@ -186,8 +187,9 @@ export const inertLocals: Optimization = {
   name: 'inert-locals',
   match(general: ModulePlan, graph: SemanticGraph): ModulePlan | null {
     const module = general.module.module;
-    if (general.sourceFlow !== undefined || hasDynamicScope(module)) return null;
+    if (hasDynamicScope(module)) return null;
 
+    const sourceTouched = sourceCarriedBindings(general);
     const imperativeFns = imperativeFunctions(module, general);
     const refNodes = new Set<Node>(general.refs.map((ref) => ref.expression));
     const refAssignments = new Set<Node>(general.refs.map((ref) => ref.assignment));
@@ -205,13 +207,14 @@ export const inertLocals: Optimization = {
       const inert = new Set<Binding>();
       const staticRoots = new Set<Binding>();
       for (const node of component.state) {
-        if (isImperativeOnly(node, component, imperativeFns, refNodes, refAssignments, reactiveBindings, module, graph)) {
+        if (!sourceTouched.has(node.binding)
+          && isImperativeOnly(node, component, imperativeFns, refNodes, refAssignments, reactiveBindings, module, graph)) {
           inert.add(node.binding);
           continue;
         }
         // Component-local immutable static data never mutates, so it needs no mutation root,
         // while remaining in `state` / `mutations` so downstream `methods` / `row-lists` can optimize `.map`.
-        if (component.mutationRoots.includes(node) && isImmutableStaticData(node, module, graph)) {
+        if (!sourceTouched.has(node.binding) && component.mutationRoots.includes(node) && isImmutableStaticData(node, module, graph)) {
           staticRoots.add(node.binding);
         }
       }

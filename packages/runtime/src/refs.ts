@@ -157,7 +157,7 @@ export function mountRef<T extends Node>(
     if (isLive(node)) {
       runDeferred();
     } else {
-      scheduleLive(node, runDeferred);
+      scheduleLive(node, runDeferred, () => finishRef(pending, ticket));
     }
   }
 
@@ -186,8 +186,10 @@ function documentSettled(document_: Document | null): boolean {
  * Insertion is synchronous with creation, so a microtask suffices after
  * load; during initial load the browser re-processes focus when the
  * document completes, so callbacks wait for `window.load` first.
+ * An element that never enters the page has its ref given up, and `giveUp`
+ * says so: the effects of the whole app wait for refs (`hasPendingRefs`).
  */
-function scheduleLive(node: Node, run: () => void): void {
+function scheduleLive(node: Node, run: () => void, giveUp: () => void): void {
   const document_ = node.ownerDocument as Document | null;
   const flush = (): void => {
     if (node.isConnected) {
@@ -198,11 +200,14 @@ function scheduleLive(node: Node, run: () => void): void {
     // slack for callers that defer it, then give up on the element.
     const view = document_?.defaultView;
     const raf = view?.requestAnimationFrame;
-    if (raf !== undefined) {
-      raf.call(view, () => {
-        if (node.isConnected) run();
-      });
+    if (raf === undefined) {
+      giveUp();
+      return;
     }
+    raf.call(view, () => {
+      if (node.isConnected) run();
+      else giveUp();
+    });
   };
   if (documentSettled(document_)) {
     queueMicrotask(flush);

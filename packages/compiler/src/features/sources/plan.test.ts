@@ -119,10 +119,12 @@ describe("a site's preparation read", () => {
     const read = new Set(keys('readPreparationScope'));
     // No place in the source (`"236:313:text"`) ships any more.
     expect([...read].every((key) => /^_id\d* \d+$/.test(key))).toBe(true);
-    // Five sites, each its own number across the module, whichever component holds it.
+    // Four source-reading sites (each its own number across the module); the static `<Card />`
+    // call reads no source in `App`, so it mounts directly via `mountSlot` without a preparation read.
     expect(new Set([...read].map((key) => key.split(' ')[1])).size).toBe(read.size);
-    expect(read.size).toBe(5);
+    expect(read.size).toBe(4);
     expect(new Set(keys('releasePreparationRead'))).toEqual(read);
+    expect(code).toContain('mountSlot(');
   });
 });
 
@@ -157,7 +159,7 @@ describe("a suspension's inputs", () => {
 
   it('keeps block-scoped locals out of enclosing source-builder branch guards', () => {
     // A nested `if (verb)` inside `if (data.ok) { const verb = data.verb; ... }` must not emit
-    // `_read_verb()` in the outer `sourceBuilderWaiting` guard before `verb`'s block runs.
+    // `_read_verb()` in the outer `runSourceBuilder` guard before `verb`'s block runs.
     const code = compileModules({ './App.tsx': `
       import { $fetch } from '@auwla/data';
       export function App() {
@@ -173,7 +175,7 @@ describe("a suspension's inputs", () => {
       }
     ` })['./App.tsx']!;
 
-    const guards = [...code.matchAll(/sourceBuilderWaiting\([^\n]+\)/g)].map((match) => match[0]);
+    const guards = [...code.matchAll(/runSourceBuilder\([^\n]+/g)].map((match) => match[0]);
     expect(guards.length).toBeGreaterThan(0);
     for (const guard of guards) {
       expect(guard).not.toContain('_read_verb');
@@ -295,7 +297,7 @@ describe("a suspension's inputs", () => {
     const clickSection = code.slice(code.indexOf('function recordClick()'), code.indexOf('_data.ownedSourceEffect'));
     expect(renderSection).toContain('whenSourceInputs');
     expect(clickSection).not.toContain('whenSourceInputs');
-    expect(clickSection).not.toContain('sourceBuilderWaiting');
+    expect(clickSection).not.toMatch(/sourceBuilderWaiting|runSourceBuilder/);
     expect(clickSection).toContain('readSourceValue(user)');
   });
 
@@ -370,5 +372,82 @@ describe("a suspension's inputs", () => {
       const written = routedEnvironment === 'server' ? 6 : 3;
       expect([routedEnvironment, reads.length, guarded.length]).toEqual([routedEnvironment, written, written]);
     }
+  });
+
+  it('marks single-element stored row programs bounded so list windowing engages with data sources', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        export function App() {
+          const items = $fetch<Array<{ id: string; text: string }>>('/items');
+          return <ul>{items.map((item) => <li key={item.id}>{item.text}</li>)}</ul>;
+        }
+      `,
+    })['./App.tsx']!;
+    expect(code).toContain('bounded: true');
+    expect(code).toContain('createKeyedRenderValue(');
+  });
+
+  it('tells a call that may replace a value from one that may only change it', () => {
+    const code = compileModules({
+      './App.tsx': `
+        import { $fetch, Group } from '@auwla/data';
+        import { filter, run } from './unknown';
+        export function App() {
+          const settings = $fetch('/settings');
+          let search = '';
+          let count = 0;
+          const options = {};
+          const shown = filter(settings.items, search, options);
+          run(settings.on, () => { count = 5; });
+          return <Group pending={() => <i>loading</i>}><p>{search}</p><p>{count}</p><p>{options.label}</p><p>{shown}</p></Group>;
+        }
+      `,
+    })['./App.tsx']!;
+
+    // An object only given to a call is the same object after it. A number that a callback sets may be another one.
+    // A string can be neither, so it is not followed at all.
+    expect(code).toMatch(/\{ taken: false, steps: \[\w+\], possible: \[\w+\], reassigns: \[\w+\] \}/);
+    expect(code).toMatch(/\{ taken: false, steps: \[\w+\], possible: \[\w+\] \}/);
+    expect(code).not.toMatch(/sourceBindingInput\(search/);
+  });
+
+  it('keeps non-source sites, local templates, and guarded helper parameters native in sourceFlow modules', () => {
+    const code = compileModules({
+      './Icon.tsx': `export function Icon({ name }: { name: string }) { return <i>{name}</i>; }`,
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        import { Icon } from './Icon';
+        const TABS = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] as const;
+        function formatDuration(seconds: number) {
+          const whole = Math.max(0, Math.round(seconds));
+          return whole + 's';
+        }
+        export function App() {
+          const item = $fetch<{ title: string; duration: number }>('/item');
+          let open = false;
+          let tab = 'a';
+          function toggle() { open = !open; }
+          return (
+            <section class={open ? 'open' : ''}>
+              <button onClick={toggle}><Icon name="menu" /></button>
+              <p>{item.title}</p>
+              <span>{formatDuration(item.duration)}</span>
+              <div>{TABS.map((t) => <button key={t.id} onClick={() => { tab = t.id; }}>{t.label}</button>)}</div>
+            </section>
+          );
+        }
+      `,
+    })['./App.tsx']!;
+
+    // `formatDuration` receives a non-handle derived value inside a guarded JSX site, so its body stays plain JS.
+    const helper = code.slice(code.indexOf('function formatDuration'), code.indexOf('export function App'));
+    expect(helper).not.toContain('whenSourceInputs');
+    expect(helper).not.toContain('readSourceValue');
+    // Static `<Icon name="menu" />` and local `onClick={toggle}` stay in the main template without site computations.
+    expect(code).toContain('setFixedListener(');
+    expect(code).toContain('mountSlot(');
+    // Static `TABS` list inside a sourceFlow component still lowers to `createRowList`.
+    expect(code).toContain('createRowList(');
   });
 });

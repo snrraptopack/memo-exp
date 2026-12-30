@@ -297,7 +297,9 @@ written there.
 - A `<style>` block goes outside any function or directly in a component's body.
   It can't go inside an `if` or a loop.
 - `@keyframes`, `@font-face` and `@import` go in a `<style global>` block. Auwla
-  can't scope them, so a component's own block doesn't accept them.
+  can't scope them, so a component's own block doesn't accept them. Give each
+  `@keyframes` in the app a name of its own: of two with one name, only the last
+  counts, for both components.
 - A `<style>` block is fixed at build time. To change how something looks while the
   app runs, change its classes.
 - A `<style>` element inside the markup you return is a normal `<style>` element on

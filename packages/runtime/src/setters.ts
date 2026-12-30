@@ -9,7 +9,7 @@
 
 import { consumeAdoptedAttribute } from './adoption-bridge';
 import { classValue } from './dom-values';
-import { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
+import { booleanText } from './html-attributes';
 import { batchlessListener, type WriteBatch } from './write-batch';
 
 /**
@@ -111,27 +111,17 @@ export function joinText(parts: readonly unknown[]): string {
   return text;
 }
 
-/** Attribute sites: nullish values omit; boolean and ARIA rules as below. */
+/** Attribute sites: a nullish value leaves the attribute out, and a boolean goes by `booleanText`. */
 export function setAttributeValue(node: Element, name: string, value: unknown): void {
   consumeAdoptedAttribute(node, name);
-  const omitFalse = value === false && !isAriaAttribute(name);
-  if (value == null || omitFalse) {
+  const next = value == null ? null
+    : typeof value === 'boolean' ? booleanText(name, value, node.namespaceURI !== 'http://www.w3.org/2000/svg')
+    : textValue(value);
+  if (next === null) {
     if (node.hasAttribute(name)) node.removeAttribute(name);
-    return;
+  } else if (node.getAttribute(name) !== next) {
+    node.setAttribute(name, next);
   }
-
-  // ARIA booleans are text in both render paths. Presence-only true applies
-  // only to actual HTML boolean attributes, never to SVG or arbitrary names.
-  let next: string;
-  if (value === true) {
-    const html = node.namespaceURI !== 'http://www.w3.org/2000/svg';
-    next = html && isHtmlBooleanAttribute(name) ? '' : 'true';
-  } else if (value === false) {
-    next = 'false';
-  } else {
-    next = textValue(value);
-  }
-  if (node.getAttribute(name) !== next) node.setAttribute(name, next);
 }
 
 /**

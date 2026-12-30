@@ -1,0 +1,334 @@
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
+import { navigate } from '@auwla/router';
+import { createRoom, findRoom } from '#server-functions/rooms';
+import { EmojiPicker } from '../components/EmojiPicker.auwla';
+import { Face } from '../components/Face.auwla';
+import { RoomCard } from '../components/RoomCard.auwla';
+import { Stripes } from '../components/Stripes.auwla';
+import type { Me, ReadMarks } from '../device';
+import { ROOM_EMOJIS } from '../looks';
+
+/** A room's place in the list while its newest message is on its way. */
+function LoadingCard() {
+  return <div class="ghost" />;
+}
+
+/** A room's place in the list when it could not be loaded. */
+function FailedCard({ retry }: ErrorPolicyComponentProps) {
+  return (
+    <button type="button" class="ghost" onClick=retry>
+      <span class="ghost-label">"Could not load this room. Tap to try again."</span>
+    </button>
+  );
+}
+
+/** The person's rooms, and the two ways to get another: make one, or join one with its code. */
+export function HomePage({ me, rooms, read, onEnter, onLeave }: {
+  me: Me;
+  rooms: string[];
+  read: ReadMarks;
+  onEnter: (code: string) => void;
+  onLeave: (code: string) => void;
+}) {
+  /** Which of the two forms is open. */
+  let form: 'none' | 'new' | 'join' = 'none';
+  let roomName = '';
+  let emoji: string = ROOM_EMOJIS[0];
+  let typedCode = '';
+  let busy = false;
+  let failure = '';
+
+  function open(next: 'new' | 'join') {
+    form = form === next ? 'none' : next;
+    failure = '';
+  }
+
+  /** Get a room's code from the server, then go to the room. */
+  async function goTo(room: Promise<{ code: string }>) {
+    if (busy) {
+      return;
+    }
+
+    busy = true;
+    failure = '';
+    try {
+      const { code } = await room;
+      onEnter(code);
+      navigate('/r/:code', { params: { code } });
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function create(event: SubmitEvent) {
+    event.preventDefault();
+    if (roomName.trim() !== '') {
+      void goTo(createRoom(roomName, emoji));
+    }
+  }
+
+  function join(event: SubmitEvent) {
+    event.preventDefault();
+    if (typedCode.trim() !== '') {
+      void goTo(findRoom(typedCode));
+    }
+  }
+
+  return (
+    <div class="home">
+      <div class="top">
+        <div class="who">
+          <span class="hello">"Hey, {me.name}"</span>
+          <span class="title">"Your rooms"</span>
+        </div>
+        <Face id={me.id} face={me.face} />
+      </div>
+      <Stripes />
+
+      <div class="list">
+        <div class="actions">
+          <button type="button" class={form === 'new' ? "action new open" : "action new"} onClick={() => open('new')}>
+            <span class="action-label dark">"New room"</span>
+          </button>
+          <button type="button" class={form === 'join' ? "action open" : "action"} onClick={() => open('join')}>
+            <span class="action-label">"Join with a code"</span>
+          </button>
+        </div>
+
+        if (form === 'new') {
+          <div class="panel">
+            <EmojiPicker
+              emojis=ROOM_EMOJIS
+              picked=emoji
+              onPick={(next) => {
+                emoji = next;
+              }}
+            />
+            <form class="field" onSubmit=create>
+              <input class="input" aria-label="The room's name" placeholder="What is it called?" bind=roomName />
+              <button class="go" disabled={busy || roomName.trim() === ''}>
+                <span class="go-label">"Create"</span>
+              </button>
+            </form>
+          </div>
+        }
+        if (form === 'join') {
+          <div class="panel">
+            <form class="field" onSubmit=join>
+              <input class="input" aria-label="The room's code" placeholder="amber-otter-4821" bind=typedCode />
+              <button class="go" disabled={busy || typedCode.trim() === ''}>
+                <span class="go-label">"Join"</span>
+              </button>
+            </form>
+          </div>
+        }
+        if (failure !== '') {
+          <p class="failure" role="alert">failure</p>
+        }
+
+        for (const code of rooms) {
+          <div key={code}>
+            <Group pending=LoadingCard error=FailedCard>
+              <RoomCard code=code me={me} readUpTo={read[code] ?? 0} onLeave=onLeave />
+            </Group>
+          </div>
+        }
+        if (rooms.length === 0) {
+          <div class="empty">
+            <span class="empty-face">"🌱"</span>
+            <span class="empty-title">"It's quiet here"</span>
+            <span class="empty-text">"Make a room and send its code to a friend, or join one they made."</span>
+          </div>
+        }
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .home {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  /* The header's color goes up behind the phone's status bar; its words start below the bar. */
+  .top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: calc(env(safe-area-inset-top) + 20px) 20px 18px 20px;
+    background-color: #16211c;
+  }
+
+  .who {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0px;
+  }
+
+  .hello {
+    font-size: 14px;
+    color: #8fa59a;
+  }
+
+  .title {
+    margin-top: 2px;
+    font-size: 28px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .list {
+    flex: 1;
+    min-height: 0px;
+    overflow-y: auto;
+    padding: 16px 16px calc(env(safe-area-inset-bottom) + 24px) 16px;
+  }
+
+  .actions {
+    display: flex;
+    flex-direction: row;
+    margin-bottom: 6px;
+  }
+
+  .action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    height: 48px;
+    margin-left: 5px;
+    border-radius: 17px;
+    background-color: #1f2d27;
+  }
+
+  .action.new {
+    margin-left: 0px;
+    margin-right: 5px;
+    background-color: #ffc247;
+  }
+
+  .action.open {
+    opacity: 0.7;
+  }
+
+  .action-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .action-label.dark {
+    color: #1d1604;
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    margin-top: 8px;
+    padding: 12px;
+    border-radius: 22px;
+    background-color: #16211c;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8px;
+    padding: 5px 5px 5px 16px;
+    border-radius: 18px;
+    background-color: #1f2d27;
+  }
+
+  .input {
+    flex: 1;
+    min-width: 0px;
+    height: 44px;
+    padding: 0px;
+    border-width: 0px;
+    outline: none;
+    font-size: 16px;
+    color: #eef5f0;
+    caret-color: #ffc247;
+    background-color: transparent;
+  }
+
+  .input::placeholder {
+    color: #8fa59a;
+  }
+
+  .go {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    margin-left: 8px;
+    padding: 0px 18px;
+    border-radius: 14px;
+    background-color: #ffc247;
+  }
+
+  .go:disabled {
+    opacity: 0.4;
+  }
+
+  .go-label {
+    font-size: 15px;
+    font-weight: bold;
+    color: #1d1604;
+  }
+
+  .failure {
+    margin: 12px 0px 0px 0px;
+    font-size: 14px;
+    text-align: center;
+    color: #ff9c83;
+  }
+
+  .ghost {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 76px;
+    margin-top: 10px;
+    border-radius: 22px;
+    background-color: #131c18;
+  }
+
+  .ghost-label {
+    font-size: 14px;
+    color: #8fa59a;
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 60px 30px;
+  }
+
+  .empty-face {
+    font-size: 48px;
+  }
+
+  .empty-title {
+    margin-top: 12px;
+    font-size: 20px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .empty-text {
+    margin-top: 6px;
+    font-size: 15px;
+    line-height: 22px;
+    text-align: center;
+    color: #8fa59a;
+  }
+</style>

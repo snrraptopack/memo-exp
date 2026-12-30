@@ -13,7 +13,8 @@
 import { expect } from 'bun:test';
 import { behaves } from '../harness/run';
 
-const PACKAGE = `data:text/javascript,${encodeURIComponent(`
+// As base64: Bun on Windows finds no exports in a percent-encoded one of this length.
+const PACKAGE = `data:text/javascript;base64,${btoa(`
   export function make() {
     let kept = null;
     let calls = 0;

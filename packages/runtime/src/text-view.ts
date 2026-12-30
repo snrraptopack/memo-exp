@@ -28,7 +28,7 @@ import {
   endUnregistered, getActiveApplicationRuntime, type ApplicationRuntime, type Entity, type PreparationDependency,
   type RenderPreparationOwner,
 } from './kernel';
-import { identityOf, type Identity } from './list-index';
+import { convertsItself, identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
 import { mutatedSince, mutationTime, mutationTimeOf } from './mutation-clock';
@@ -2021,9 +2021,7 @@ export class TextView extends TextNode {
       if (firstItem !== null && typeof firstItem === 'object') {
         const firstCap = capturedRender(firstItem);
         const firstFlat = firstCap !== undefined && isTextProgram(firstCap.program) ? firstCap.program.flat : undefined;
-        const firstKey = firstCap?.key;
-        const firstIsObjKey = firstKey !== undefined && firstKey !== null && (typeof firstKey === 'object' || typeof firstKey === 'function');
-        if (firstFlat !== undefined && !firstIsObjKey) {
+        if (firstFlat !== undefined && !convertsItself(firstCap!.key)) {
           const firstProgram = firstCap!.program;
           const flatCaps = new Array<CapturedRender>(length);
           flatCaps[0] = firstCap!;
@@ -2046,12 +2044,9 @@ export class TextView extends TextNode {
               cap = capturedRender(item);
               if (cap !== undefined && !isTextProgram(cap.program)) cap = undefined;
             }
-            if (cap !== null && cap !== undefined && cap.program === firstProgram) {
-              const key = cap.key;
-              if (key === undefined || key === null || (typeof key !== 'object' && typeof key !== 'function')) {
-                flatCaps[index] = cap;
-                continue;
-              }
+            if (cap !== null && cap !== undefined && cap.program === firstProgram && !convertsItself(cap.key)) {
+              flatCaps[index] = cap;
+              continue;
             }
             homogeneous = false;
             scanBreak = index;
@@ -2264,13 +2259,14 @@ export class TextView extends TextNode {
         continue;
       }
       const { program, values, key } = captured;
-      const isObjectKey = key !== undefined && key !== null && (typeof key === 'object' || typeof key === 'function');
-      let rowIdentity: Identity | undefined;
-      if (kept !== null || isObjectKey) {
-        rowIdentity = identityOf(key, index);
-        if (isObjectKey && rows === null) rows = ensureRows(at);
+      const keyRuns = convertsItself(key);
+      let identity: Identity | undefined;
+      if (kept !== null || keyRuns) {
+        identity = identityOf(key, index);
+        // From here on each row is kept with its identity: none is made again for a later row that needs them.
+        if (keyRuns) rows = ensureRows(at);
       }
-      const before = kept === null ? undefined : kept.take(rowIdentity!);
+      const before = kept === null ? undefined : kept.take(identity!);
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
         numbers?.move(before, at);
@@ -2320,14 +2316,14 @@ export class TextView extends TextNode {
         rows = ensureRows(at);
         html += written;
         parts!.push(entry.view);
-        rows.push({ identity: rowIdentity ?? identityOf(key, index), number, program, entry });
+        rows.push({ identity: identity ?? identityOf(key, index), number, program, entry });
         instances = true;
         continue;
       }
       html += written;
       if (rows !== null) {
         parts!.push(written);
-        rows.push({ identity: rowIdentity ?? identityOf(key, index), number, program, entry: null });
+        rows.push({ identity: identity ?? identityOf(key, index), number, program, entry: null });
       }
     }
     slot.rows = instances ? rows : null;
@@ -2477,6 +2473,7 @@ export class TextView extends TextNode {
         const flatPlan = plan!;
         const oneNode = flatPlan.oneNode;
         let wroteFlat = false;
+        let bailedIdentity: Identity | undefined;
         let bailedItemKey: unknown = undefined;
         let bailed = false;
         this.left = null;
@@ -2490,6 +2487,7 @@ export class TextView extends TextNode {
               if (!from && !(index in items)) continue;
               const item = items[index];
               const itemKey = key === null ? undefined : key(item, index);
+              bailedIdentity = convertsItself(itemKey) ? identityOf(itemKey, index) : undefined;
               this.scratchCount = 0;
               const written = flatRow.print(flatPlan, item, index);
               if (written === null) {
@@ -2505,6 +2503,7 @@ export class TextView extends TextNode {
               if (!from && !(index in items)) continue;
               const item = items[index];
               const itemKey = key === null ? undefined : key(item, index);
+              bailedIdentity = convertsItself(itemKey) ? identityOf(itemKey, index) : undefined;
               this.scratchCount = 0;
               const written = flatRow.print(flatPlan, item, index);
               if (written === null) {
@@ -2545,7 +2544,7 @@ export class TextView extends TextNode {
         const left = this.left;
         const make = () => new ProgramEntry(program!, values, owner!, page, left);
         const entry = scope === undefined ? make() : scope.build(`r${startIndex}`, make, last !== -1 && last === startIndex - 1);
-        const row: TextRow = { identity: identityOf(bailedItemKey, startIndex), number: startIndex, program: null, entry };
+        const row: TextRow = { identity: bailedIdentity ?? identityOf(bailedItemKey, startIndex), number: startIndex, program: null, entry };
         page.nested = nested + page.opened - opened;
         resumeReads(page.tracking, reads);
         parts.push(html, entry.view);
@@ -2564,8 +2563,8 @@ export class TextView extends TextNode {
         const itemKey = key === null ? undefined : key(item, index);
         const captured = capture === null ? null : capture(item, index);
         // A row that has an instance keeps it; skip `identityOf` when no kept rows exist and the row prints flat.
-        let identity: Identity | undefined;
-        let row = kept === null ? undefined : kept.take(identity = identityOf(itemKey, index));
+        let identity = kept === null && !convertsItself(itemKey) ? undefined : identityOf(itemKey, index);
+        let row = kept === null ? undefined : kept.take(identity!);
         if (flat !== null && row === undefined) {
           const written = this.flatly(flat, plan!, captured, item, index, 0);
           if (written !== null) {

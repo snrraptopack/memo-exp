@@ -272,6 +272,7 @@ behaves('attributes: booleans written in the markup and from values', {
       <main data-probe aria-hidden={false} hidden={false} title={true}><input disabled /></main>
       <p data-on={on} aria-busy={!on} hidden={!on}><button onClick={() => on = !on}>toggle</button></p>
       <svg><rect data-flag focusable={true} /></svg>
+      <nav><a href="/a.txt" download>a</a><a href="/a.txt" download="b.txt">b</a><a href="/a.txt" download={on}>c</a></nav>
     </div>;
   }`,
   steps: [{ click: 'button' }],
@@ -285,10 +286,41 @@ behaves('attributes: booleans written in the markup and from values', {
     const rect = container.querySelector('rect')!;
     expect(rect.getAttribute('data-flag')).toBe('true');
     expect(rect.getAttribute('focusable')).toBe('true');
+    // A file with the name "true" is what a bare `download` once asked for.
+    const names = [...container.querySelectorAll('a')].map((link) => link.getAttribute('download'));
+    expect(names).toEqual(['', 'b.txt', observation === 0 ? '' : null]);
     const p = container.querySelector('p')!;
     expect(p.getAttribute('data-on')).toBe(observation === 0 ? 'true' : null);
     expect(p.getAttribute('aria-busy')).toBe(observation === 0 ? 'false' : 'true');
     expect(p.getAttribute('hidden')).toBe(observation === 0 ? null : '');
+  },
+});
+
+// These have a word for no. A browser that finds none of them does as it would by itself: it underlines what was typed, and
+// lets a picture be dragged. Found by Kasa's sign-in, whose `spellcheck={false}` did nothing.
+behaves('attributes: false is a word where HTML has one for it', {
+  source: `export function App() {
+    let on = true;
+    const spread = () => ({ spellcheck: on, translate: on });
+    return <div>
+      <input spellcheck={false} autocorrect={false} />
+      <img draggable={false} alt="" />
+      <p contentEditable={false} translate={false}>fixed</p>
+      <textarea spellcheck={!on} autocorrect={!on} translate={!on} />
+      <span {...spread()}>spread</span>
+      <button onClick={() => on = !on}>toggle</button>
+    </div>;
+  }`,
+  steps: [{ click: 'button' }],
+  check(container, observation) {
+    const read = (tag: string, name: string) => container.querySelector(tag)!.getAttribute(name);
+    expect([read('input', 'spellcheck'), read('input', 'autocorrect')]).toEqual(['false', 'off']);
+    expect(read('img', 'draggable')).toBe('false');
+    expect([read('p', 'contenteditable'), read('p', 'translate')]).toEqual(['false', 'no']);
+    expect([read('textarea', 'spellcheck'), read('textarea', 'autocorrect'), read('textarea', 'translate')])
+      .toEqual(observation === 0 ? ['false', 'off', 'no'] : ['true', 'on', 'yes']);
+    expect([read('span', 'spellcheck'), read('span', 'translate')])
+      .toEqual(observation === 0 ? ['true', 'yes'] : ['false', 'no']);
   },
 });
 

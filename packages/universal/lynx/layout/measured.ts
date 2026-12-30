@@ -1,0 +1,143 @@
+/**
+ * What the page works out from the size that Lynx laid a box out with: a grid's columns where its style asks for as many
+ * as fit, and the height of a box in a grid that has an `aspect-ratio`.
+ */
+import type { ElementEvent } from '@lynx-js/type-element-api';
+import { hintsOf, type Hints } from '../styles/style-notes';
+import { ancestorsOf } from '../tree/ancestors';
+import { keepBinding, unbind } from '../tree/event-delivery';
+import { afterFlush, afterLayout, flushPage, isFlushing } from '../tree/flush';
+import type { NativeNode } from '../tree/native-tree';
+
+/** A size as Lynx gives it. */
+export interface GivenSize {
+  readonly width?: unknown;
+  readonly height?: unknown;
+}
+
+/** How many watchers of a size there were, for a name for each. */
+let sizeWatchers = 0;
+
+/**
+ * Hear of each size that Lynx lays `node` out with. `heard` may change the page: it runs when Lynx is done with
+ * that layout, and before the page is drawn (`afterLayout`). Gives how to stop.
+ */
+export function hearSize(node: NativeNode, heard: (size: GivenSize) => void): () => void {
+  let isOver = false;
+  const stop = hearLayout(node, (event) => afterLayout(() => {
+    if (!isOver) {
+      heard((event.detail ?? {}) as GivenSize);
+    }
+  }));
+  return () => {
+    isOver = true;
+    stop();
+  };
+}
+
+/** Hear of the same as Lynx tells it, when nothing may change yet (`afterLayout`). Gives how to stop. */
+export function hearLayout(node: NativeNode, native: (event: ElementEvent) => void): () => void {
+  // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
+  const key = `layoutchange ${++sizeWatchers}`;
+  const binding = { listeners: new Set<never>(), native, heard: [{ name: 'layoutchange', options: {} }] };
+  keepBinding(node, key, binding);
+  return () => unbind(node, key, binding);
+}
+
+// ---- The height of a box in a grid ---------------------------------------------------------------
+
+/** A box in a grid whose height comes from its `aspect-ratio`. */
+export interface RatioBox {
+  ratio: number;
+  /** How wide it was laid out, 0 before that. */
+  width: number;
+  /** Hear of its size no more. */
+  readonly stop: () => void;
+}
+
+/**
+ * Have the height that the box's `aspect-ratio` gives it, in pixels.
+ *
+ * Lynx's grid works out how tall its rows are before it knows how wide its columns are, so a box like this has no
+ * height there yet, and what is below it was cut off. A height in pixels it counts right.
+ */
+export function keepRatio(node: NativeNode, { ratio }: Hints): void {
+  const inGrid = typeof ratio === 'number' && ancestorsOf(node).some((around) => around !== node && around.allClasses !== '' && hintsOf(around).grid === true);
+  if (!inGrid) {
+    if (node.ratioBox !== undefined) {
+      node.ratioBox.stop();
+      node.ratioBox = undefined;
+      node.showStyle();
+    }
+    return;
+  }
+  if (node.ratioBox !== undefined) {
+    if (node.ratioBox.ratio !== ratio) {
+      node.ratioBox.ratio = ratio;
+      node.showStyle();
+    }
+    return;
+  }
+  const stop = hearSize(node, ({ width }) => {
+    const box = node.ratioBox;
+    if (box !== undefined && typeof width === 'number' && Math.abs(width - box.width) >= 0.5) {
+      box.width = width;
+      node.showStyle();
+    }
+  });
+  node.ratioBox = { ratio, width: 0, stop };
+}
+
+/** The style of that height. */
+export function ratioStyle({ width, ratio }: RatioBox): string {
+  return width === 0 ? '' : `height: ${Math.round((width / ratio) * 100) / 100}px; `;
+}
+
+// ---- As many columns as fit ----------------------------------------------------------------------
+
+/** A grid with as many columns as fit (`repeat(auto-fill, minmax(84px, 1fr))`): what it asks for, and what it has. */
+export interface FilledGrid {
+  readonly columns: NonNullable<Hints['columns']>;
+  readonly gap: number;
+  readonly children: number;
+  width: number | undefined;
+  count: number;
+  /** Hear of its size no more. */
+  readonly stop: () => void;
+}
+
+/**
+ * Have as many columns as fit. Lynx cannot count them itself, so the page does as the grid is laid out. Until then
+ * it takes the grid to be as wide as the page.
+ */
+export function fillColumns(node: NativeNode, { columns, gap = 0 }: Hints, children: number): void {
+  if (columns === undefined || columns === null) {
+    if (node.filledGrid !== undefined) {
+      node.filledGrid.stop();
+      node.filledGrid = undefined;
+      node.showStyle();
+    }
+    return;
+  }
+  const before = node.filledGrid;
+  const stop = before?.stop ?? hearSize(node, ({ width }) => {
+    const grid = node.filledGrid;
+    if (grid !== undefined && typeof width === 'number' && width !== grid.width && width !== 0) {
+      grid.width = width;
+      countColumns(node, grid);
+    }
+  });
+  node.filledGrid = { columns, gap, children, width: before?.width, count: before?.count ?? 0, stop };
+  countColumns(node, node.filledGrid);
+}
+
+/** Count the columns, and show them if they are others than before. */
+function countColumns(node: NativeNode, grid: FilledGrid): void {
+  const { columns, gap, children, count } = grid;
+  const width = grid.width ?? (globalThis as { readonly innerWidth?: number }).innerWidth ?? 0;
+  const fitting = Math.max(1, Math.floor((width + gap) / (columns.least + gap)));
+  grid.count = columns.stretch === true ? Math.max(1, Math.min(fitting, children)) : fitting;
+  if (grid.count !== count) {
+    node.showStyle();
+  }
+}

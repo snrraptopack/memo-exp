@@ -16,6 +16,7 @@ normal DOM attribute or property.
 | `route-to` | `<a>` | A link to a route | [Routing](../routing.md) |
 | `on…` | Elements | An event listener: `onClick`, `onInput`, `onKeyDown`… | [Events](../events.md) |
 | `@event.…` | Elements and components (`.auwla`) | Composable event listener and modifiers: `@submit.prevent`, `@input.debounce(300)`, `@click.outside`… | [Event modifiers](../event-modifiers.md) |
+| `bind=name` | `<input>`, `<textarea>`, `<select>` (`.auwla`) | Ties the control to a variable, both ways | [Two-way bindings](../bind.md) |
 
 ## `<slot>`
 
@@ -33,6 +34,9 @@ element to the page.
   value is truthy and removed when it's falsy.
 - **`aria-*` and `data-*`** are set as attributes, with the value converted to a
   string. `aria-pressed={false}` sets `aria-pressed="false"`.
+- **`spellcheck`, `autocorrect`, `translate`, `draggable` and `contentEditable`** take
+  `true` or `false`, and you get the word HTML has for it. `spellcheck={false}` turns
+  off the red lines, and `translate={false}` sets `translate="no"`.
 - **`value` and `checked`** set the element's property, so they stay in sync after the
   user types.
 - **`innerHTML`** sets the element's HTML. An element can't have both `innerHTML` and

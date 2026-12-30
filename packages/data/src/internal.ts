@@ -21,6 +21,7 @@ export {
   plainSourceArray,
   printsWithoutInstance,
   recordSourceBuilder,
+  runSourceBuilder,
   sourceBuilderWaiting,
   noteSourceReplacement,
   waitingSourceInputs,
@@ -31,7 +32,7 @@ export {
   finishSourceEvaluation,
   recordSourceWaiting,
 } from './source-readiness';
-export { captureCreatedSource, ownSourceFrame, retainSourceValue } from './source-scope';
+export { askSource, captureCreatedSource, ownSourceFrame, retainSourceValue } from './source-scope';
 export { ownedSourceEffect } from './source-effects';
 export { answerText } from './serialization';
 export { createSourceCompiledValue } from './source-compiled';

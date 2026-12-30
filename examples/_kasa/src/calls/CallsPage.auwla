@@ -1,0 +1,187 @@
+import { Group } from '@auwla/data';
+import { getCalls } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { Pending, LoadError } from '../components/States.auwla';
+import { placeCall } from '../lib/calls';
+import { clockTime, duration, listTime } from '../lib/time';
+import { clock } from '../lib/clock';
+import { isOnline } from '../lib/presence';
+import type { CallLog, Me } from '../lib/types';
+
+function describe(entry: CallLog) {
+  const kind = entry.video ? 'Video' : 'Voice';
+  if (entry.status === 'ended' && entry.answeredAt !== null && entry.endedAt !== null) {
+    return `${kind} · ${duration((entry.endedAt - entry.answeredAt) / 1000)}`;
+  }
+  if (entry.status === 'declined') return entry.outgoing ? `${kind} · Declined` : `${kind} · You declined`;
+  if (entry.status === 'missed' || entry.status === 'cancelled') return entry.outgoing ? `${kind} · No answer` : `${kind} · Missed`;
+  return `${kind} · ${entry.status === 'active' ? 'In progress' : 'Ringing'}`;
+}
+
+/** Recent calls, with one tap to call back. */
+export function CallsPage({ me }: { me: Me }) {
+  const calls = getCalls();
+  let filter = 'all' as 'all' | 'missed';
+  const missed = (entry: CallLog) => !entry.outgoing && (entry.status === 'missed' || entry.status === 'cancelled');
+  const shown = calls.history.filter((entry) => filter === 'all' || missed(entry));
+
+  return (
+    <div class="calls-page">
+      <header class="top">
+        <h1>"Calls"</h1>
+        <div class="filters">
+          <button class="chip" aria-pressed={filter === 'all'} onClick=(() => (filter = 'all'))>"All"</button>
+          <button class="chip" aria-pressed={filter === 'missed'} onClick=(() => (filter = 'missed'))>"Missed"</button>
+        </div>
+      </header>
+
+      <div class="scroll">
+        <Group pending=Pending error=LoadError>
+          <ul class="list" suspend>
+            for (const entry of shown) {
+              <li key={entry.id} class="entry">
+                <Avatar name={entry.peer.name} color={entry.peer.color} src={entry.peer.avatar} size={48} online={isOnline(entry.peer.id)} />
+                <a class="text" route-to={{ path: '/chat/:id', params: { id: entry.chatId } }}>
+                  <strong class={missed(entry) ? 'missed' : ''}>entry.peer.name</strong>
+                  <span class="detail">
+                    <span class="direction {missed(entry) ? 'missed' : ''}">
+                      <Icon name={entry.outgoing ? 'outgoing' : 'incoming'} size={15} stroke={2.2} />
+                    </span>
+                    "{describe(entry)} · {listTime(entry.createdAt, clock.now)}, {clockTime(entry.createdAt)}"
+                  </span>
+                </a>
+                <button
+                  class="icon-button"
+                  onClick=(() => placeCall(entry.chatId, entry.peer, entry.video))
+                  aria-label="Call {entry.peer.name}"
+                  title={entry.video ? 'Video call' : 'Voice call'}
+                >
+                  <Icon name={entry.video ? 'video' : 'phone'} size={21} />
+                </button>
+              </li>
+            }
+            if (shown.length === 0) {
+              <li class="empty">
+                <Icon name="phone" size={36} />
+                <p>filter === 'missed' ? "No missed calls." : "No calls yet. Open a chat and tap the phone or camera to call — {me.name.split(' ')[0]}, it’s free."</p>
+              </li>
+            }
+          </ul>
+        </Group>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .calls-page {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 18px 16px 10px 20px;
+
+    h1 {
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+  }
+
+  .filters {
+    display: flex;
+    gap: 6px;
+  }
+
+  .chip {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    font-weight: 600;
+    background: var(--surface-3);
+    color: var(--ink-2);
+  }
+
+  .chip[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .list {
+    list-style: none;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 8px 24px;
+  }
+
+  .entry {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 12px;
+    border-radius: 16px;
+  }
+
+  .entry:hover {
+    background: var(--hover);
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    text-decoration: none;
+  }
+
+  .missed {
+    color: var(--danger);
+  }
+
+  .detail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    color: var(--ink-3);
+  }
+
+  .direction {
+    color: var(--online);
+  }
+
+  .direction.missed {
+    color: var(--danger);
+  }
+
+  .icon-button {
+    color: var(--accent);
+  }
+
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 56px 24px;
+    text-align: center;
+    color: var(--ink-3);
+  }
+</style>

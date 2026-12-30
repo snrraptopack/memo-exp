@@ -9,6 +9,7 @@ import { checkComponentParameters } from '../../features/props/parameters';
 import { checkLifecycleMarkers } from '../../features/effects/markers';
 import { checkSnapshots } from '../../features/state/snapshot';
 import { checkInstanceIds } from '../../features/ids/instance-id';
+import { checkHandlerValues } from '../../features/handlers/handler-values';
 import { checkElementContent } from '../plan/content-rules';
 import type { Resolved } from '../resolve';
 import { summarizeFunctions } from '../resolve/functions';
@@ -41,12 +42,13 @@ export function classifyGraph(resolved: Resolved): ClassifiedGraph {
   const components = componentFunctions(resolved);
   // Authoring mistakes that would otherwise show wrong output or fail at run time, refused
   // before anything is classified: the old positional props, a lifecycle marker used as a value,
-  // and an element given its content twice.
+  // an element given its content twice, and an event attribute given a change instead of a function.
   checkComponentParameters(resolved, components);
   checkLifecycleMarkers(resolved);
   checkSnapshots(resolved);
   checkInstanceIds(resolved, components);
   checkElementContent(resolved);
+  checkHandlerValues(resolved);
   const props = propBindings(resolved, components);
   // Implicit ref writes supply reactive roots before derivation propagates.
   const state = classifyState(resolved, computations, props, properties);

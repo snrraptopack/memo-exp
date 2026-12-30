@@ -1,0 +1,27 @@
+/**
+ * What a canvas's paints go to: Android's own canvas (`android-board.ts`), or the drawing that the desktop shows
+ * (`desktop-board.ts`).
+ */
+import type { TextSize } from './context';
+import type { Font, Paint } from './paint';
+import type { Source } from './pictures';
+
+export interface Board {
+  /** The canvas was given a size, which empties it. */
+  startAgain(width: number, height: number): void;
+  paint(paint: Paint): void;
+  /** Put what is new on the screen, as the page is about to be flushed. */
+  show(): void;
+  /** The pixels in a part, four bytes each. */
+  read(x: number, y: number, width: number, height: number): Uint8ClampedArray;
+  /** How large some words are. */
+  measure(text: string, font: Font): TextSize;
+  /** All of it as a file: `toDataURL()`. */
+  address(type: string, quality: number): string;
+  /** The same of a picture that this gave, for `toBlob()`, where something faster than the page can make it in a moment. */
+  file?(source: Source, type: string, quality: number): Promise<string>;
+  /** What is on it now, as a picture that does not change with it. */
+  picture(): Source;
+  /** Nothing more is painted with such a picture. */
+  letGo(source: Source): void;
+}

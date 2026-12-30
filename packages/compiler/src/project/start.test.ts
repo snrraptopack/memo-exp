@@ -97,7 +97,8 @@ it.each(['bun', 'node'] as const)('starts the standalone %s build and drains a r
     const url = /Auwla \([^)]+\): (http[^\s]+)/.exec(output)?.[1];
     expect(url, output + errors).toBeDefined();
     origin = url!;
-  });
+    // Two programs start here, the launcher and the server: a busy computer needs seconds for them.
+  }, 10_000);
   const slow = fetch(new URL('/slow', origin)).then(response => response.text());
   await waitFor(() => expect(output).toContain('slow request is running'));
 
@@ -106,4 +107,4 @@ it.each(['bun', 'node'] as const)('starts the standalone %s build and drains a r
   expect(await slow).toBe('slow request finished');
   expect(await exited, errors).toBe(0);
   expect(await readFile(join(root, 'disposed.txt'), 'utf8')).toBe('disposed');
-}, 15_000);
+}, 30_000);

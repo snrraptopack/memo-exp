@@ -1,12 +1,14 @@
-import { getGlobalControllers } from './global-controllers';
+import { getGlobalControllers, markKnownSourceObject } from './global-controllers';
 import { isEffectInvocation } from '@auwla/runtime';
 import { isSourceComputation } from './source-scope';
+import { askedOf, type AskedStore } from './asking';
 import { toRequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { dispatchResourceWrite } from './resource-write-capability';
 import type { LiveStamp } from './live-stamps';
 import { withServerDiagnostics } from './live-diagnostics';
 import { formAdapter, liveAdapter, readAdapter, type LiveProtectionLike } from './resource-adapters';
+import { isSameObject, keepEqual } from './same-data';
 import {
   fetchIdentity,
   normalizeFetchMethod,
@@ -138,7 +140,8 @@ export interface FetchEntryTransportTarget {
   request: Promise<unknown> | null;
   currentGeneration(): number;
   readDiagnosticId(): string | undefined;
-  setSuccess(data: unknown, revalidate?: boolean, streaming?: boolean, directText?: string | null): void;
+  /** Gives the data it holds for the answer, which is what is there already if the answer says the same. */
+  setSuccess(data: unknown, revalidate?: boolean, streaming?: boolean, directText?: string | null): unknown;
   setFailure(error: unknown): import('./errors').RequestError;
   emit(): void;
 }
@@ -213,11 +216,14 @@ class FetchEntry {
   /** Direct in-process SSR wire JSON text, tied to `directAnswerData` identity to skip WeakMap + regex in serialization. */
   directAnswerData: object | null = null;
   directAnswerText: string | null = null;
-  setSuccess(data: unknown, revalidate = false, streaming?: boolean, directText: string | null = null): void {
-    this.directAnswerText = directText;
-    this.directAnswerData = directText !== null && data !== null && typeof data === 'object' ? data : null;
+  setSuccess(data: unknown, revalidate = false, streaming?: boolean, directText: string | null = null): unknown {
+    const held = this.taken(data);
+    // The text is the answer's own. Data that was there before may hold its fields in another order.
+    const direct = directText !== null && held === data && held !== null && typeof held === 'object';
+    this.directAnswerText = direct ? directText : null;
+    this.directAnswerData = direct ? held as object : null;
     const s = this.snapshot;
-    s.data = data;
+    s.data = held;
     s.error = null;
     s.status = 'success';
     s.pending = false;
@@ -225,6 +231,7 @@ class FetchEntry {
     if (streaming) s.streaming = true;
     this.hasData = true;
     this.emit();
+    return held;
   }
   setFailure(error: unknown): import('./errors').RequestError {
     this.directAnswerData = null;
@@ -241,6 +248,8 @@ class FetchEntry {
   readonly consumers = new Set<ResourceController<unknown>>();
   snapshot: MutableSnapshot<unknown> = initialSnapshot();
   hasData = false;
+  /** Another object after each write in place, which leaves the data the same object (`fetchResourceWritten`). */
+  written: object = {};
   cache: Exclude<FetchCache, false>;
   private asked: Promise<unknown> | null = null;
   controller: CancellationLike | null = null;
@@ -332,6 +341,14 @@ class FetchEntry {
     if (typeof cache === 'object') this.cache = cache;
   }
 
+  /** The data to hold for an answer: what is there, if the answer says the same (`same-data.ts`). */
+  private taken(answer: unknown): unknown {
+    if (!this.hasData) return answer;
+    // A stream may add to the object it gave and give it again.
+    if (isSameObject(this.snapshot.data, answer)) this.written = {};
+    return keepEqual(this.snapshot.data, answer);
+  }
+
   emit(): void {
     for (const consumer of this.consumers) {
       consumer.receive(this, this.snapshot);
@@ -356,8 +373,7 @@ class FetchEntry {
     s.status = this.hasData ? 'success' : 'pending';
     const request = Promise.resolve(data).then(value => {
       if (generation !== this.generation) return;
-      this.setSuccess(value, revalidate, streaming);
-      return value;
+      return this.setSuccess(value, revalidate, streaming);
     }, error => {
       if (generation !== this.generation) return;
       throw this.setFailure(error);
@@ -429,11 +445,13 @@ export interface FetchRestoration {
   clear(): void;
 }
 
-export class FetchStore {
+export class FetchStore implements AskedStore<string> {
   readonly entries = new Map<string, FetchEntry>();
   readonly allEntries = new Set<FetchEntry>();
   /** The entries with a request under way, and it. */
   readonly asking = new Map<FetchEntry, Promise<unknown>>();
+  /** By the request's identity. */
+  asked?: WeakMap<object, Map<string, FetchResource<unknown>>>;
   /** Set by whoever follows the requests of the runtime (`DataRuntimeProvider`). */
   started?: (work: Promise<unknown>) => void;
   restoration?: FetchRestoration;
@@ -514,6 +532,10 @@ export class FetchStore {
 
 class ResourceController<T> {
   updates: LiveStamp[] = [];
+  /** Another object after each write in place to what it reads (`fetchResourceWritten`). */
+  written: object = {};
+  /** The entry it was last told by, and that entry's `written` then. */
+  private told: { readonly entry: FetchEntry; readonly written: object } | undefined;
   snapshot: MutableSnapshot<T> = initialSnapshot();
   entry: FetchEntry | null = null;
   disposed = false;
@@ -607,6 +629,13 @@ class ResourceController<T> {
     if (this.entry !== null && this.entry !== entry) return;
     this._operationId = entry.operationId;
     this.updates = entry.updates;
+    if (this.told?.entry !== entry) {
+      // Another request, whose data is another object if it differs. That it was written to before is no news here.
+      this.told = { entry, written: entry.written };
+    } else if (this.told.written !== entry.written) {
+      this.told = { entry, written: entry.written };
+      this.written = {};
+    }
     if (this.previous !== null && snapshot.status !== 'success') {
       // The new request has no data yet: it refreshes what is on screen. A
       // failure keeps that data visible with the error, as a refresh does.
@@ -755,7 +784,21 @@ export function createFetchResource<T>(
     target,
     options,
   );
-  return resourceObject(new ResourceController<T>(store, descriptor, paused));
+  // An uncached request is another one each time it is asked for.
+  const asked = descriptor.cache === false ? undefined : askedOf(store);
+  const held = asked?.get(descriptor.identity) as FetchResource<T> | undefined;
+  if (held !== undefined && stillAsks(held, descriptor, paused)) return held;
+
+  const resource = resourceObject(new ResourceController<T>(store, descriptor, paused));
+  asked?.set(descriptor.identity, resource);
+  return resource;
+}
+
+/** Whether it still is that request: not aborted or disposed, nor moved to another one by a declaration. */
+function stillAsks(resource: FetchResource<unknown>, descriptor: FetchDescriptor, paused: boolean): boolean {
+  const controller = resourceController(resource);
+  return !controller.disposed && controller.paused === paused && (paused || controller.entry !== null)
+    && equalDescriptor(controller.descriptor, descriptor);
 }
 
 function fetchDescriptor(
@@ -816,6 +859,7 @@ function resourceObject<T>(
   const resource = new FetchResourceHandle(controller);
   hasFetchControllers = true;
   controllers.set(resource, controller as ResourceController<unknown>);
+  markKnownSourceObject(resource);
   return resource as unknown as FetchResource<T>;
 }
 
@@ -855,13 +899,17 @@ export function fetchResourceIsFiniteStream(resource: unknown): boolean {
  * A resource from `runtime.$fetch`, whose author reads `.status` and `.data` on it directly. The
  * compiler cannot tell it from an ambient `$fetch` source by looking, since it may arrive through any
  * call, so this says it is a value like any other and is not waited on or read through.
+ *
+ * The compiler goes by the method's name. Another object's `$fetch` can give anything, which stays as it is.
  */
 const explicitResources = new WeakSet<object>();
 let hasExplicitResources = false;
 
-export function markExplicitResource<T extends object>(resource: T): T {
-  hasExplicitResources = true;
-  explicitResources.add(resource);
+export function markExplicitResource<T>(resource: T): T {
+  if (isFetchResource(resource)) {
+    hasExplicitResources = true;
+    explicitResources.add(resource);
+  }
   return resource;
 }
 
@@ -1079,6 +1127,16 @@ export function tryFetchResourcePayloadSnapshot(
   }
   if (formAdapter !== null && formAdapter.isFormSource(value)) return formAdapter.formSourceSnapshot(value);
   return undefined;
+}
+
+/**
+ * Another value after each write to the data in place. The data is the same object then, so this is how a
+ * notification of such a write is told from one that changed nothing (`statusOnly` in `transparent.ts`).
+ */
+export function fetchResourceWritten(resource: FetchResource<unknown>): unknown {
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.formSourceVersion(resource);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceWritten(resource);
+  return resourceController(resource).written;
 }
 
 /** Identity of the current execution behind one hidden fetch resource. */

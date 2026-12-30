@@ -1,0 +1,161 @@
+import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
+import '@auwla/runtime/transitions.css';
+import { bike, keep } from './bike';
+import { BikePage } from './pages/BikePage.auwla';
+import { HomePage } from './pages/HomePage.auwla';
+import { MapPage } from './pages/MapPage.auwla';
+import { RidePage } from './pages/RidePage.auwla';
+import { Handlebars } from './parts/Handlebars.auwla';
+import { TabBar } from './parts/TabBar.auwla';
+
+/** The tabs, from left to right. */
+const tabs = ['/', '/bike', '/map'];
+
+/** The page a tab leads to. The ride is none, and comes its own way. */
+function tab({ pathname }: TransitionLocation) {
+  return tabs.includes(pathname) ? pathname : undefined;
+}
+
+/** A tab further to the right comes in from there. */
+function way(from: TransitionLocation, to: TransitionLocation) {
+  return tabs.indexOf(to.pathname) > tabs.indexOf(from.pathname) ? 'forward' : 'back';
+}
+
+/** An electric bike, in the hand of its rider. */
+export function App() {
+  $effect(() => {
+    keep({ ...bike });
+  });
+
+  // It fills up a little faster than a real one.
+  $effect(() => {
+    if (!bike.charging) {
+      return;
+    }
+    const filling = setInterval(() => {
+      if (bike.battery < 100) {
+        bike.battery++;
+      } else {
+        bike.charging = false;
+      }
+    }, 700);
+    return () => { clearInterval(filling); };
+  });
+
+  return (
+    <div class="app">
+      <head>
+        <title>"Ride"</title>
+      </head>
+      // Under the pages, and in none of them: the bars that turn on the first page are the ones the ride goes on with.
+      <Handlebars />
+      <Transition class="pages" name="page" look="push" change=tab types=way>
+        <HomePage route="/" />
+        <BikePage route="/bike" />
+        <MapPage route="/map" />
+        <RidePage route="/ride" />
+      </Transition>
+      <TabBar />
+    </div>
+  );
+}
+
+<style>
+  /* The two looks. Every other style takes its colors from these. */
+  .app {
+    --high: #e6edfc;
+    --middle: #eeeff1;
+    --low: #e2e2e4;
+    --glass: rgba(255, 255, 255, 0.5);
+    /* Content scrolls under the bar, and a desktop window does not blur it. */
+    --bar: rgba(243, 245, 250, 0.9);
+    --line: rgba(255, 255, 255, 0.85);
+    --raised: #ffffff;
+    --sheet: #ffffff;
+    --off: #d9dadd;
+    --ink: #111214;
+    --soft: #808389;
+    --accent: #f0512d;
+    --halo: rgba(150, 185, 255, 0.8);
+    --land: #ebecef;
+    --street: #ffffff;
+    --water: #cfdef5;
+    --park: #d9e8d5;
+
+    position: relative;
+    width: 100%;
+    max-width: 430px;
+    height: 100%;
+    margin: 0px auto;
+    overflow: hidden;
+    background-image: linear-gradient(180deg, var(--high) 0%, var(--middle) 48%, var(--low) 100%);
+    color: var(--ink);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .app {
+      --high: #263049;
+      --middle: #17191f;
+      --low: #0f1013;
+      --glass: rgba(255, 255, 255, 0.08);
+      --bar: rgba(38, 40, 47, 0.92);
+      --line: rgba(255, 255, 255, 0.1);
+      --raised: #34373f;
+      --sheet: #1f2127;
+      --off: #3b3e46;
+      --ink: #f3f4f6;
+      --soft: #9a9ea7;
+      --halo: rgba(110, 150, 240, 0.45);
+      --land: #191b20;
+      --street: #2c2f37;
+      --water: #1d2c47;
+      --park: #1f3226;
+    }
+  }
+</style>
+
+<style global>
+  * { box-sizing: border-box; }
+
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    font-family: "Segoe UI", "Helvetica Neue", Roboto, system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button, input { font: inherit; }
+
+  .pages {
+    position: relative;
+    height: 100%;
+  }
+
+  /* Only the pages move. The bar stays over them. */
+  :root { view-transition-name: none; }
+  ::view-transition { pointer-events: none; }
+
+  /* The look its own class gives it, and nothing else. */
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  /* A page that scrolls where the screen is short, and ends above the floating pill. It lies over the bars. */
+  .page {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0px 16px;
+    padding-top: calc(env(safe-area-inset-top) + 16px);
+    padding-bottom: calc(env(safe-area-inset-bottom) + 96px);
+    overflow-y: auto;
+    /* No bar that comes and goes as the bike grows. */
+    scrollbar-width: none;
+  }
+</style>

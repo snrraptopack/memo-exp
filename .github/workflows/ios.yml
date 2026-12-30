@@ -1,0 +1,237 @@
+# The iPhone app (`packages/universal/ios/`) with some of the examples in it, one after the other: opened in the simulator on
+# GitHub's Mac, gone through and photographed. The pictures and what the app logged are in the run's `look` file.
+#
+#   gh run watch --repo snrraptopack/memo-exp
+#   gh run download <id> --repo snrraptopack/memo-exp --name look
+#
+# Two machines work at the same time. One builds the pages. The Mac builds the app around them, without a page, and keeps it:
+# as long as nothing in the iPhone project has changed, the next run only puts the new pages in the app that is there.
+name: ios
+
+on:
+  push:
+    branches: [prototype/universal-elements]
+    paths:
+      - packages/universal/**
+      - '!packages/universal/android/**'
+      - '!packages/universal/desktop/**'
+      - '!packages/universal/tests/**'
+      - examples/_ride/**
+      - examples/_dabi/**
+      - examples/_kasa/**
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: The apps of `examples/` to open. Each has its steps in `packages/universal/ios/steps/`
+        default: _ride _dabi _kasa
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  APPS: ${{ inputs.apps || '_ride _dabi _kasa' }}
+  # Where an app with a server has it, on the Mac. The simulator reaches the Mac's own addresses.
+  SERVER: http://127.0.0.1:5199
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Build the pages
+        working-directory: packages/universal/ios
+        run: |
+          mkdir -p Pages
+          for app in $APPS; do
+            if [ -f "../../../examples/$app/server.ts" ]; then
+              bun bundle.ts "../../../examples/$app" --server "$SERVER"
+            else
+              bun bundle.ts "../../../examples/$app"
+            fi
+            mv Page "Pages/$app"
+          done
+          bun check-bundle.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: |
+            packages/universal/ios/Pages
+            packages/universal/ios/Check
+
+  look:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: packages/universal/ios
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start the iPhone
+        run: |
+          # Of the newest iOS there is. It takes a minute or more to start, while the next steps go on.
+          PHONE=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[] | .value[] | select(.name == "iPhone 17")] | last.udid')
+          echo "PHONE=$PHONE" >> "$GITHUB_ENV"
+          echo "LYNX=$(sed -n 's/ *exactVersion: *//p' project.yml)" >> "$GITHUB_ENV"
+          xcrun simctl boot "$PHONE"
+          mkdir -p build/pictures
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      # Of the last of the apps that has one, as a person who works on the app starts it. It is ready long before the app is
+      # opened, which waits for it.
+      - name: Start the app's server
+        run: |
+          for app in $APPS; do
+            if [ -f "../../../examples/$app/server.ts" ]; then
+              folder=$PWD/../../../examples/$app
+            fi
+          done
+          if [ -n "${folder:-}" ]; then
+            (cd ../../.. && bun install --frozen-lockfile && bun run build && cd "$folder" \
+              && exec node ../../node_modules/vite/bin/vite.js --port "${SERVER##*:}" --strictPort --host 127.0.0.1) > build/pictures/server.log 2>&1 &
+          fi
+
+      - uses: actions/cache/restore@v4
+        id: app
+        with:
+          # The app and its test. What else Xcode leaves there is several times as large, and only for building.
+          path: |
+            packages/universal/ios/build/Build/Products/*.xctestrun
+            packages/universal/ios/build/Build/Products/Debug-iphonesimulator/*.app
+          key: ios-apps-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
+
+      # Lynx is over a gigabyte to fetch. Only another version of it is fetched anew.
+      - uses: actions/cache/restore@v4
+        id: lynx
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: ~/lynx-packages
+          key: lynx-${{ env.LYNX }}
+
+      - name: Build the app, without a page
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          curl -sSfL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          mkdir -p Page
+          /tmp/xcodegen/bin/xcodegen generate --quiet
+          xcodebuild build-for-testing -project Host.xcodeproj -scheme Host -derivedDataPath build \
+            -destination "id=$PHONE" -clonedSourcePackagesDirPath ~/lynx-packages \
+            | grep -E "(error|warning): |BUILD|TEST BUILD|Undefined|ld: " | sort -u
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.app.outputs.cache-hit != 'true' && steps.lynx.outputs.cache-hit != 'true'
+        with:
+          path: ~/lynx-packages
+          key: lynx-${{ env.LYNX }}
+      - uses: actions/cache/save@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: |
+            packages/universal/ios/build/Build/Products/*.xctestrun
+            packages/universal/ios/build/Build/Products/Debug-iphonesimulator/*.app
+          key: ${{ steps.app.outputs.cache-primary-key }}
+
+      - name: Put the page in, once the other machine has it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for try in $(seq 60); do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name page --dir build/page 2> /dev/null && break
+            sleep 5
+          done
+          mkdir -p build/Build/Products/Debug-iphonesimulator/Host.app/Page
+          cp build/page/Pages/"${APPS%% *}"/app.* build/Build/Products/Debug-iphonesimulator/Host.app/Page/
+
+      # Opened as a person does, while the phone is dark, and turned light while it is open. Before the test below, whose tool
+      # adds methods to Apple's classes: a mistake can stay hidden behind those.
+      - name: Open it in both looks
+        run: |
+          xcrun simctl bootstatus "$PHONE" > /dev/null
+          # Both go on until the job ends, for the steps below too.
+          xcrun simctl spawn "$PHONE" log stream --level debug --style compact --predicate 'process == "Host"' > build/pictures/app.log 2>&1 &
+          # What the app is busy with whenever it says that its screen stands still (`App/Stalls.swift`). Writing that down
+          # takes over a minute, so none waits for the one before it.
+          tail -F build/pictures/app.log 2> /dev/null | grep --line-buffered "the screen stands still" | while read -r _; do
+            sample "$(pgrep -x Host | tail -1)" 1 -file "build/pictures/busy-$(date +%H%M%S).txt" &
+          done > /dev/null 2>&1 &
+
+          xcrun simctl install "$PHONE" build/Build/Products/Debug-iphonesimulator/Host.app
+          xcrun simctl ui "$PHONE" appearance dark
+          xcrun simctl launch "$PHONE" dev.auwla.host
+          sleep 6
+          xcrun simctl io "$PHONE" screenshot build/pictures/8-dark.png
+          xcrun simctl ui "$PHONE" appearance light
+          sleep 3
+          xcrun simctl io "$PHONE" screenshot build/pictures/9-light.png
+
+      # The desktop's check of `fetch`, cookies and the rest, by the same page against the same server, on this Mac.
+      - name: Check the network
+        if: ${{ !cancelled() }}
+        run: |
+          HOST=build/Build/Products/Debug-iphonesimulator/Host.app
+          cp build/page/Check/app.* "$HOST/Page/"
+          xcrun simctl uninstall "$PHONE" dev.auwla.host
+          xcrun simctl install "$PHONE" "$HOST"
+          node ../tests/smoke/network-phone.js > build/pictures/network.txt &
+          server=$!
+          # The page asks at once, and Node's first start on a fresh Mac takes a while.
+          curl --silent --show-error --output /dev/null --retry 40 --retry-delay 1 --retry-connrefused http://127.0.0.1:47331/
+          xcrun simctl launch "$PHONE" dev.auwla.host
+          status=0
+          wait "$server" || status=$?
+          cat build/pictures/network.txt
+          exit $status
+
+      - name: Touch them and take the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for app in $APPS; do
+            echo "::group::$app"
+            if [ -f "../../../examples/$app/server.ts" ]; then
+              curl --silent --show-error --output /dev/null --retry 120 --retry-delay 1 --retry-connrefused "$SERVER/" || cat build/pictures/server.log
+            fi
+            bash touch.sh "$app" || { echo "$app went wrong."; status=1; }
+            echo "::endgroup::"
+          done
+          cp ~/Library/Logs/DiagnosticReports/Host* build/pictures/ 2>/dev/null || true
+          grep "Auwla" build/pictures/app.log | head -40 || true
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: packages/universal/ios/build/pictures
+          if-no-files-found: ignore

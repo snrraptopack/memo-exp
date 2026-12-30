@@ -17,16 +17,18 @@ Important for code generation:
 - [Writing `.auwla` files](auwla-files.md): the markup syntax, `if` and `for` blocks, text and attributes.
 - [State and derived values](state-and-derived.md): what is state, what is derived, module state and classes.
 - [Events](events.md): listening to events and handlers.
+- [Two-way bindings](bind.md): `bind=name` on `<input>`, `<textarea>` and `<select>`, and what type each control gives.
 - [Event modifiers](event-modifiers.md): `@event` pipelines in `.auwla` files, inline and `@auwla/events` modifiers, component event props, and custom modifiers.
 - [Conditionals and lists](conditionals-and-lists.md): showing markup conditionally, rendering lists with keys, and `leave` exit animations.
 - [Components](components.md): props, children, slots and component state.
 - [Head management](head-management.md): `<head>`, titles, meta tags, canonical links, and route-scoped head overrides.
 - [Refs](refs.md): the DOM element, and using plain browser libraries.
-- [Effects](effects.md): `$effect` and `$cleanup`, and when not to use them.
+- [Effects](effects.md): `$effect` and `$cleanup`.
+- [You might not need an effect](you-might-not-need-an-effect.md): what to write in place of most effects from other frameworks.
 - [Styling](styling.md): CSS files, scoped `<style>` blocks, responsive values, global styles.
 - [Images, fonts and site files](assets.md): imported assets, `public/`, `robots.txt`, sitemaps, link previews.
 - [Routing](routing.md): routes, links, parameters, layouts, `$routed`, page status, titles, `ScrollRestoration` policies and transitions.
-- [Transitions and animations](view-transitions.md): `<Transition>`, `createTransition()`, `leave` exit animations, shared-element `view-transition-name`, sticky headers, and when to use each.
+- [Transitions and animations](view-transitions.md): `<Transition>` with its ready-made looks (`fade`, `slide`, `push`, `rise`), `createTransition()`, `leave` exit animations, shared-element `view-transition-name`, sticky headers, and when to use each.
 - [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
 - [Server](server.md): set up the server entry, server folder, and SSR outlet, and where `#server/…` can be imported (server files, and inside `$routed`; anywhere else in browser code stops the build).
 - [Server functions](server-functions.md): reads and mutations, arguments, schema input, forms, errors, and `after`.

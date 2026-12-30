@@ -13,6 +13,8 @@ Finds every place that changes state and makes the UI update after it.
 | `plan.ts` | Groups graph write sites by native assignment/update/loop operation and binding identity; identifies readonly targets |
 | `dom.ts` | Preserves native operations and their results, bumps local versions, marks pending commits and preserves const errors |
 | `dom.test.ts` | Executes compiled modules to verify write semantics, scope, per-instance state and site replay |
+| `handler-values.ts` | Refuses an event attribute given a change instead of a function (below, "A handler is a function") |
+| `handler-values.test.ts` | The error and its place, every form a change is written in, a component's `on…` prop, and the functions left alone |
 | `mutations.ts` | Emits direct member-store targets and delete notifications; replay uses silent versions |
 | `mutations.test.ts` | Native computed-key order, receiver/logical semantics, partial patterns and member loop targets |
 | `receivers.ts` | Plans and emits this/private/super store targets with lexical class access |
@@ -25,12 +27,15 @@ Finds every place that changes state and makes the UI update after it.
 | `foreign-crossings.ts` | Each place a value crosses between the program and foreign code, wrapped so the runtime registers the value itself (below, "State foreign code keeps") |
 | `packages/runtime/tests/foreign-code.test.ts` | The registry of data foreign code can touch: reported when it changed and not otherwise, kept children, two runtimes, promises, late globals, a proxy trap during a check, a stretch that throws |
 | `tests/generator/foreign.test.ts` | Random programs with a foreign library against the reference |
+| `tests/cases/handlers.foreign-unseen.test.ts` | With more handed over than a boundary compares: a package's code that no call shows (getters, setters, conversions, iterators, `instanceof`, traps, a call that throws) edits a row, and the page shows it as the listener returns |
 | `tests/cases/handlers.foreign-values.test.ts` | Foreign getters, conversions and iterators read through helpers, known methods, state, lists, assignments, listeners and module helpers |
 | `tests/cases/handlers.compiled-calls.test.ts` | Reference comparisons for edits made through a compiled function's parameters: stores, known edits, foreign calls, callbacks, nested helpers, destructuring, props, throws, other modules |
 | `packages/runtime/tests/compiled-calls.test.ts` | `observeCompiled`: no notification without an edit, deep and detached edits, foreign calls inside, recovery after a throw, before an `await` and at the next microtask, returned promises |
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
 | `await.test.ts` | Native immediate-suspension checks, return await, operands/receivers, awaited call arguments and suspended factory ownership |
 | `packages/runtime/src/mutation.ts` | Member target preserving native key conversion, getter/setter receiver and successful-store notification |
+| `packages/runtime/src/mutation-roots.ts` | The roots of components and of shared state, and the index from an object to the roots that hold it. A file of its own, as an app that only assigns its state needs no more of the two |
+| `packages/runtime/src/mutation-clock.ts` | When an object, or a field of it, was last edited: what a component, an effect and a kept row ask (`mutatedSince`, `sameFields`), without the rest of `mutation.ts` |
 | `packages/runtime/tests/mutation.test.ts` | Descriptor snapshots, cyclic/native data, partial-call recovery and key order |
 | `packages/runtime/tests/mutation-roots.test.ts` | Index membership cleanup on disposal/replacement, retained live aliases, opaque edits, interrupted rebuilds and disposal during reflection |
 | `optimize/methods.ts`, `optimize/method-facts.ts` | Known reads stay plain calls and known edits report their root (`optimize.md`, "Method calls") |
@@ -224,6 +229,22 @@ known method given only inline compiled callbacks is a plain call too (`callback
 there. A host constructor (`new Map(entries)`) only reads its arguments. Besides an event
 listener, a host element's `ref` callback and an `addEventListener` listener receive a node
 or an event, so their parameters are not aliases.
+
+**A call handed no data takes no snapshot either** (2026-12-25). `pen.fillRect(x, y, 20, 20)` on a
+canvas's context is observed with `observeMutation`, as nobody compiled `fillRect`. It is handed
+numbers and a handle (`runtime/src/handles.ts`), so it can edit nothing the caller sees. The runtime
+then compares the reads alone after the call, on the same stack as compiled calls
+(`holdsNoData`, `mayEdit` in `runtime/src/mutation.ts`). In Lynx's engine, which only interprets, such a call
+went from 55 to 25 µs, and an app that draws makes thousands. A store into a handle's field looks for no
+other root that holds it, as the walk never enters a handle. Tests: `packages/runtime/tests/mutation.test.ts`.
+
+**Names nobody has a clock for are handed over as they are.** In a plain function, `context` and `size` of
+`context.fillRect(0, 0, size, size)` are aliases: their notifiers do nothing, and as nothing writes them again before the
+call is done, their readers would only read what the call was given. So such a call emits
+`observeAliases([context, size]).finish(call)` instead of two arrays of functions (`isPlainAlias`,
+`features/handlers/mutations.ts`). The runtime observes it only if one of the names holds data. A name that is
+assigned again anywhere, or one with a notifier, keeps `observeMutation` for the whole call.
+
 For `const store = new Store()`, a simple setter can also report its own
 write. The proof requires a private class with literal data fields, an implicit
 constructor and methods that only copy a parameter into an own field. Every
@@ -301,8 +322,9 @@ host to convert with built-in methods. When no module names a conversion hook, i
 as converting without the program's code (`FINALIZE.md`, D38).
 
 Finding the roots that share an edited object must not cost the size of all
-mounted data on every write. `runtime/src/mutation.ts` keeps, per root, the set of
-objects it reached when it was last walked. A compiled store adds what it wrote.
+mounted data on every write. The runtime keeps, per root, the set of objects it
+reached when it was last walked (`Reach` in `runtime/src/mutation-roots.ts`, `walk`
+in `mutation.ts`). A compiled store adds what it wrote.
 A store that may drop an object marks the set stale, and so do a delete and a
 receiver write. An opaque call or an uncompiled setter forgets the set of each
 root it touched. So a miss is exact.
@@ -343,6 +365,9 @@ update 10k spent 3 s in that loop (1,000 stores × 10k entities). The index may
 keep extras, which the reach check rejects. A new root, or one after an unknown
 edit, is walked before the next lookup.
 
+A root can name the fields its component reads (`fields`). An edit to any other field of the
+object it holds is not a change for it (`optimize.md`, "Read fields").
+
 Only `watchMutationRoots` creates the per-application index. Alias checks
 can skip component candidates while it is absent or empty. Shared module
 and factory roots still receive notifications, including before the first
@@ -362,9 +387,20 @@ Reflection that disposes an owner cannot reattach its dead root.
 The 200-cycle mount/dispose regression leaves zero memberships (previously 200),
 and the remaining native checks verify that current aliases still notify.
 Reading every root on every store is not needed. Components with no roots
-register none. Module and factory roots are few, one per shared binding, and are
-still checked on every edit. A typical write (`row.label = x`) costs one index
-lookup and one check per holding root.
+register none. Module and factory roots have an index of their own, built the same
+way: an edit looks only at the shared roots that hold the edited object. They are
+not always few. An app with a store per page and a cache of rows had enough of them
+for the look at each to be most of the work of building a long list. A typical write
+(`row.label = x`) costs two index lookups and one check per holding root.
+
+A shared root has no component whose update re-checks it, so three things keep its
+index right. A compiled assignment reports itself and re-checks the roots of its
+binding (`checkSharedMutationRoots`). An assignment made while a component builds its
+own state publishes nothing (`noteOwnOutput`), so it sets `unreported.writes`, and the
+next edit checks every shared root once. The slots are kept by list and place, without
+holding the list, so a factory's roots go with its instance (`dropShared`).
+Tests: "finds a shared root whose binding was written while its state was being built" and
+"looks at no shared root that does not hold the edited object" (`packages/runtime/tests/mutation.test.ts`).
 Known limit: uncompiled code that adds an object to watched data outside an
 observed call is not seen until that root is walked again.
 Shared writes also check the identities of already cached native bindings and
@@ -420,6 +456,14 @@ roots name their binding's edit notifier as `direct` (`core/emit/dom.ts`), so th
 same holds for component state: an edit through `data` neither walks `data`'s
 root eagerly nor notifies it twice. Proxy-specific reflection behavior still needs
 coverage.
+
+An edit is told to every live application of a page (`editedApplications`,
+`runtime/src/mutation.ts`), not only to the active one. Past an `await` nothing says
+which application the code belongs to, and the page's first one is active. An edit there
+to an object that a component shows (`const shown = chat.messages.find(…); shown.id = saved.id`)
+was missed by any other: a native app, which has its own (`universal/lynx/mount-app.ts`),
+and a piece of a page that a server rendered (`page-bindings.ts`). A server keeps each
+request's application across an `await`, and an edit there stays in its request.
 
 The snapshot costs the size of the data the reads reach: about 70 ms per call on
 10k rows, even for `items.slice(1)`. With optimizations on, a method the compiler
@@ -528,9 +572,15 @@ without `await`, an async expression body, `for await`, and a callback that thro
   an effect body, a callback ref, a helper called from them, a `setTimeout`
   callback. `capturesOf(fn)` lists the outer bindings it reassigns. Mutation sites
   come from `core/resolve/`.
-- **Any expression is a valid handler**: an arrow, a function name, a member
+- **Any expression that gives a function is a valid handler**: an arrow, a function name, a member
   (`onClick={actions.go}`) or a call result (`onClick={make()}`, evaluated at
   render). The old compiler rejected the last two.
+- **A handler is a function.** `onClick={open = !open}` is evaluated as the component renders, like any
+  attribute's value: it changes `open`, so the component renders again and changes it again, and the page
+  stands still with no error. `handler-values.ts` refuses it (`AW-C004`) for every `on…` attribute of an
+  element or a component, also as `count++`, `ready && (open = true)` or in a conditional. An assignment
+  whose right side is a function, or a call that may give one (`save ??= makeSave()`), stays. In `.auwla`,
+  `@click={open = !open}` is right, as JSX+ makes the function.
 - **Every method call on state is a possible mutation**, so the state's readers
   update after it. `optimize/methods.ts` _(planned)_ may say a call does not
   mutate (`items.map`, `items.slice`), which skips that update. A method not on
@@ -592,6 +642,13 @@ call with no callback, and `set`/`add`/`delete`/`clear` on a binding declared `c
 inputs here; a field read, a lookup, a method on what may not be a collection and a call with a
 callback stay reads. `edit-roots.test.ts` checks both lists and the store in a page.
 
+**The language's functions that edit what they are given first follow it as well**
+(`core/resolve/editing-functions.ts`): `Object.assign(state, patch)`, `Object.defineProperty`, `Reflect.set` and
+their like. Both the static inputs and the emitted code ask `onlyEdited`, which gives the first argument where the call is
+a statement of its own. `Object.assign` gives the object back, so a call whose result something takes is a read, and what
+the patch reads is always one. Without it, a page that ran `begin()` as it opened, with `Object.assign(ride, { km: 0 })`
+in `begin`, began again at each step of the ride. `edit-roots.test.ts` and `mutations.test.ts` check it.
+
 **A derivation follows state it edited behind a guard** (2026-11-16, `runtime/src/computation.ts`,
 `settleEdits`; `features/state/edits.dom.test.ts`). An edit published while a computation runs
 (`publishVersions`) used to count as its own output and leave its dependencies, so
@@ -603,7 +660,7 @@ when the run read the state before editing it (the guard) and again after. An un
 runs it; a later run that edits again despite its guard stops following, so two statements cannot
 wake each other forever. A binding a build assigns (`noteOwnOutput`, `s = s || {}`) always leaves.
 
-The runtime's alias index (which root holds an edited object, `runtime/src/mutation.ts`) reads
+The runtime's alias index (which root holds an edited object, `runtime/src/mutation-roots.ts`) reads
 every registered root's value on an edit. Those reads ran inside whatever computation was running,
 so an effect pushing to one array came to depend on unrelated roots, such as a page's loading data
 source, and ran again when that data arrived: the team example's People page logged
@@ -687,14 +744,13 @@ go.
 - **The registry** (`runtime/src/mutation.ts`, `makeTouchable`, `checkTouchable`): every object
   that crosses between the program and foreign code is kept, weakly, with a shallow snapshot, and so
   is everything it reaches: a child foreign code keeps after its container lets it go is still
-  there. At each boundary of the app's own code the registry compares them and reports only what
-  changed, as an edit would be, in every live application runtime; what a changed object holds now
-  is followed again. Boundaries: a listener's end (batched or not), a callback's end, before an
+  there. At each boundary of the app's own code the registry compares what may have changed (next
+  point) and reports only what did, as an edit would be, in every live application runtime; what a
+  changed object holds now is followed again. Boundaries: a listener's end (batched or not), a callback's end, before an
   `await` and after it resumes, and the recovery microtask after one that threw. After a resume the
   app's code runs a stretch no listener closes, so the recovery microtask the resume queues makes
-  its check. A foreign call compares the registry before it runs, so a child stored since is
-  touchable first, and then leaves the check due again: it settled what came before the call, not
-  what the call does. A check asked for inside a computation stays due rather than being dropped
+  its check. A foreign call compares the most recent objects before it runs, so a child stored since
+  is touchable first, and leaves a check due for what the call does. A check asked for inside a computation stays due rather than being dropped
   (2026-12-05, the timer cases in `handlers.foreign-values.test.ts`). An edit through a
   barrier keeps a touchable object's snapshot current and makes what it stores touchable
   (`editTouchable`), and so does an observed call reporting an edit of one (`observeMutation`):
@@ -704,6 +760,44 @@ go.
   (2026-12-06, `handlers.foreign-values.test.ts`). Code the check runs while it reads (a proxy's
   trap) begins no boundary: one did, and each check scheduled the next forever (2026-12-05,
   `foreign-code.test.ts`).
+- **What a boundary compares** (`checkTouchable`, 2026-12-24): it follows what ran, not how much the
+  packages hold.
+  - Foreign code ran since the last check (`foreignRan`): everything touchable, at once, so its
+    changes show as the callback returns. The compiler says so where the program names foreign code
+    (`namesForeignCallee`): the wrapper of a value coming in is `fromForeign`, a call the runtime
+    makes is `calleeOf(f, true)` or `methodOf(o, k, true)`, and `tick()`, which hands and gives
+    nothing, is wrapped too. A callee nobody can trace (`props.onPick(item)`) is decided by the
+    runtime: it is foreign if it, or what it is called on, came from foreign code
+    (`madeByForeign`). A callback called from outside any other code of the app counts once foreign
+    code was ever handed a function (`noteOutsideCaller`; `enterCallback` is given something,
+    `void 0` for no parameters, in a function foreign code may call).
+    What runs with no call in sight is noted as well (2026-12-27, `convertsForeign`, `runsUnseen`,
+    `convertsAssigned`): a getter whose value is dropped, `text += box`, `map[box]`, `{ ...box }`,
+    `value instanceof Kind`, `key in box`, a loop or a pattern that binds nothing. Where the operand
+    itself is wrapped (`touchedAfter(box)`), the store around it stays its own emitter's.
+  - Foreign code threw: what notes that it ran stands after what it gives, and is never reached. So a
+    `catch` whose `try` may run some notes it, with a parameter or without, and a stretch that ended
+    without its check (`stretchOpen`) counts as one in which it ran, at the recovery.
+  - The program stored in an object that a package made: a setter ran, if there is one
+    (`noteForeignAccessor`). Otherwise it may be a proxy, which nothing tells from the object it stands
+    for, and its trap may have changed what the program handed over. So what was handed over is compared
+    (`handedOver`), and not what the packages themselves hold: typing in a form that `schema.parse`
+    gave reads no schema.
+  - None ran: only the 32 objects that crossed or changed most recently (`recent`). The rest are
+    compared in slices with a pause between them (`compareLater`), a round taking about a second.
+    That finds what foreign code changed on its own schedule, and what a getter did where nothing
+    names foreign code (`props.box.value`, a getter it put into the program's state).
+  - It ran inside a computation: the slices too. Nothing is compared inside one, and `clsx(…)` or
+    `format(date)` in a render would otherwise make every boundary compare everything.
+
+  Every boundary used to compare everything. An app importing a schema library and an icon set read
+  943 objects at each click, key press, timer and `await`, 44 ms a time in a phone's interpreter,
+  though no foreign code ran in any page change. Comparing also makes no new snapshot now
+  (`unchanged`), and a chain's steps are not registered: the program never holds `z.string()` in
+  `z.string().trim()` (`onlyLeadsToForeignCall`). The tests in `foreign-code.test.ts` count what a
+  boundary reads, so the cost cannot come back unseen. To check that the evidence is complete, build
+  the runtime with `SLICE` 0 and `PAUSE` 5000 and run `handlers.foreign-values.test.ts`: one case
+  may fail, the getter put into the program's state.
 - **Calls that only look foreign** (`callHanded`, `programCollectionCall`): the compiler cannot
   type `sites.set(key, value)` or `element.getBoundingClientRect()`, so it hands them over as
   foreign calls. The runtime knows better when the callee is the language's own `Map`, `Set`,
@@ -735,7 +829,11 @@ go.
   and every later boundary compared the whole list. Handed only primitives, foreign code can edit
   only what it was handed before, so the observation takes no snapshot of its reads either, but of
   one holding a foreign value (`lib` in `lib.log(rows[5].id)`): it compares the registry when the
-  call returns, and when a promise it returned settles. It keeps every snapshot inside a
+  call returns, and when a promise it returned settles (`checkRegistry`). Where the runtime could
+  not tell that foreign code ran, that is only what crossed most recently, unless it is little: the
+  callee is most likely the program's own. Where it did run and the registry is large, the
+  observation compares whichever is less, its reads or the registry: `format(row.date)` reaches one
+  row, and an app may hold a thousand objects of its packages. It keeps every snapshot inside a
   computation, where the registry is not compared. A receiver is registered unless foreign code
   certainly made it (`certainlyForeign`): `(own ? box : lib).attach()` may be called on `box`,
   which no name registers any more. A name filled in later is foreign code's when every value it is
@@ -744,7 +842,8 @@ go.
   is not. On `sdk.log(rows[5].id)` with a module's `sdk`, the module's plan and the component's meet
   on one call, and the later one adds its observation to the call already handed over. An optional call stays the program's own, since its chain may
   skip it, and its observations start from its arguments (`observeOptional`, `optionalCall`):
-  `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. That needs a receiver that is registered
+  `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. It is told whether the program names the
+  callee as foreign code, and then notes that such code ran, as `callHanded` does. That needs a receiver that is registered
   already. `box.tick?.()` and a call containing markup are observed from outside instead, by an
   observation that registers what its reads hold. Where the chain goes on after an observed call
   (`sdk?.track(x).catch(f)`, `list?.push(x).toFixed()`), its optional link is tested first, so
@@ -771,7 +870,13 @@ go.
   a `catch` receives from a `try` in which foreign code may run. A call an observation takes over
   is made there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
   register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
-  object as the receiver, and every boundary then compared the whole page.
+  object as the receiver, and every boundary then compared the whole page. Temporary inline data
+  containers (`{ timeZone: tz, hour: 'numeric' }`, `[a, b]`) and fresh host constructions
+  (`new Date(time)`, non-escaping `const fmt = new Intl.DateTimeFormat(...)`) are likewise never
+  registered as wrappers on `touchable` because no reactive root can hold them: `callHanded` /
+  `handedArguments` encode negative indices (`-1 - i`, or `receiver = 2`) to register only own
+  property/element values (`makeValuesTouchable` / `touchedValues`), and fresh host constructions
+  register only their crossing constructor arguments, avoiding built-in whitelists.
 - **How foreign code gets in** (`foreignSources`): a package's import, a global no host defines, code
   from text, `import('lib')`, and a module passing a package on (`export { sdk } from 'lib'`,
   `export *`, `export * as`), found through any number of the program's own barrels
@@ -788,9 +893,9 @@ go.
   through the global object: `globalThis.sdk` is the global `sdk`, which no host defines; a member
   of a browser object is the browser's unless the program writes it, lets the object escape, or
   runs code from text, with no list of what browsers define: `hostMember`), the
-  framework's (`@auwla/…`) and what a framework call returned, a known method of a value foreign
-  code did not make, and a promise's `then`, `catch` and `finally`. A callee that may be either
-  (`ready ? save : sdk.save`) is foreign if either is.
+  framework's (`@auwla/…` and the configured `runtimePath`) and what a framework call returned, a
+  known method of a value foreign code did not make, and a promise's `then`, `catch` and `finally`.
+  A callee that may be either (`ready ? save : sdk.save`) is foreign if either is.
 - **Functions foreign code may call** (`mayBeCalledByForeign`, `callbacks.ts`): what foreign code
   passes in (the parameters, and a non-arrow function's `this` and `arguments`) and what it gets
   back become touchable. A function that may begin a stretch of its own (a timer, a listener) and
@@ -827,7 +932,8 @@ None of this applies to a program with no foreign code in any module the page ru
 observation: never self-reporting (`compiled-calls.ts`) nor a proven helper (`optimize/helpers.ts`).
 
 What is out of reach: foreign code that changes data on its own schedule while no app code runs (a
-library's own timer). It shows at the next boundary. In development the stale check reports a
+library's own timer). It shows at the next boundary or, where packages hold more than 32 objects,
+within about a second after it. In development the stale check reports a
 derived value it left out of date (`features/stale/`). Cases:
 `tests/cases/handlers.foreign-values.test.ts`, `tests/generator/foreign.test.ts` (random programs
 with a foreign library, against the reference), `runtime/tests/foreign-code.test.ts`.

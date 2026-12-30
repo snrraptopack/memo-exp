@@ -24,7 +24,7 @@ watchWrites(() => {
 
 export * from './index';
 export { classValue } from './dom-values';
-export { isAriaAttribute, isHtmlBooleanAttribute } from './html-attributes';
+export { booleanText } from './html-attributes';
 export { initialBootstrapDescriptor, readInitialBootstrap } from './initial-delivery';
 export type { InitialBootstrap } from './initial-delivery';
 export { numberedDocument } from './adoption';

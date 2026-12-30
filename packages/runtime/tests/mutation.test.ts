@@ -1,11 +1,12 @@
 import { expect, it } from 'bun:test';
 import {
-  captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeMutation,
+  captureMutationScope, deleteMutation, mutatedSince, mutationTarget, mutationTime, observeAliases, observeMutation,
   ownedTarget, registerSharedMutationRoots, watchSharedRoots, watchShown,
 } from '../src/mutation';
+import { markHandle } from '../src/handles';
 import { sameProps } from '../src/components';
 import { createSharedWrites } from '../src/shared-writes';
-import { createComputation, trackRead } from '../src/computation';
+import { createComputation, noteOwnOutput, trackRead } from '../src/computation';
 
 /** A root that holds `value` and counts its notifications. */
 function root(initial: unknown) {
@@ -111,9 +112,13 @@ it('follows objects that compiled stores add, and forgets the ones they remove',
 it('walks a root again when its binding holds a new value or an opaque call reshaped it', () => {
   const first = { n: 0 };
   const second = { n: 0 };
-  const holder = root([first]);
+  const holder = { value: [first], notified: 0 };
+  const writes = createSharedWrites();
+  watchSharedRoots(writes, [{ read: () => holder.value, notify: () => { holder.notified++; } }]);
   store(first, 'n', 1);
   holder.value = [second];
+  // Compiled code reports each write of a binding.
+  writes.mark();
   store(second, 'n', 1);
   expect(holder.notified).toBe(2);
   const pushed = { n: 0 };
@@ -122,6 +127,43 @@ it('walks a root again when its binding holds a new value or an opaque call resh
   expect(holder.notified).toBe(3);
   store(pushed, 'n', 1);
   expect(holder.notified).toBe(4);
+});
+
+it('finds a shared root whose binding was written while its state was being built', () => {
+  const first = { n: 0 };
+  const second = { n: 0 };
+  let value = first;
+  let notified = 0;
+  watchSharedRoots(createSharedWrites(), [{ read: () => value, notify: () => { notified++; } }]);
+  store(first, 'n', 1);
+  expect(notified).toBe(1);
+  // Such a write publishes nothing: `_write_value` calls only this (`compiler/src/core/emit/shared.ts`).
+  value = second;
+  noteOwnOutput({});
+  store(second, 'n', 1);
+  expect(notified).toBe(2);
+  store(first, 'n', 2);
+  expect(notified).toBe(2);
+});
+
+it('looks at no shared root that does not hold the edited object', () => {
+  // A function each row of a list calls keeps a few `let`s, and each is a root (Kasa: 1,250 for 120 messages).
+  let reads = 0;
+  const owners = Array.from({ length: 500 }, () => {
+    const writes = createSharedWrites();
+    const own = { n: 0 };
+    watchSharedRoots(writes, [{ read: () => { reads++; return own; }, notify() {} }]);
+    return writes;
+  });
+  const edited = { n: 0 };
+  const holder = root(edited);
+  store(edited, 'n', 1);
+  expect(holder.notified).toBe(1);
+  expect(reads).toBe(500);
+  for (let n = 2; n < 100; n++) store(edited, 'n', n);
+  expect(holder.notified).toBe(99);
+  expect(reads).toBe(500);
+  expect(owners.length).toBe(500);
 });
 
 it('observes cyclic data, symbols, hidden fields and native collections without invoking getters', () => {
@@ -343,4 +385,87 @@ it('lets an awaiting caller catch a failed async call it watches', async () => {
 
   const returned = observeMutation([() => row], [() => {}]).finish(call(row));
   await expect(returned).rejects.toThrow('refused');
+});
+
+it('keeps no snapshot for a call that is handed only numbers, texts and handles', () => {
+  // As `pen.fillRect(x, y, 20, 20)` is, which an app that draws makes thousands of in one go.
+  const pen = markHandle({ drawn: [] as number[] });
+  const made = globalThis.WeakRef;
+  let kept = 0;
+  globalThis.WeakRef = class extends made<object> {
+    constructor(object: object) {
+      super(object);
+      kept++;
+    }
+  } as never;
+  let notified = 0;
+  const notify = () => { notified++; };
+  try {
+    const result = observeMutation([() => pen, () => 20], [notify, notify]).finish(pen.drawn.push(20));
+    expect(result).toBe(1);
+    expect({ notified, kept }).toEqual({ notified: 0, kept: 0 });
+    // One that is handed data still has it.
+    observeMutation([() => pen, () => [20]], [notify, notify]).finish(undefined);
+    expect(kept).toBe(1);
+  } finally {
+    globalThis.WeakRef = made;
+  }
+});
+
+it('still tells of a number or a handle that such a call replaced, also when it throws or its arguments were awaited', async () => {
+  const seen: string[] = [];
+  const state = { size: 1, pen: markHandle({}) };
+  const observe = () => observeMutation([() => state.size, () => state.pen], [() => seen.push('size'), () => seen.push('pen')]);
+
+  const first = observe();
+  state.size = 2;
+  first.finish(undefined);
+  expect(seen).toEqual(['size']);
+
+  observe();
+  state.pen = markHandle({});
+  // Never finished, as a call that throws is not.
+  await Promise.resolve();
+  expect(seen).toEqual(['size', 'pen']);
+
+  const awaited = observe();
+  await Promise.resolve();
+  state.size = 3;
+  awaited.finish(undefined);
+  expect(seen).toEqual(['size', 'pen', 'size']);
+
+  // What another edits while the call's promise is open is not the call's.
+  let done = () => {};
+  const open = new Promise<void>((resolve) => { done = resolve; });
+  observe().finish(open);
+  state.size = 4;
+  done();
+  await open;
+  expect(seen).toHaveLength(3);
+});
+
+it('observes a call that is handed only names nobody has a clock for, if one of them is data', async () => {
+  const row = { done: false };
+  const owner = root({ list: [row] });
+  const pen = markHandle({ drawn: 0 });
+  expect(observeAliases([pen, 20, 'left']).finish(pen.drawn = 3)).toBe(3);
+  expect(observeAliases([]).finish('nothing')).toBe('nothing');
+  expect(owner.notified).toBe(0);
+  // The row is part of what another module shows.
+  expect(observeAliases([pen, row]).finish(row.done = true)).toBe(true);
+  expect(owner.notified).toBe(1);
+  // Never finished, as a call that throws is not.
+  observeAliases([row]);
+  row.done = false;
+  await Promise.resolve();
+  expect(owner.notified).toBe(2);
+});
+
+it("tells the readers of a handle's field that is written, and looks for no others", () => {
+  const pen = markHandle({ color: 'red' });
+  const holder = root({ pen });
+  let notified = 0;
+  mutationTarget(pen, 'color', () => { notified++; }).value = 'blue';
+  expect(pen.color).toBe('blue');
+  expect({ notified, holder: holder.notified }).toEqual({ notified: 1, holder: 0 });
 });

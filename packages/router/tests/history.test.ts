@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'bun:test';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import {
   createMemoryRouteHistory,
   createRouteRuntime,
 } from '../src';
+import { stubGlobal, unstubAllGlobals } from '../../../test-support/helpers';
 
 describe('memory route history', () => {
   it('starts at the requested entry with stable navigation capabilities', () => {
@@ -129,5 +130,19 @@ describe('route runtime history storage', () => {
     expect(new URL(history.location.href).pathname).toBe('/committed');
     runtime.dispose();
     history.destroy();
+  });
+});
+
+describe('a router in a native app', () => {
+  afterEach(() => unstubAllGlobals());
+
+  it('leaves the window alone, which has no history', () => {
+    // It starts as its module loads, before the app has given it a history of its own.
+    const listen = vi.fn();
+    stubGlobal('window', { location: new URL('https://app.test/'), addEventListener: listen, removeEventListener: listen });
+    const runtime = createRouteRuntime();
+    runtime.connect()();
+    runtime.dispose();
+    expect(listen).not.toHaveBeenCalled();
   });
 });

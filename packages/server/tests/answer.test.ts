@@ -165,6 +165,15 @@ describe('a server function', () => {
     expect(ran).toEqual(['none']);
   });
 
+  it('tells a client not to guess what a returned stream is, which would keep its first part back', async () => {
+    const parts = () => new Response('one\n').body!;
+    const app = router({}, { id: 'parts', method: 'GET', path: '/_fn/parts', parameters: [], handler: async () => parts() });
+    const response = await app.fetch(get('/_fn/parts'));
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.text()).toBe('one\n');
+  });
+
   it('keeps readers of the same key apart: one that ends leaves the others watching it', async () => {
     const services = {};
     const hub = liveHub(services);

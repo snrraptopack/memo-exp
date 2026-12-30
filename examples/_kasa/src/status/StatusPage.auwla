@@ -1,0 +1,282 @@
+import { Group } from '@auwla/data';
+import { getStories, postStory } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { Pending, LoadError } from '../components/States.auwla';
+import { StoryViewer } from './StoryViewer.auwla';
+import { StoryComposer } from './StoryComposer.auwla';
+import { relativeTime } from '../lib/time';
+import { clock } from '../lib/clock';
+import { upload } from '../lib/upload';
+import type { Me } from '../lib/types';
+import { STORY_BACKGROUNDS } from '../../shared/chat';
+
+/** Stories from the last 24 hours: yours, then everyone else's, unseen first. */
+export function StatusPage({ me }: { me: Me }) {
+  const stories = getStories();
+  let viewing: string | null = null;
+  let writing = false;
+  let photoInput: HTMLInputElement | undefined;
+  let busy = false;
+  let error = '';
+
+  const mine = stories.find((group) => group.mine) ?? null;
+  const myLikes = mine === null ? 0 : mine.items.reduce((sum, item) => sum + item.likeCount, 0);
+  const fresh = stories.filter((group) => !group.mine && !group.allSeen);
+  const seen = stories.filter((group) => !group.mine && group.allSeen);
+
+  async function postPhoto(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    busy = true;
+    error = '';
+    try {
+      const key = await upload(file);
+      await postStory({ kind: 'image', text: '', background: STORY_BACKGROUNDS[0], media: key });
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : 'The photo didn’t upload.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  return (
+    <div class="status-page">
+      <header class="top">
+        <h1>"Status"</h1>
+        <div class="actions">
+          <button class="icon-button" onClick=(() => (writing = true)) title="Text status" aria-label="New text status"><Icon name="edit" /></button>
+          <button class="icon-button new" onClick=(() => photoInput?.click()) title="Photo status" aria-label="New photo status" disabled=busy><Icon name="camera" /></button>
+          <input ref=photoInput type="file" accept="image/*" hidden onChange=postPhoto />
+        </div>
+      </header>
+
+      <div class="scroll">
+        <Group pending=Pending error=LoadError>
+          <div class="column" suspend>
+            <section class="mine">
+              <button class="story-row" onClick=(() => (mine === null ? (writing = true) : (viewing = me.id)))>
+                <span class="me-avatar">
+                  <Avatar name={me.name} color={me.color} src={me.avatar} size={56} ring={mine === null ? 'none' : 'seen'} />
+                  if (mine === null) {
+                    <span class="plus"><Icon name="plus" size={14} stroke={3} /></span>
+                  }
+                </span>
+                <span class="text">
+                  <strong>"My status"</strong>
+                  <span>
+                    if (busy) {
+                      "Uploading…"
+                    } else if (mine === null) {
+                      "Add an update — it disappears after 24 hours"
+                    } else {
+                      "{mine.items.length} update{mine.items.length === 1 ? '' : 's'} · {relativeTime(mine.latest, clock.now)}"
+                      if (myLikes > 0) {
+                        " · ❤️ {myLikes}"
+                      }
+                    }
+                  </span>
+                </span>
+              </button>
+              if (error !== '') {
+                <p class="error-text">error</p>
+              }
+            </section>
+
+            if (fresh.length > 0) {
+              <h2>"Recent updates"</h2>
+              <ul class="list">
+                for (const group of fresh) {
+                  const latest = group.items[group.items.length - 1]
+                  <li key={group.user.id}>
+                    <button class="story-row" onClick=(() => (viewing = group.user.id))>
+                      <Avatar name={group.user.name} color={group.user.color} src={group.user.avatar} size={56} ring="new" />
+                      <span class="text">
+                        <strong>group.user.name</strong>
+                        <span>relativeTime(group.latest, clock.now)</span>
+                      </span>
+                      <span class="preview" style="background: {latest.kind === 'text' ? latest.background : '#000'}">
+                        if (latest.media !== null) {
+                          <img src={latest.media} alt="" />
+                        } else {
+                          latest.text.slice(0, 24)
+                        }
+                      </span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+
+            if (seen.length > 0) {
+              <h2>"Viewed"</h2>
+              <ul class="list">
+                for (const group of seen) {
+                  <li key={group.user.id}>
+                    <button class="story-row" onClick=(() => (viewing = group.user.id))>
+                      <Avatar name={group.user.name} color={group.user.color} src={group.user.avatar} size={56} ring="seen" />
+                      <span class="text">
+                        <strong>group.user.name</strong>
+                        <span>relativeTime(group.latest, clock.now)</span>
+                      </span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+
+            if (fresh.length === 0 && seen.length === 0) {
+              <div class="empty">
+                <Icon name="status" size={40} />
+                <p>"No updates from others in the last 24 hours."</p>
+              </div>
+            }
+          </div>
+        </Group>
+      </div>
+
+      if (viewing !== null) {
+        <StoryViewer key=viewing groups=stories startWith=viewing me=me onClose=(() => (viewing = null)) />
+      }
+
+      if (writing) {
+        <StoryComposer onClose=(() => (writing = false)) />
+      }
+    </div>
+  );
+}
+
+<style>
+  .status-page {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 18px 16px 10px 20px;
+
+    h1 {
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+  }
+
+  .actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .new {
+    background: var(--accent);
+    color: white !important;
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .column {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 8px 24px;
+
+    h2 {
+      margin: 18px 12px 6px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+    }
+  }
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .story-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 16px;
+    text-align: left;
+  }
+
+  .story-row:hover {
+    background: var(--hover);
+  }
+
+  .me-avatar {
+    position: relative;
+  }
+
+  .plus {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    border: 2.5px solid var(--surface);
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+
+    span {
+      font-size: 13.5px;
+      color: var(--ink-3);
+    }
+  }
+
+  .preview {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 62px;
+    border-radius: 10px;
+    overflow: hidden;
+    color: white;
+    font-size: 7px;
+    font-weight: 700;
+    text-align: center;
+    padding: 3px;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 48px 16px;
+    color: var(--ink-3);
+    text-align: center;
+  }
+</style>

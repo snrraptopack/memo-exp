@@ -203,31 +203,28 @@ describe('readiness reach', () => {
       expect(fromEntry).not.toMatch(/readSourceValue/);
     });
 
+    /** The helper, where the app imports it from `file` and calls it with `argument`. */
+    const calledWith = (argument: string, file: string) => compileModules({
+      './helper.ts': helper,
+      './barrel.ts': `export * from './helper';`,
+      './App.tsx': `import { $fetch } from '@auwla/data';
+        import { shown } from '${file}';
+        export function App() {
+          const user = $fetch('/user');
+          return <p>{shown(${argument})}{user.name}</p>;
+        }`,
+    }, { entries: ['./App.tsx'] })['./helper.ts']!;
+
+    // Both show the same page (`given.dom.test.ts`). By name, the call reads the request once it has loaded, and the
+    // helper gets its data. Made in the call, the helper gets the request itself and reads through it.
     it('still sees a source the graph passes to that export', () => {
-      const modules = {
-        './helper.ts': helper,
-        './App.tsx': `import { $fetch } from '@auwla/data';
-          import { shown } from './helper';
-          export function App() {
-            const user = $fetch('/user');
-            return <p>{shown(user)}</p>;
-          }`,
-      };
-      expect(compileModules(modules, { entries: ['./App.tsx'] })['./helper.ts']!).toMatch(/readSourceValue\(value\)/);
+      expect(calledWith("$fetch('/user')", './helper')).toMatch(/readSourceValue\(value\)/);
+      expect(calledWith('user', './helper')).not.toMatch(/readSourceValue/);
     });
 
     it('follows those calls through a barrel', () => {
-      const modules = {
-        './helper.ts': helper,
-        './barrel.ts': `export * from './helper';`,
-        './App.tsx': `import { $fetch } from '@auwla/data';
-          import { shown } from './barrel';
-          export function App() {
-            const user = $fetch('/user');
-            return <p>{shown(user)}</p>;
-          }`,
-      };
-      expect(compileModules(modules, { entries: ['./App.tsx'] })['./helper.ts']!).toMatch(/readSourceValue\(value\)/);
+      expect(calledWith("$fetch('/user')", './barrel')).toMatch(/readSourceValue\(value\)/);
+      expect(calledWith('user', './barrel')).not.toMatch(/readSourceValue/);
     });
 
     it.each([
@@ -321,9 +318,9 @@ describe('readiness reach', () => {
   });
 
   it('runs a form action on submit, never from unknown code inside a render', () => {
-    // `$forms` calls its action from a submit. Before, an action awaiting a function that returns
-    // a source counted as unknown code running a function that waits, so every call to unknown
-    // code (here `toUpperCase`) could wait.
+    // `$forms` calls its action from a submit. Before, an action reading a source or awaiting a
+    // source-returning call counted as unknown code running a function that waits, so every call to
+    // unknown code (here `toUpperCase`) could wait.
     const files = (form: string) => ({
       './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
       './App.tsx': `
@@ -336,7 +333,7 @@ describe('readiness reach', () => {
         }`,
     });
     const options = { entries: ['./main.ts'] };
-    const action = `async (fields) => { const saved = await save(fields.get('name')); return saved; }`;
+    const action = `async (fields) => { const saved = await save(fields.get('name') + items.length); return saved; }`;
 
     for (const form of [`$forms(${action})`, `$forms({ action: ${action} })`]) {
       expect(compileModules(files(form), options)['./App.tsx']!).toMatch(UNWRAPPED_SHOUT);
@@ -345,6 +342,24 @@ describe('readiness reach', () => {
     const handed = compileModules(files(`record(${action})`), options)['./App.tsx']!;
     expect(handed).not.toMatch(UNWRAPPED_SHOUT);
     expect(handed).toContain(`shout = _data.whenSourceInputs(`);
+  });
+
+  it('recognizes a custom runtimePath as a framework import and non-GET $fetch as a promise', () => {
+    const out = compileModules({
+      './main.ts': `import { mount } from 'auwla-native-runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './App.tsx': `
+        import { $fetch } from '@auwla/data';
+        import { helper } from './helper';
+        function save(name: string) { return $fetch('/save', { method: 'POST', body: { name } }); }
+        export function App() {
+          const items = $fetch('/items');
+          const label = helper('hi');
+          return <main><p>{label}</p><p>{items.length}</p><button onClick={() => void save('a')}>Go</button></main>;
+        }`,
+      './helper.ts': `export function helper(text: string) { return text.toUpperCase(); }`,
+    }, { entries: ['./main.ts'], runtimePath: 'auwla-native-runtime' });
+    expect(out['./helper.ts']).not.toContain('@auwla/data/internal');
+    expect(out['./App.tsx']).not.toContain('whenSourceInputs(() => [], () => helper');
   });
 
   it("hands a request whole to the runtime's own functions, and to the functions they return", () => {
@@ -368,7 +383,7 @@ describe('readiness reach', () => {
     // Other code still gets the request's value. `record` is a global no host defines, so what
     // it is handed is registered as it crosses, once the arguments are evaluated: the runtime
     // makes the call (`handlers/foreign-crossings.ts`, `callHanded`).
-    expect(output).toContain('_MD.callHanded(_MD.calleeOf(record), [_data.readSourceValue(request)], [0], false');
+    expect(output).toContain('_MD.callHanded(_MD.calleeOf(record, true), [_data.readSourceValue(request)], [0], false');
   });
 
   it('keeps a module of plain markup free of readiness once unknown values may hold a source', () => {
@@ -423,6 +438,38 @@ describe('readiness reach', () => {
     // resolves to a component only the router reads (review 2026-12-03: every route's loader in
     // every first page was wrapped in readiness guards).
     expect(authored).toContain('moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]]) }');
+  });
+
+  it("gives a route's lazy page what its elements say, and no more", () => {
+    // In a browser build the router loads `Page` by the `import()` that the compiler writes. As that reached the module from outside
+    // the graph, anything could be in the page's props. So `me.name` in a literal could hold a request, and with that every value of
+    // the app that comes from unknown code (2026-12-30: the rows of a chat had ten guards each, and in the server's build none).
+    const files = (more: string) => ({
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './Page.tsx': `export function Page({ me }) {
+        const save = () => record({ name: me.name });
+        return <p onClick={save}>{me.name}</p>;
+      }`,
+      './App.tsx': `import { Page } from './Page';
+        export function App() {
+          const me = $fetch('/me');
+          const made = make();
+          ${more}
+          return <main><p>{made.name}</p><Page route="/page" me={me} /></main>;
+        }`,
+    });
+    const compiled = (more: string, routedEnvironment: 'client' | 'server') => {
+      return compileModules(files(more), { entries: ['./main.ts'], routedEnvironment });
+    };
+
+    const lazy = compiled('', 'client');
+    expect(lazy['./App.tsx']).toContain('import("./Page.tsx")');
+    expect(lazy['./App.tsx']).not.toMatch(/readSourceValue\(made\)/);
+    expect(lazy['./Page.tsx']).toContain('readSourceValue(me, ');
+    expect(compiled('', 'server')['./App.tsx']).not.toMatch(/readSourceValue\(made\)/);
+
+    // One that the app loads itself can be given anything.
+    expect(compiled("import('./Page').then((module) => module);", 'client')['./App.tsx']).toMatch(/readSourceValue\(made\)/);
   });
 
   it("doesn't take a loader an app wrote for the compiler's, which brings in unknown code", () => {
@@ -537,8 +584,8 @@ describe('readiness reach', () => {
       expect(output).toMatch(/_input\["value"\] = /);
       expect(output).toMatch(/setFixedListener\([^,]+, "input"/);
       // A row's text is written into its node. Three children keep a slot: the list, the link
-      // whose attribute waits, and the count.
-      expect(output.match(/createValueSlot\(|createIndexedValueSlot\(/g)).toHaveLength(3 * 2);
+      // whose attribute waits, and the count. Each is written once, for the first value and later ones.
+      expect(output.match(/createValueSlot\(|createIndexedValueSlot\(/g)).toHaveLength(3);
       expect(output.match(/createSiteComputation\(/g)).toHaveLength(3);
     });
 
@@ -638,6 +685,154 @@ describe('readiness reach', () => {
         }`);
       expect(output).toMatch(/let box = _data\.whenSourceInputs\(\(\) => \[user\]/);
       expect(output).not.toMatch(/sourcePathInput|readSourceValue\(readSourceValue\(box\)/);
+    });
+
+    /** Whether a value from unknown code counts as a possible source beside `source`, as `made` is one. */
+    const spreads = (source: string): boolean => /readSourceValue\(made\)/.test(compile(`
+      import { $fetch } from '@auwla/data';
+      export function App() {
+        const list = $fetch('/list');
+        const edit = $fetch('/edit');
+        const name = edit.name;
+        const made = make();
+        ${source}
+        return <p title={made.name}>{shown.length}</p>;
+      }`));
+
+    it('knows the rows of a list put in order, or in an object, for data like any other', () => {
+      // `.reverse()` gives the array it is called on, which nobody else has yet; an object is seen
+      // once the guard around it is done waiting. Before, either one made every value from unknown
+      // code in the whole app a possible source.
+      expect(spreads(`const shown = ${CHANGED}.reverse();`)).toBe(false);
+      expect(spreads(`const shown = ${CHANGED}.sort((left, right) => left.id - right.id);`)).toBe(false);
+      expect(spreads(`const box = { rows: ${CHANGED}, more: [...${CHANGED}] }; const shown = box.rows;`)).toBe(false);
+      expect(spreads(`const shown = keep({ rows: ${CHANGED} });`)).toBe(true);
+      expect(spreads(`const shown = ${CHANGED}.reverse(); kept.rows = ${CHANGED};`)).toBe(true);
+    });
+
+    it('takes a name behind a condition for its data, as it does the name alone', () => {
+      expect(spreads('const shown = [{ title: list.ready ? name : "", at: name ?? "none" }];')).toBe(false);
+      expect(spreads('const shown = [{ title: list.ready ? $fetch("/title") : name }];')).toBe(true);
+    });
+
+    it('takes an attribute for its data in a literal, by its name and by its path', () => {
+      // `style={{ color }}` in one component, and every value from unknown code in the app was a possible source.
+      const card = (parameter: string, body: string) => /readSourceValue\(made\)/.test(compile(`
+        import { $fetch } from '@auwla/data';
+        function Card(${parameter}) { ${body} }
+        export function App() {
+          const user = $fetch('/user');
+          const made = make();
+          return <main title={made.name}><Card user={user} color={user.color} /></main>;
+        }`));
+
+      expect(card('{ color }', 'return <p style={{ color }}>x</p>;')).toBe(false);
+      expect(card('props', 'return <p style={{ color: props.color }}>x</p>;')).toBe(false);
+      expect(card('{ user }', 'keep({ all: [user] }); return <p>{user.name}</p>;')).toBe(false);
+      expect(card('props', 'keep({ all: [props.user] }); return <p>{props.user.name}</p>;')).toBe(false);
+      // These hand over the attributes as they are.
+      expect(card('props', 'keep(props); return <p>x</p>;')).toBe(true);
+      expect(card('props', 'keep({ all: [props] }); return <p>x</p>;')).toBe(true);
+      expect(card('{ color, ...others }', 'keep({ others }); return <p>x</p>;')).toBe(true);
+    });
+
+    it('reads no path of plain data as a request, though unknown code may hold one', () => {
+      const output = compile(`
+        import { $fetch } from '@auwla/data';
+        function Row(props) { return <b title={props.user.name}>{props.row.count}{props.user}</b>; }
+        export function App() {
+          const boxes = [$fetch('/box')];
+          const user = $fetch('/user');
+          const rows = [{ id: 1, count: 2 }];
+          return <ol>{rows.map((row) => <li key={row.id}>{row.count}<Row row={row} user={user} /></li>)}{boxes.length}</ol>;
+        }`);
+      expect(output).toContain('readSourceValue(props.user)');
+      expect(output).not.toMatch(/readSourceValue\([^)]*\.count\)/);
+    });
+  });
+
+  describe('what a function is given', () => {
+    const program = (app: string, helper: string) => compileModules({
+      './main.ts': `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`,
+      './helper.ts': helper,
+      './App.tsx': `import { $fetch, $forms, $track, createDataRuntime } from '@auwla/data';
+        import { shown } from './helper';
+        ${app}`,
+    }, { entries: ['./main.ts'] });
+    const helperOf = (given: string, helper = 'export function shown(value) { return value.name; }') => program(`
+        export function App() {
+          const user = $fetch('/user');
+          const name = user.name;
+          const open = user.open;
+          return <p>{${given}}</p>;
+        }`, helper)['./helper.ts']!;
+
+    it('is the data of a request, so a function that works on data has nothing to wait for', () => {
+      // The guard around the call waits, and the call reads the name: a chat's rows are made by plain
+      // code. Before, each step of the callback below was guarded, for each of a chat's messages.
+      const output = program(`
+        export function App() {
+          const chat = $fetch('/chat');
+          const messages = chat.messages;
+          const rows = shown(messages, chat.kind === 'group');
+          return <ol>{rows.map((row) => <li key={row.message.id}>{row.first ? 'first' : ''}</li>)}</ol>;
+        }`, `
+        export function shown(messages, group) {
+          return messages.map((message, index) => {
+            const before = messages[index - 1];
+            const joins = (other) => other !== undefined && other.sender === message.sender;
+            return { message, first: !joins(before) || group };
+          });
+        }`);
+      expect(output['./helper.ts']!).not.toContain('_data');
+      expect(output['./App.tsx']!).toMatch(/whenSourceInputs\(\(\) => \[.*?\], \(\) => shown\(_data\.readSourceValue\(messages\)/);
+    });
+
+    it('is the data behind a condition too', () => {
+      expect(helperOf('shown(user)')).not.toContain('_data');
+      expect(helperOf('shown(open ? user : null)')).not.toContain('_data');
+      expect(helperOf('shown(name ?? user)')).not.toContain('_data');
+      expect(helperOf('shown(user as never)')).not.toContain('_data');
+      expect(helperOf('shown(user, 1)', 'export function shown({ name }, at = 0) { return name + at; }')).not.toContain('_data');
+    });
+
+    it('is the request itself where it is made in the call, or asked about by the function', () => {
+      expect(helperOf("shown($fetch('/other'))")).toMatch(/readSourceValue\(value\)/);
+      expect(helperOf("shown(open ? $fetch('/other') : user)")).toMatch(/readSourceValue\(value\)/);
+      expect(helperOf('shown(user)', "import { $track } from '@auwla/data'; export function shown(value) { return $track(value).pending ? '' : value.name; }"))
+        .toMatch(/readSourceValue\(value\)/);
+    });
+
+    it('is the data of a request kept in a prop, by its path as by its name', () => {
+      // `shown(props.user)` handed over the request itself, where `{ user }` and `shown(user)` gave its data.
+      for (const [parameter, given] of [['{ user }', 'user'], ['props', 'props.user'], ['props', 'props?.user']]) {
+        const output = program(`
+          function Card(${parameter}) { return <b>{shown(${given})}</b>; }
+          export function App() { const user = $fetch('/user'); return <Card user={user} />; }`, 'export function shown(value) { return value.name; }');
+        expect(output['./helper.ts']!).not.toContain('_data');
+        expect(output['./App.tsx']!).toContain(`shown(_data.readSourceValue(${given}))`);
+      }
+    });
+
+    it('is the form or the held request itself, whose data is what it is', () => {
+      const helper = 'export function shown(value) { return value.pending; }';
+      const form = program(`export function App() { const form = $forms(async () => {}); return <p>{shown(form)}</p>; }`, helper);
+      expect(form['./helper.ts']!).toMatch(/readSourceValue\(value\)/);
+      const renamed = program(`
+        const start = () => $forms(async () => {});
+        export function App() { const form = start(); const same = form; return <p>{shown(same)}</p>; }`, helper);
+      expect(renamed['./helper.ts']!).toMatch(/readSourceValue\(value\)/);
+      for (const given of ['users', "data.$fetch('/users')"]) {
+        const held = program(`
+          const data = createDataRuntime();
+          export function App() { const users = data.$fetch('/users'); return <p>{users.status}{shown(${given})}</p>; }`, helper);
+        expect(held['./helper.ts']!).toMatch(/readSourceValue\(value\)/);
+      }
+    });
+
+    it('may be anything once unknown code may hold a source', () => {
+      const output = helperOf('shown(user)', `export const boxes = [$fetch('/box')]; export function shown(value) { return value.name; }`);
+      expect(output).toMatch(/readSourceValue\(value\)/);
     });
   });
 

@@ -182,7 +182,9 @@ const total = price * quantity;
 ```
 
 Use `$effect` only for things outside the page: the document title, storage, a
-socket, a chart library. See [Effects](./effects.md).
+socket, a chart library. A timer that starts with the component, or an answer to a
+click, needs none either. See
+[You might not need an effect](./you-might-not-need-an-effect.md).
 
 ### Use `$snapshot` for "the value at the start"
 

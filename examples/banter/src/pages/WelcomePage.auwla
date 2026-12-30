@@ -1,0 +1,163 @@
+import { joinBanter } from '#server-functions/rooms';
+import { MAX_NAME } from '../../shared/chat';
+import { EmojiPicker } from '../components/EmojiPicker.auwla';
+import { Stripes } from '../components/Stripes.auwla';
+import type { Me } from '../device';
+import { FACES } from '../looks';
+
+/** The first start: pick a face and a name. There is no account and no password. */
+export function WelcomePage({ onJoin }: { onJoin: (me: Me) => void }) {
+  let face: string = FACES[0];
+  let name = '';
+  let joining = false;
+  let failure = '';
+  const unnamed = name.trim() === '';
+
+  async function join(event: SubmitEvent) {
+    event.preventDefault();
+    if (unnamed || joining) {
+      return;
+    }
+
+    joining = true;
+    failure = '';
+    try {
+      const { id, secret } = await joinBanter();
+      onJoin({ id, secret, face, name: [...name.trim()].slice(0, MAX_NAME).join('') });
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    } finally {
+      joining = false;
+    }
+  }
+
+  return (
+    <div class="welcome">
+      <Stripes />
+      <form class="scroll" onSubmit=join>
+        <div class="hero">
+          <span class="big-face">face</span>
+          <span class="title">"Banter"</span>
+          <span class="tagline">"Small rooms for good talk. Pick a face, say your name, and you're in."</span>
+        </div>
+
+        <EmojiPicker
+          emojis=FACES
+          picked=face
+          onPick={(emoji) => {
+            face = emoji;
+          }}
+        />
+
+        <div class="field">
+          <input class="input" aria-label="Your name" placeholder="Your name" bind=name />
+        </div>
+
+        if (failure !== '') {
+          <p class="failure" role="alert">failure</p>
+        }
+
+        <button class="join" disabled={unnamed || joining}>
+          <span class="join-label">joining ? "One moment…" : "Start talking"</span>
+        </button>
+      </form>
+    </div>
+  );
+}
+
+<style>
+  /* The stripes sit under the phone's status bar, not behind it. */
+  .welcome {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0px;
+    overflow-y: auto;
+    padding: 0px 24px 24px 24px;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 44px 0px 26px 0px;
+  }
+
+  .big-face {
+    font-size: 72px;
+  }
+
+  .title {
+    margin-top: 10px;
+    font-size: 40px;
+    font-weight: bold;
+    color: #eef5f0;
+  }
+
+  .tagline {
+    margin-top: 8px;
+    max-width: 300px;
+    font-size: 16px;
+    line-height: 23px;
+    text-align: center;
+    color: #8fa59a;
+  }
+
+  .field {
+    display: flex;
+    margin-top: 24px;
+    padding: 0px 18px;
+    border-radius: 18px;
+    background-color: #1f2d27;
+  }
+
+  .input {
+    flex: 1;
+    height: 54px;
+    padding: 0px;
+    border-width: 0px;
+    outline: none;
+    font-size: 18px;
+    color: #eef5f0;
+    caret-color: #ffc247;
+    background-color: transparent;
+  }
+
+  .input::placeholder {
+    color: #8fa59a;
+  }
+
+  .failure {
+    margin: 12px 0px 0px 0px;
+    font-size: 14px;
+    text-align: center;
+    color: #ff9c83;
+  }
+
+  .join {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 54px;
+    margin-top: 14px;
+    border-radius: 18px;
+    background-color: #ffc247;
+  }
+
+  .join:disabled {
+    opacity: 0.4;
+  }
+
+  .join-label {
+    font-size: 17px;
+    font-weight: bold;
+    color: #1d1604;
+  }
+</style>

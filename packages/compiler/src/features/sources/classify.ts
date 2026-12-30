@@ -1,17 +1,16 @@
 /** Source identity follows values and bindings, independently of payload reads. */
 import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, isNamed } from '../../core/syntax';
 import type { BindingFacts, ReadFact } from '../../core/graph';
-import { dataExport, formAction, importedValue, staticPropertyName } from '../../core/graph/data-calls';
+import { dataApi, formAction, importedValue, internalSourceCall, staticPropertyName } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
-import { unwrap } from '../../core/plan/jsx';
+import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { importedDefinition, runnerOf, type Binding, type Module } from '../../core/resolve';
-import { importOf } from '../../core/resolve/exports';
 import { functionValue, type FunctionNode, type FunctionSummary } from '../../core/resolve/functions';
+import { ASSIGNS } from './origins';
 
 type SourceKind = 'fetch' | 'read';
-type DataApi = '$fetch' | '$read' | '$track';
 
 export interface SourceReadUse {
   readonly handle: boolean;
@@ -24,16 +23,6 @@ const PAYLOAD_READ: SourceReadUse = { handle: false, payload: true };
 const STATUS_READ: SourceReadUse = { handle: true, payload: false };
 /** The value moves on whole (`handsOn`): its payload isn't read here, and a request doesn't wait. */
 const HANDED_ON: SourceReadUse = { handle: true, payload: false, handed: true };
-
-export function dataApi(module: Module, value: Node): DataApi | null {
-  const name = dataExport(module, value);
-
-  if (name === '$fetch' || name === '$read' || name === '$track') {
-    return name;
-  }
-
-  return null;
-}
 
 /**
  * Whether `value` hands its whole value on, as JavaScript does, rather than reading it:
@@ -60,6 +49,57 @@ function handsOn(module: Module, value: Node, parent: Node): boolean {
   }
 
   return optimisticSource(module, value, parent);
+}
+
+/**
+ * Whether what `value`, a path such as `props.user`, stands for goes on as it is at `parent`: it gets a name, it is returned,
+ * a component is given it. Or the path is written, or nothing reads what is there.
+ */
+function movesOn(module: Module, value: Node, parent: Node): boolean {
+  if (is.VariableDeclarator(parent) || is.ReturnStatement(parent) || is.ArrowFunctionExpression(parent) || is.AwaitExpression(parent)
+    || is.ExpressionStatement(parent) || is.ExportDefaultDeclaration(parent) || is.UpdateExpression(parent)
+    || is.ArrayPattern(parent) || is.RestElement(parent) || is.AssignmentPattern(parent)) {
+    return true;
+  }
+
+  if (is.AssignmentExpression(parent)) {
+    return parent.left === value || (ASSIGNS.has(parent.operator) && is.Identifier(parent.left));
+  }
+
+  if (is.ForOfStatement(parent) || is.ForInStatement(parent)) {
+    return parent.left === value;
+  }
+
+  // `({ user: box.user } = given)`.
+  if (is.Property(parent)) {
+    return parent.value === value && is.ObjectPattern(module.parentOf(parent));
+  }
+
+  if (is.UnaryExpression(parent)) {
+    return parent.operator === 'delete' || parent.operator === 'void';
+  }
+
+  // Its object is read for the member (`memberObjects`), and a function is no request.
+  if (is.MemberExpression(parent)) {
+    return parent.object === value;
+  }
+
+  if (is.CallExpression(parent) || is.NewExpression(parent)) {
+    return parent.callee === value;
+  }
+
+  return is.JSXExpressionContainer(parent) && isComponentAttribute(module, module.parentOf(parent));
+}
+
+/** `<Card user={user} />`: an attribute that a component is given. Its `key` is none. */
+export function isComponentAttribute(module: Module, attribute: Node | null): boolean {
+  if (!is.JSXAttribute(attribute) || (is.JSXIdentifier(attribute.name) && attribute.name.name === 'key')) {
+    return false;
+  }
+
+  const opening = module.parentOf(attribute);
+  const element = opening === null ? null : module.parentOf(opening);
+  return is.JSXElement(element) && intrinsicTag(element) === null;
 }
 
 /**
@@ -109,30 +149,6 @@ function takesRequestsWhole(module: Module, callee: Node): boolean {
 }
 
 /**
- * The data package's internal source creators, which a server function's facade calls
- * (`server/generate.ts`): `getBoard()` returns `createPageSource(…)`, a live function
- * `createStreamingSource(…)`. Before 2026-11-22 they counted as unknown code, so their sources
- * were seen only where something else had made every unknown value a possible source. Until
- * 2026-11-26 only reach knew them (`reach.ts`), not `SourceQueries`: a live read at module level
- * (`export const me = getMe()`) was not described as a module source, so the server made its
- * request once, when the module loaded, outside every request, and every server render failed.
- */
-const INTERNAL_SOURCE_CREATORS = new Set([
-  'createPageSource',
-  'createServerPageSource',
-  'createStreamingSource',
-  'createServerStreamingSource',
-]);
-
-export function internalSourceCall(module: Module, callee: Node): boolean {
-  const value = unwrap(callee as Expression);
-  const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
-  const imported = binding === null ? undefined : importOf(binding);
-  return imported !== undefined && !imported.typeOnly && imported.specifier === '@auwla/data/internal'
-    && imported.name !== null && INTERNAL_SOURCE_CREATORS.has(imported.name);
-}
-
-/**
  * Whether a `$fetch` call certainly sends something: it returns a promise of the answer, never a
  * source (`transparentFetchResult`, `data/src/transparent-actions.ts`). A target that may be `null`
  * at run time gives a paused request, whatever its method.
@@ -144,6 +160,14 @@ export function sendsAction(module: Module, call: Extract<Node, { type: 'CallExp
 
   const method = fetchMethod(module, call);
   return method !== null && method !== 'GET';
+}
+
+/**
+ * `data.$fetch(url)` on a runtime the author holds. It gives them the resource itself, to read
+ * `.status` and `.data` of (`markExplicitFetches`, `delivery.ts`), and so does each read of a name for it.
+ */
+export function fetchesExplicitly(call: Node): boolean {
+  return is.CallExpression(call) && is.MemberExpression(call.callee) && !call.callee.computed && isNamed(call.callee.property, '$fetch');
 }
 
 /** Unknown request methods may be actions. Do not label their promises sources. */
@@ -228,6 +252,40 @@ export class SourceQueries {
 
   readUse(read: ReadFact): SourceReadUse {
     return this.#readUse(read.reference.file, read.reference.node, new Set());
+  }
+
+  /** `readUse` for a path, `props.user`. The name that `const user = props.user` declares is another one for the same request. */
+  pathUse(module: Module, path: Node): SourceReadUse {
+    let value = path;
+    let parent = module.parentOf(path);
+
+    while (parent !== null && isTransparentWrapper(parent)) {
+      value = parent;
+      parent = module.parentOf(parent);
+    }
+
+    return is.VariableDeclarator(parent) && parent.init === value && is.Identifier(parent.id)
+      ? HANDED_ON
+      : this.#readUse(module, value, new Set());
+  }
+
+  /**
+   * Whether the code reads what is at `path`, `props.user`, where the path stands, as it reads a name there: it gets the data
+   * of a request. Where the value moves on whole, whoever gets it reads it (`movesOn`), and a condition moves on what it picks.
+   */
+  readsPath(module: Module, path: Node): boolean {
+    let value = path;
+    let parent = module.parentOf(path);
+
+    while (parent !== null && (isTransparentWrapper(parent) || is.ChainExpression(parent)
+      || (is.ConditionalExpression(parent) && parent.test !== value)
+      || (is.LogicalExpression(parent) && parent.right === value)
+      || (is.SequenceExpression(parent) && parent.expressions.at(-1) === value))) {
+      value = parent;
+      parent = module.parentOf(parent);
+    }
+
+    return parent !== null && !movesOn(module, value, parent) && !this.#readUse(module, value, new Set()).handle;
   }
 
   #readUse(module: Module, value: Node, seen: Set<Binding>): SourceReadUse {

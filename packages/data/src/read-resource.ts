@@ -1,8 +1,11 @@
 import { HANDLE } from '@auwla/runtime';
+import { askedOf, type AskedStore } from './asking';
 import { RequestError } from './errors';
+import { markKnownSourceObject } from './global-controllers';
 import { SnapshotNotifier } from './notifications';
 import { registerReadAdapter } from './resource-adapters';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
+import { isSameObject, keepEqual } from './same-data';
 import type { CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, FetchResource, ResourceListener, ResourceSnapshot } from './types';
 
@@ -16,9 +19,11 @@ function readError(cause: unknown): RequestError {
   );
 }
 
-export class ReadStore {
+export class ReadStore implements AskedStore<PromiseLike<unknown>> {
   readonly controllers = new Set<ReadController<unknown>>();
   readonly active = new Set<Promise<unknown>>();
+  /** By the promise that was given. */
+  asked?: WeakMap<object, Map<PromiseLike<unknown>, FetchResource<unknown>>>;
   started?: (work: Promise<unknown>) => void;
 
   clear(): void {
@@ -53,6 +58,8 @@ class ReadController<T> {
   disposed = false;
   status: ResourceSnapshot<T>['status'] = 'pending';
   data: T | undefined;
+  /** Another object after each write in place, which leaves the data the same object. */
+  written: object = {};
   error: RequestError | null = null;
   pending = true;
   refreshing = false;
@@ -103,15 +110,20 @@ class ReadController<T> {
     const work = Promise.resolve(promise).then(
       result => {
         this.store.active.delete(work);
-        if (!this.disposed && generation === this.generation) {
-          this.data = result;
-          this.status = 'success';
-          this.pending = false;
-          this.refreshing = false;
-          this.error = null;
-          this.cachedSnapshot = null;
-          this.notify();
+        if (this.disposed || generation !== this.generation) return result;
+
+        if (this.refreshing) {
+          // The same object may have been added to since. An equal one leaves what is there (`same-data.ts`).
+          if (isSameObject(this.data, result)) this.written = {};
+          result = keepEqual(this.data as Awaited<T>, result);
         }
+        this.data = result;
+        this.status = 'success';
+        this.pending = false;
+        this.refreshing = false;
+        this.error = null;
+        this.cachedSnapshot = null;
+        this.notify();
         return result;
       },
       cause => {
@@ -180,6 +192,7 @@ class ReadController<T> {
   update(change: (current: T | undefined) => T): void {
     if (this.disposed) throw new Error('Cannot update a disposed read source');
     this.data = change(this.data);
+    this.written = {};
     this.status = 'success';
     this.error = null;
     this.pending = false;
@@ -190,6 +203,7 @@ class ReadController<T> {
   mutate(change: (current: T | undefined) => void): void {
     if (this.disposed) throw new Error('Cannot mutate a disposed read source');
     change(this.data);
+    this.written = {};
     this.status = 'success';
     this.error = null;
     this.pending = false;
@@ -260,7 +274,22 @@ export function isReadResource(value: unknown): boolean {
   return hasReadResources && typeof value === 'object' && value !== null && controllers.has(value);
 }
 
-export function createReadResource<T>(
+/** `$read(promise)`. Whoever asks for the same promise again gets the read it has of it already (`askingFor`). */
+export function askRead<T>(
+  store: ReadStore,
+  promise: PromiseLike<T>,
+  replay?: () => PromiseLike<T>,
+): FetchResource<T> {
+  const asked = askedOf(store);
+  const held = asked?.get(promise) as FetchResource<T> | undefined;
+  if (held !== undefined && readResourceIsLive(held)) return held;
+
+  const resource = createReadResource(store, promise, replay);
+  asked?.set(promise, resource);
+  return resource;
+}
+
+function createReadResource<T>(
   store: ReadStore,
   promise: PromiseLike<T>,
   replay?: () => PromiseLike<T>,
@@ -278,14 +307,21 @@ export function createReadResource<T>(
       readResourceSnapshot,
       tryReadResourcePayloadSnapshot,
       readResourceOperationId,
+      readResourceWritten,
     });
   }
   controllers.set(resource, state as ReadController<unknown>);
+  markKnownSourceObject(resource);
   return resource;
 }
 
 export function readResourceSnapshot<T>(resource: FetchResource<T>): ResourceSnapshot<T> {
   return controller(resource).snapshot();
+}
+
+/** Another object after each write in place (`fetchResourceWritten`). */
+export function readResourceWritten(resource: FetchResource<unknown>): object {
+  return controller(resource).written;
 }
 
 /** Live internal state without freezing a copy: read many times during render readiness checks. */
@@ -336,7 +372,7 @@ export function enableDataReads<T extends CoreDataRuntime>(runtime: T): T & Pick
         store = new ReadStore();
         registerDataRuntimeProvider(runtime, store);
       }
-      return createReadResource(store, promise, replay);
+      return askRead(store, promise, replay);
     },
   });
 }

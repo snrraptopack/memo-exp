@@ -7,7 +7,8 @@
  * before.
  */
 
-import { createStorage } from '@auwla/runtime';
+import { createStorage, currentBuildFrame, getActiveApplicationRuntime } from '@auwla/runtime';
+import { sourceOrigins } from './global-controllers';
 import {
   createCoreDataRuntime,
   type CoreDataRuntime,
@@ -22,7 +23,7 @@ let activeOverride: CoreDataRuntime | null = null;
 let syncDataSlot: CoreDataRuntime | LazyDataRuntime | null = null;
 let defaultDataRuntime: CoreDataRuntime | undefined;
 let initializeRuntime: ((runtime: CoreDataRuntime) => void) | undefined;
-/** True once any source provider was registered outside a server-request data runtime. */
+/** True once any source provider was registered outside a server-request data runtime, or such a form made (`noteForm`). */
 let externalSourceRegistered = false;
 let creatingRequestDataRuntime = 0;
 const REQUEST_DATA = Symbol('auwla:request-data');
@@ -48,15 +49,23 @@ export function createRequestScopedDataRuntime<T extends object>(create: () => T
 export function noteProviderRegistration(runtime: object): void {
   if (creatingRequestDataRuntime === 0 && (runtime as { [REQUEST_DATA]?: boolean })[REQUEST_DATA] !== true) {
     externalSourceRegistered = true;
+    noteOrigins();
   }
 }
 
 /**
- * O(1) zero-ALS check: whether any data source may exist outside the current request's
- * `KernelState.hasRequestData` flag (e.g. default browser runtime, override, or standalone runtime).
+ * Record a form, which no data runtime makes. One that a component makes while a server renders it is over with that
+ * request. Any other may outlive the pages that read it, such as a module's, and they have to let go of it.
  */
-export function hasExternalDataSources(): boolean {
-  return externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null;
+export function noteForm(): void {
+  if (currentBuildFrame() !== null && getActiveApplicationRuntime().state.environment.mode.startsWith('server')) return;
+  externalSourceRegistered = true;
+  noteOrigins();
+}
+
+/** A source may exist outside a request: in the browser's own data runtime, an override's or a standalone one's. */
+function noteOrigins(): void {
+  sourceOrigins.external = externalSourceRegistered || defaultDataRuntime !== undefined || activeOverride !== null;
 }
 
 /** Optional delivery capability; does not eagerly construct the singleton. */
@@ -65,7 +74,10 @@ export function installActiveRuntimeInitializer(initialize: (runtime: CoreDataRu
 }
 
 function defaultRuntime(): CoreDataRuntime {
-  defaultDataRuntime ??= createCoreDataRuntime();
+  if (defaultDataRuntime === undefined) {
+    defaultDataRuntime = createCoreDataRuntime();
+    noteOrigins();
+  }
   return defaultDataRuntime;
 }
 
@@ -118,5 +130,6 @@ export function setActiveDataRuntime(
 ): CoreDataRuntime {
   const previous = getActiveDataRuntime();
   activeOverride = runtime;
+  noteOrigins();
   return previous;
 }

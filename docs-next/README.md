@@ -67,12 +67,14 @@ markup as it changes, then split the interface into components.
 
 - [State and derived values](./state-and-derived.md)
 - [Events](./events.md)
+- [Two-way bindings](./bind.md)
 - [Event modifiers](./event-modifiers.md)
 - [Conditionals and lists](./conditionals-and-lists.md)
 - [Components](./components.md)
 - [Head management](./head-management.md)
 - [Refs](./refs.md)
 - [Effects](./effects.md)
+- [You might not need an effect](./you-might-not-need-an-effect.md)
 
 ### Style the interface
 

@@ -2,6 +2,7 @@
 import {
   getActiveApplicationRuntime,
   getEntity,
+  known,
   onCommitFinished,
   onRuntimeDisposed,
   runInApplicationRuntime,
@@ -9,7 +10,7 @@ import {
   type ApplicationRuntime,
   type Entity,
 } from './kernel';
-import { recoveryHooks, SLOW_CAPTURE } from './recovery-hooks';
+import { recoveryHooks } from './recovery-hooks';
 
 interface BuildStore {
   /**
@@ -66,7 +67,7 @@ interface SetupScope extends BuildScope {
 }
 
 function buildStore(): BuildStore {
-  const runtime = getActiveApplicationRuntime();
+  const runtime = known.runtime ?? getActiveApplicationRuntime();
   let store = runtime.state.buildScope as BuildStore | undefined;
   if (store === undefined) {
     store = {
@@ -80,13 +81,16 @@ function buildStore(): BuildStore {
   return store;
 }
 
+/** Asked at every read of a name that callbacks share, so it makes no store and no call. */
 export function isBuilding(): boolean {
-  return buildStore().current !== null;
+  const store = (known.runtime ?? getActiveApplicationRuntime()).state.buildScope as BuildStore | undefined;
+  return store !== undefined && store.current !== null;
 }
 
 /** Feature-owned context follows the same frames and exception recovery as setup. */
 export function currentBuildFrame(): BuildFrame | null {
-  return buildStore().current;
+  const store = (known.runtime ?? getActiveApplicationRuntime()).state.buildScope as BuildStore | undefined;
+  return store === undefined ? null : store.current;
 }
 
 /**
@@ -214,9 +218,11 @@ export function captureBuildScope(kept = true): () => void {
 }
 
 /**
- * Run `run()` inside a synchronous guarded scope without allocating recovery closures on the
- * normal non-throwing path. Only when `run()` throws does `onCatch` receive a `restore` callback
- * that restores the exact build, computation, and mutation scopes as `captureBuildScope(false)`.
+ * Run `run()` in a guarded scope. Only when it throws does `onCatch` receive a `restore` callback, which restores the exact
+ * build, computation and mutation scopes, as `captureBuildScope(false)` does.
+ *
+ * Every expression of an app that may read a request runs in one, and hardly any throws. So what a throw goes back to is read
+ * here into variables, with no call and nothing made: in an interpreter a guard costs about what its calls do.
  */
 export function tryBuildScope<T, R>(
   run: () => T,
@@ -226,12 +232,24 @@ export function tryBuildScope<T, R>(
   const store = activeFrame != null ? activeFrame.store : buildStore();
   const current = store.current;
   const epoch = store.epoch;
-  const kernelState = store.runtime?.state;
-  const compFrame = recoveryHooks.peekComputation(kernelState);
-  const compSlow = compFrame === SLOW_CAPTURE ? recoveryHooks.captureComputations(false) : null;
-  const mutSlow = kernelState?.text === undefined && recoveryHooks.hasPendingMutations(kernelState)
-    ? recoveryHooks.captureMutations()
-    : null;
+  let running: unknown = null;
+  let notifying: unknown = null;
+  let singleNotifying: unknown = null;
+  let calls = 0;
+  let opened = 0;
+  const application = store.runtime;
+  if (application !== null) {
+    const { computation, mutations } = application.state;
+    if (computation !== undefined) {
+      running = computation.current;
+      notifying = computation.notifying;
+      singleNotifying = computation.singleNotifying;
+    }
+    if (mutations !== undefined) {
+      calls = mutations.compiled.length;
+      opened = mutations.opened;
+    }
+  }
   try {
     return run();
   } catch (error) {
@@ -239,14 +257,16 @@ export function tryBuildScope<T, R>(
       const runtime = store.runtime;
       if (runtime === null) return;
       runInApplicationRuntime(runtime, () => {
-        if (store.epoch === epoch) {
-          settleAbandoned(store, current);
-          store.current = current;
-          if (compSlow !== null) compSlow();
-          else recoveryHooks.restoreComputation(compFrame);
-          if (mutSlow !== null) mutSlow();
-          else recoveryHooks.restoreEmptyMutations();
+        if (store.epoch !== epoch) return;
+        settleAbandoned(store, current);
+        store.current = current;
+        const { computation } = runtime.state;
+        if (computation !== undefined) {
+          computation.current = running;
+          computation.notifying = notifying;
+          computation.singleNotifying = singleNotifying;
         }
+        recoveryHooks.recoverMutationsSince(opened, calls);
       });
     });
   }

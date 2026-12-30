@@ -383,7 +383,7 @@ it('completes style sources and refreshes imports after outside-workspace saves,
   openDocuments.push(foreign.document);
   foreign.edit('<style id="live">.card {color:teal;}</style>');
   changed({ document: foreign.document } as VSCode.TextDocumentChangeEvent);
-  await waitFor(() => expect(cssDiagnostics.get(path)?.some((problem) => problem.message.includes('No named style "look"'))).toBe(true));
+  await waitFor(() => expect(cssDiagnostics.get(path)?.some((problem) => problem.message.includes('has no named style "look"'))).toBe(true));
   expect((await complete(source.indexOf('"look"') + 1)).items.map((item) => item.label)).toEqual(['live']);
   openDocuments = [document];
   closed(foreign.document);

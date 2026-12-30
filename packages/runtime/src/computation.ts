@@ -1,7 +1,7 @@
 /** Dependencies reached through compiled callbacks during an opaque computation. */
-import { getActiveApplicationRuntime, getExtensionStore, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity, type KernelState } from './kernel';
+import { getActiveApplicationRuntime, known, onCommitFinished, onEntityDispose, peekExtensionStore, type ApplicationRuntime, type Entity } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
-import { recoveryHooks, SLOW_CAPTURE } from './recovery-hooks';
+import { recoveryHooks } from './recovery-hooks';
 import type { WriteBatch } from './write-batch';
 
 export type Version = () => number;
@@ -12,6 +12,12 @@ export interface Dependency {
   readonly keyed?: { readonly value: () => unknown; readonly equals: unknown; readonly version: Version };
 }
 
+/**
+ * Computations that read a key only through `value === k`, by `k`. Changing the
+ * value from `a` to `b` can flip the comparison only where `k` is `a` or `b`. So
+ * a publish notifies those keyed by the new value plus those that matched
+ * before (`matched`), not every reader: selecting one of 10k rows wakes two.
+ */
 export interface KeyedIndex {
   readonly value: () => unknown;
   readonly byValue: Map<unknown, Set<Computation>>;
@@ -58,11 +64,12 @@ export interface ComputationStore {
   notifying: Set<Computation> | null;
   singleNotifying: Computation | null;
   queuedRecovery: boolean;
+  /** One weak handle on the application's collectors, for all of them (`ownershipReference`). */
+  ownership?: WeakRef<OwnedComputations>;
 }
 
-export function computationStore(): ComputationStore {
-  const kernelState = getActiveApplicationRuntime().state;
-  let current = kernelState.computation as ComputationStore | undefined;
+function storeOf(runtime: ApplicationRuntime): ComputationStore {
+  let current = runtime.state.computation as ComputationStore | undefined;
   if (current === undefined) {
     current = {
       current: null,
@@ -70,39 +77,37 @@ export function computationStore(): ComputationStore {
       singleNotifying: null,
       queuedRecovery: false,
     };
-    kernelState.computation = current;
+    runtime.state.computation = current;
   }
   return current;
 }
-const store = computationStore;
+
+function store(): ComputationStore {
+  const runtime = known.runtime ?? getActiveApplicationRuntime();
+  return (runtime.state.computation as ComputationStore | undefined) ?? storeOf(runtime);
+}
+
+/** For the parts that have a file of their own: `keyed-track.ts`, `text-reads.ts`. */
+export { store as computationStore };
 
 const subscribers = new WeakMap<object, Set<Computation>>();
 
 type OwnedComputations = Map<string, Set<Computation>>;
 
-function owned(): OwnedComputations {
-  return getExtensionStore('aw:owned-computations', () => new Map<string, Set<Computation>>());
-}
-
-function ownershipReference(): WeakRef<OwnedComputations> {
-  // Share one weak handle per application. Keeping an empty collector alive
-  // must not retain every other collector through the application's registry.
-  return getExtensionStore('aw:computation-ownership-reference', () => new WeakRef(owned()));
-}
-
-function ownershipReferenceFor(runtime: ApplicationRuntime | undefined): WeakRef<OwnedComputations> {
-  if (runtime === undefined) return ownershipReference();
-  const extensions = runtime.state.extensions;
-  const existing = extensions.get('aw:computation-ownership-reference') as WeakRef<OwnedComputations> | undefined;
-  if (existing !== undefined) return existing;
-  let owners = extensions.get('aw:owned-computations') as OwnedComputations | undefined;
-  if (owners === undefined) {
-    owners = new Map<string, Set<Computation>>();
-    extensions.set('aw:owned-computations', owners);
+function ownershipReference(runtime = known.runtime ?? getActiveApplicationRuntime()): WeakRef<OwnedComputations> {
+  const state = storeOf(runtime);
+  if (state.ownership === undefined) {
+    const { extensions } = runtime.state;
+    let owners = extensions.get('aw:owned-computations') as OwnedComputations | undefined;
+    if (owners === undefined) {
+      owners = new Map<string, Set<Computation>>();
+      extensions.set('aw:owned-computations', owners);
+    }
+    // Share one weak handle per application. Keeping an empty collector alive
+    // must not retain every other collector through the application's registry.
+    state.ownership = new WeakRef(owners);
   }
-  const ref = new WeakRef(owners);
-  extensions.set('aw:computation-ownership-reference', ref);
-  return ref;
+  return state.ownership;
 }
 
 /** Create the callback outside a notification wave's lexical environment. */
@@ -127,11 +132,15 @@ onEntityDispose((id) => {
   owners.delete(id);
 });
 
+/** Whether shared state was written without a report since the index of who holds what last looked (`mutation.ts`). */
+export const unreported = { writes: false };
+
 /**
  * The running computation assigned `written` while building it, which publishes nothing. It is
  * still an output: `s = s || {}` must not depend on `s`, or a later edit of `s` would replay it.
  */
 export function noteOwnOutput(written: object): void {
+  unreported.writes = true;
   const current = store().current;
   if (current !== null) (current.writes ??= new Set()).add(written);
 }
@@ -238,7 +247,8 @@ function publishVersionsInternal(keys: readonly object[], state: ComputationStor
  * state for compiled code (`router/src/route-reads.ts`) sets nothing up for reads nobody follows.
  */
 export function tracking(): boolean {
-  return store().current !== null;
+  const state = (known.runtime ?? getActiveApplicationRuntime()).state.computation;
+  return state !== undefined && state.current !== null;
 }
 
 /**
@@ -260,8 +270,9 @@ export function untracked<T>(read: () => T): T {
 }
 
 export function trackRead<T>(version: Version, value: T, key: object = version): T {
-  const current = store().current;
-  if (current === null) return value;
+  const state = (known.runtime ?? getActiveApplicationRuntime()).state.computation as ComputationStore | undefined;
+  if (state === undefined || state.current === null) return value;
+  const { current } = state;
   const dependencies = current.dependencies ??= new Map();
   const existing = dependencies.get(key);
   // Rows of one list read the same binding thousands of times in one frame.
@@ -271,11 +282,17 @@ export function trackRead<T>(version: Version, value: T, key: object = version):
   } else {
     dependencies.set(key, { read: version, seen: version() });
   }
-  noteReadAfterEdit(current, key);
+  if (current.edited !== null) noteReadAfterEdit(current, key);
   return value;
 }
 
-export function dependFrame(frame: Frame, key: object, dependency: Dependency): void {
+/**
+ * Add `dependency` on `key` to `frame`. One frame holds one dependency per key:
+ * a plain read replaces it, a keyed read adds nothing to an existing plain one,
+ * and keyed reads of two different values merge into a plain dependency on the
+ * key's version, which wakes on any change.
+ */
+export function depend(frame: Frame, key: object, dependency: Dependency): void {
   noteReadAfterEdit(frame, key);
   const dependencies = frame.dependencies ??= new Map();
   const existing = dependencies.get(key);
@@ -286,7 +303,6 @@ export function dependFrame(frame: Frame, key: object, dependency: Dependency): 
     dependencies.set(key, { read: version, seen: version() });
   }
 }
-const depend = dependFrame;
 
 /**
  * Whether a value the running computation read has changed since it last settled. Only a
@@ -330,21 +346,6 @@ onCommitFinished((failed) => {
 
 recoveryHooks.resetComputations = resetComputationScope;
 recoveryHooks.captureComputations = captureComputationScope;
-recoveryHooks.peekComputation = (kernelState?: KernelState): unknown => {
-  const state = (kernelState !== undefined
-    ? kernelState.computation
-    : getActiveApplicationRuntime().state.computation) as ComputationStore | undefined;
-  if (state === undefined) return null;
-  if (state.notifying !== null || state.singleNotifying !== null) return SLOW_CAPTURE;
-  return state.current;
-};
-recoveryHooks.restoreComputation = (saved: unknown): void => {
-  const state = getActiveApplicationRuntime().state.computation as ComputationStore | undefined;
-  if (state === undefined) return;
-  state.current = saved as Frame | null;
-  state.notifying = null;
-  state.singleNotifying = null;
-};
 
 /**
  * One site's or memo's tracked reads. A class, not closures, and maps created
@@ -377,8 +378,10 @@ class Computation implements Frame {
   ) {
     // Capture the creating application's registry, but do not register an
     // empty collector. Prop-guarded row sites often discover no hidden reads.
-    this.owners = entity === undefined ? undefined : ownershipReference();
-    this.entityId = entity?.id;
+    if (entity !== undefined) {
+      this.owners = store().ownership ?? ownershipReference();
+      this.entityId = entity.id;
+    }
   }
 
   get notify(): (() => void) | undefined {
@@ -403,10 +406,13 @@ class Computation implements Frame {
     return frame;
   }
 
-  /** An uninterrupted, empty read leaves its borrowed frame for the next site. */
+  /** An uninterrupted, empty read leaves its borrowed frame for the next site. Most sites end here, so `emptyFrame` and `leave` are written out. */
   giveBack(state: ComputationStore): boolean {
-    if (!this.running || state.current !== this || !this.emptyFrame()) return false;
-    this.leave(state);
+    if (!this.running || state.current !== this) return false;
+    if (this.captured || this.dependencies !== null || this.writes !== null || this.edited !== null) return false;
+    state.current = this.previous;
+    this.previous = null;
+    this.running = false;
     state.spareSite = this;
     return true;
   }
@@ -436,9 +442,9 @@ class Computation implements Frame {
 
   /** Promote before settlement, which can itself call application code or throw. */
   endSite(batch: WriteBatch, id: string): Computation | null {
-    if (this.recycleIfEmpty(false)) return null;
     if (this.notifier === undefined) {
-      this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
+      if (this.giveBack(store())) return null;
+      this.owners = ownershipReference((batch as { readonly runtime?: ApplicationRuntime }).runtime);
       this.entityId = id;
       this.notifier = batch.mark;
     }
@@ -453,7 +459,7 @@ class Computation implements Frame {
   ): Computation {
     if (this.notifier === undefined) {
       const bound = bind();
-      this.owners = ownershipReferenceFor((batch as { readonly runtime?: ApplicationRuntime }).runtime);
+      this.owners = ownershipReference((batch as { readonly runtime?: ApplicationRuntime }).runtime);
       this.entityId = bound.id;
       this.notifier = bound.notify;
       this.onDispose = bound.dispose;
@@ -470,7 +476,11 @@ class Computation implements Frame {
       this.readBeforeEdit = null;
       this.readAfterEdit = null;
     }
-    this.enter(store());
+    // `enter`, written out: a component begins several of these for each instance.
+    const state = store();
+    this.previous = state.current;
+    this.running = true;
+    state.current = this;
   }
 
   private enter(state: ComputationStore): void {
@@ -531,8 +541,9 @@ class Computation implements Frame {
       if (this.edited !== null && !this.keepsOwnWrites) this.settleEdits(dependencies, this.edited);
       for (const dependency of dependencies.values()) dependency.seen = dependency.read();
     }
-    if (this.notify === undefined) return;
-    this.unsubscribe();
+    if (this.notifier === undefined) return;
+    // Most of a component's computations read no state of their own, and have nothing to give up either.
+    if (this.subscriptions !== null || this.keyedSubscriptions !== null) this.unsubscribe();
     if (dependencies === null || dependencies.size === 0) return;
     if (!this.ownSubscriptions()) return;
     const subscriptions: object[] = [];

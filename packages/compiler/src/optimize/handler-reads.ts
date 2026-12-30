@@ -75,30 +75,41 @@ function insideHandler(module: Module, node: Node, handlers: ReadonlySet<Node>):
   return false;
 }
 
+/** The reads that only ever run in an event handler. */
+export function handlerReadsOf(general: ModulePlan): ReadonlySet<Node> {
+  const module = general.module.module;
+  const reads = new Set<Node>();
+  const handlers = handlerFunctions(module, eventValues(general));
+  if (handlers.size === 0) return reads;
+
+  for (const reference of module.references) {
+    if (reference.binding !== null && !reference.isWrite && !reference.inTypePosition
+      && insideHandler(module, reference.node, handlers)) {
+      reads.add(reference.node);
+    }
+  }
+  return reads;
+}
+
 export const handlerReads: Optimization = {
   name: 'handler-reads',
   match(general) {
-    if (general.sourceFlow !== undefined) return null;
-
-    const module = general.module.module;
-    const handlers = handlerFunctions(module, eventValues(general));
-    if (handlers.size === 0) return null;
-
-    const reads = new Set<Node>();
-    for (const reference of module.references) {
-      if (reference.binding !== null && !reference.isWrite && !reference.inTypePosition
-        && insideHandler(module, reference.node, handlers)) {
-        reads.add(reference.node);
-      }
-    }
+    const reads = handlerReadsOf(general);
     if (reads.size === 0) return null;
 
+    let changed = false;
     const components = new Map(general.components);
     for (const [fn, component] of general.components) {
       const trackedReads = component.trackedReads.filter((read) => !reads.has(read.node));
       if (trackedReads.length !== component.trackedReads.length) {
         components.set(fn, { ...component, trackedReads });
+        changed = true;
       }
+    }
+    // Under sourceFlow, keep shared/module source readers intact (they lazily initialize module sources)
+    // while still dropping component-local reactive `trackRead` calls inside DOM event handlers.
+    if (general.sourceFlow !== undefined) {
+      return changed ? { ...general, components } : null;
     }
     return { ...general, components, handlerReads: reads };
   },

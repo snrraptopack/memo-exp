@@ -1,0 +1,147 @@
+import { route } from '@auwla/router';
+import { ChatList } from './ChatList.auwla';
+import { Conversation } from './Conversation.auwla';
+import { GamePage } from '../games/GamePage.auwla';
+import { Icon } from '../components/Icon.auwla';
+import type { Me } from '../lib/types';
+
+/** The chat list beside the open conversation. On phones, one at a time. */
+export function ChatsLayout({ me }: { me: Me }) {
+  const activeId = route.pathname.startsWith('/chat/') ? route.params.id ?? null : null;
+
+  return (
+    <div class="chats {activeId === null ? '' : 'has-chat'}">
+      <aside class="list">
+        <ChatList me=me activeId=activeId />
+      </aside>
+      <section class="pane">
+        <Conversation route="/chat/:id" me=me />
+        <GamePage route="/chat/:id/game/:gameId" me=me />
+        <EmptyPane route="/" />
+      </section>
+    </div>
+  );
+}
+
+function EmptyPane() {
+  return (
+    <div class="empty">
+      <div class="art">
+        <span class="bubble one" />
+        <span class="bubble two" />
+        <span class="icon"><Icon name="chat" size={34} stroke={2} /></span>
+      </div>
+      <h2>"Kasa for the web"</h2>
+      <p>"Pick a chat to start talking, or start a new one. Calls, voice notes and photos work right here in your browser."</p>
+      <p class="lock"><Icon name="lock" size={14} />"Your conversations sync live across every tab and device."</p>
+    </div>
+  );
+}
+
+<style>
+  .chats {
+    height: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+
+    @760 {
+      grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+    }
+
+    @1300 {
+      grid-template-columns: 400px minmax(0, 1fr);
+    }
+  }
+
+  /* Phones show the list, or the open chat. */
+  .list {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+  }
+
+  .has-chat .list {
+    display: none @760:flex;
+  }
+
+  .pane {
+    min-width: 0;
+    min-height: 0;
+    display: none @760:block;
+    background: var(--chat-bg);
+  }
+
+  .has-chat .pane {
+    display: block;
+  }
+
+  .empty {
+    height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 6px;
+    padding: 32px;
+    text-align: center;
+    color: var(--ink-2);
+
+    h2 {
+      margin: 18px 0 0;
+      color: var(--ink);
+      font-size: 26px;
+      letter-spacing: -0.02em;
+    }
+
+    p {
+      margin: 0;
+      max-width: 400px;
+    }
+  }
+
+  .art {
+    position: relative;
+    width: 140px;
+    height: 110px;
+  }
+
+  .bubble {
+    position: absolute;
+    border-radius: 24px;
+  }
+
+  .one {
+    left: 0;
+    top: 10px;
+    width: 90px;
+    height: 60px;
+    background: var(--accent-soft);
+  }
+
+  .two {
+    right: 0;
+    bottom: 0;
+    width: 80px;
+    height: 54px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .icon {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+
+  .lock {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 18px !important;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+</style>

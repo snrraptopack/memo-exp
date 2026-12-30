@@ -14,6 +14,7 @@ import {
   registerEntity,
   unregisterSubtree,
   getActiveApplicationRuntime,
+  runInApplicationRuntime,
   runWithApplicationRuntime,
   type EntityId,
 } from './kernel';
@@ -21,7 +22,7 @@ import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope, isBuilding } from './build-scope';
 import { afterRefs, hasPendingRefs } from './ref-queue';
-import { mutatedSince, mutationTime } from './mutation-clock';
+import { mutatedSince, mutationTime, sameFields, type Fields } from './mutation-clock';
 
 export type EffectCallback = () => void | CleanupDisposer | PromiseLike<void | CleanupDisposer>;
 export type EffectCondition = () => unknown;
@@ -29,6 +30,22 @@ export type EffectCondition = () => unknown;
 export interface EffectTracking {
   /** Static captures also cover reads after an await and new lexical activations. */
   readonly inputs: () => readonly unknown[];
+  /** What the component reads of each of them, where the compiler knows that and it is not all. */
+  readonly fields?: readonly InputFields[] | undefined;
+}
+
+/** In a list of its own: the component's object of props, a new one at each pass of its parent. */
+export type InputFields = Fields | readonly [Fields] | undefined;
+
+/** Whether an effect's input is as it was at `time`, when it was `previous`. */
+function sameInput(previous: unknown, next: unknown, time: number, fields: InputFields): boolean {
+  if (fields === undefined) return Object.is(previous, next) && !mutatedSince(next, time);
+  if (!isPropsFields(fields)) return Object.is(previous, next) && !mutatedSince(next, time, fields);
+  return sameFields(previous, next, fields[0]) && !mutatedSince(next, time, fields[0]);
+}
+
+function isPropsFields(fields: Fields | readonly [Fields]): fields is readonly [Fields] {
+  return Array.isArray(fields);
 }
 
 export function registerEffect(
@@ -62,12 +79,15 @@ export function registerEffect(
 
   const changedInputs = (): boolean => {
     const next = inputs?.() ?? [];
-    return next.length !== values.length || next.some((value, index) => {
-      return !Object.is(value, values[index]) || mutatedSince(value, stamp);
-    });
+    return next.length !== values.length
+      || next.some((value, index) => !sameInput(values[index], value, stamp, tracking?.fields?.[index]));
   };
+  const check = (): void => {
+    if (!ran || computation.changed() || changedInputs()) invalidateEntity(id);
+  };
+  // Who writes may run in no app, or in another one: a timer or a socket's message on a native page.
   const notify = (): void => {
-    if (active && !running && (!ran || computation.changed() || changedInputs())) invalidateEntity(id);
+    if (active && !running) runInApplicationRuntime(runtime, check);
   };
   const retry = (): void => {
     if (queued || !active) return;
@@ -82,6 +102,14 @@ export function registerEffect(
     id,
     parent,
     phase: 'effect' as const,
+    rest() {
+      // A cleanup that an async run has yet to give belongs to the run that ends here (`accept`).
+      generation++;
+      ran = false;
+      const previous = disposer;
+      disposer = undefined;
+      if (previous !== undefined) batch.listener(previous)();
+    },
     render() {
       if (!execute) return;
       if (tracking !== undefined && (isBuilding() || hasPendingRefs())) {

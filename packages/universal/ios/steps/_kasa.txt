@@ -1,0 +1,63 @@
+# Kasa (`examples/_kasa`) with its own server: an account, a message that arrives by itself, and an answer to it.
+# Ama, who writes, is `_kasa.friend.js`. What the steps are: `../Look/Look.swift`.
+wait 7
+picture 1-opened
+
+tap "Create an account"
+wait 1
+picture 2-new-account
+tap field 1
+wait 2
+picture 3-keyboard
+type Kofi Boateng
+# The keyboard takes room from the page, which scrolls then.
+drag 0.02 0.5 0.02 0.3
+tap field 2
+wait 1
+picture 4-second-field
+type kofi
+drag 0.02 0.5 0.02 0.3
+tap field 3
+type kasa-check
+wait 1
+picture 5-filled-in
+# As Enter sends a form in a browser.
+enter
+
+see "Ama Mensah"
+wait 1
+picture 6-chats
+tap "Ama Mensah"
+see "Welcome to Kasa!"
+wait 1
+picture 7-chat
+tap field 1
+wait 1
+keys thank you
+wait 1
+picture 8-answer
+tap "Send"
+wait 3
+picture 9-sent
+
+# The emoji: the panel opens, scrolls, and types into the message. A sticker is sent as it is touched.
+tap "Emoji and stickers"
+wait 2
+picture 10-emoji
+drag 0.5 0.8 0.5 0.55
+wait 2
+picture 11-scrolled
+drag 0.5 0.6 0.5 0.85
+wait 2
+tap "😄"
+wait 2
+picture 12-typed
+tap "Stickers"
+wait 2
+picture 13-stickers
+# One of the first row: the panel shows three, and a touch on one further down would meet what is under the panel.
+tap "Send 🥳 sticker"
+gone "Send 🥳 sticker"
+see "🥳"
+wait 2
+picture 14-sticker-sent

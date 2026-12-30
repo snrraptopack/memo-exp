@@ -19,9 +19,11 @@ import {
   type RouteControlContext,
 } from './control-context';
 import { RouteHistoryCommittedUpdateError, type RouteHistory } from './history';
-import type { RouteEnvironment } from './route-environment';
+import { renewRouteRegions } from './region-identity';
+import { browserWindow, type RouteEnvironment } from './route-environment';
 import { prepareKnownMatches, sameMatches, sameMatchesAndTable } from './route-matches';
 import { readonlyQuery } from './route-query';
+import type { MarkedPage } from './waiting';
 import type {
   NavigateArguments,
   NavigationType,
@@ -104,6 +106,12 @@ export interface RouteRuntimeOptions {
   readonly scroll?: boolean;
   /** Select browser host mode: `'auto'` (default), `'history'`, `'navigation'`, or `false`. */
   readonly browserHost?: 'auto' | 'history' | 'navigation' | false;
+  /**
+   * The page to mark while another loads (`data-navigating`, `aria-busy`), for a host that does the rest of a browser's
+   * part itself: the history, the scrolling, and telling a screen reader of a new page. A native app's is one. Left out,
+   * the router drives the browser's own page.
+   */
+  readonly page?: MarkedPage;
 }
 
 /** `/app/` → `/app`; `/` stays. A base is a fixed prefix: no parameters, no wildcard. */
@@ -141,7 +149,9 @@ export function createRouteRuntime(
   normalizeMatches: (matches: readonly RouteMatch[]) => PreparedRouteMatches = prepareKnownMatches,
 ): CoreRouteRuntime {
   let prepareMatches = normalizeMatches;
-  const environment: RouteEnvironment = options.environment ?? (typeof window === 'undefined' ? {} : (window as unknown as RouteEnvironment));
+  /** The browser page this router drives. None for a host that gives its own (`page`). */
+  const browser = options.page !== undefined ? undefined : browserWindow();
+  const environment: RouteEnvironment = options.environment ?? ((browser ?? {}) as unknown as RouteEnvironment);
   const routeHistory = options.routeHistory;
   let basePath = staticBasePath(options.basePath ?? '/');
 
@@ -221,6 +231,13 @@ export function createRouteRuntime(
   if (resolver === null && options.routes !== undefined) {
     resolver = resolveDefinitions!(options.routes);
   }
+  /**
+   * The reload that the page is still to be built anew for, by the id of its navigation, or 0: `reloadPage` was asked
+   * for and nothing was published since. A navigation that takes the reload's place (`reloadData(); navigate('/')`)
+   * builds every region anew then. Going to the page shown would otherwise change nothing, and a layout that stays
+   * would keep the values of the person signed in before.
+   */
+  let renewalOwed = 0;
   let resolving = false;
   let blocking = false;
   let revision = 0;
@@ -345,6 +362,14 @@ export function createRouteRuntime(
     params = initialPrepared.params;
   }
 
+  function publishRenewed(prepared: PreparedRouteMatches): void {
+    renewalOwed = 0;
+    renewRouteRegions(route);
+    // A new array: region identities are kept per array (`region-identity.ts`).
+    matches = Object.freeze([...prepared.matches]);
+    params = prepared.params;
+  }
+
   function commitLocationState(
     next: URL,
     nextPathname: string,
@@ -354,9 +379,10 @@ export function createRouteRuntime(
     fromRouteHistory = false,
   ) {
     placeholderLocation = false;
-    const changed = next.href !== url.href || !Object.is(nextState, state);
+    const renewed = renewalOwed !== 0;
+    const changed = renewed || next.href !== url.href || !Object.is(nextState, state);
     if (!changed) {
-      return { changed: false, previousPathname: pathname, previousMatches: matches, ready: undefined };
+      return { changed, renewed, previousPathname: pathname, previousMatches: matches, ready: undefined };
     }
     const previousURL = url;
     const previousPathname = pathname;
@@ -386,7 +412,12 @@ export function createRouteRuntime(
       }
       throw error;
     }
-    if (!sameMatchesAndTable(previousMatches, prepared.matches)) {
+    // A query or hash change matches the same routes. Keeping the published arrays keeps them the
+    // same objects for whatever reads them, so no route region works out its identity again
+    // (`region-identity.ts`).
+    if (renewed) {
+      publishRenewed(prepared);
+    } else if (!sameMatchesAndTable(previousMatches, prepared.matches)) {
       matches = prepared.matches;
       params = prepared.params;
     }
@@ -399,7 +430,7 @@ export function createRouteRuntime(
       if (fromRouteHistory) throw new RouteHistoryCommittedUpdateError(error);
       throw error;
     }
-    return { changed: true, previousPathname, previousMatches, ready };
+    return { changed, renewed, previousPathname, previousMatches, ready };
   }
 
   function setLocation(href: string | URL, type: NavigationType = 'replace', nextState: unknown = null): void {
@@ -591,7 +622,12 @@ export function createRouteRuntime(
     if (engine !== null) return engine.reloadPage();
     const loc = Object.freeze({ href: url.href, pathname, search: url.search, hash: url.hash, state });
     const navigation = Object.freeze({ id: ++navigationId, from: loc, to: loc, type: 'replace' as const });
+    renewalOwed = navigation.id;
     const finished = loadEngine().then(loaded => {
+      // A navigation, which attaches the engine at once, or a later reload has taken this one's place meanwhile.
+      if (renewalOwed !== navigation.id || loaded.preparing) {
+        throw new DOMException('Route preparation was superseded', 'AbortError');
+      }
       const result = loaded.reloadPage();
       return result.status === 'preparing' ? result.finished : result;
     });
@@ -675,6 +711,8 @@ export function createRouteRuntime(
     controls,
     environment,
     routeHistory,
+    browser,
+    page: options.page,
     scrollEnabled: options.scroll !== false,
     browserHostMode: options.browserHost ?? 'auto',
     get url() { return url; },
@@ -691,6 +729,8 @@ export function createRouteRuntime(
     set skipped(value) { skipped = value; },
     get navigationId() { return navigationId; },
     set navigationId(value) { navigationId = value; },
+    get renewalOwed() { return renewalOwed; },
+    set renewalOwed(value) { renewalOwed = value; },
     applicationPathname,
     requiredPathname,
     applicationURL,
@@ -700,11 +740,7 @@ export function createRouteRuntime(
     runResolver,
     emit,
     commitLocationState,
-    renewMatches(nextMatches, nextParams) {
-      matches = nextMatches;
-      params = nextParams;
-      emit();
-    },
+    publishRenewed,
     setWaitingReader(reader) { readWaitingNext = reader; },
     releaseEarlyClick() { removeEarlyClick?.(); },
   };

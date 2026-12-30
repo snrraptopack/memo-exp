@@ -13,6 +13,7 @@ export interface FormAdapter {
   formSourceSnapshot(form: unknown): ResourceSnapshot<unknown>;
   subscribeFormSource(form: unknown, listener: ResourceListener<unknown>): () => void;
   formSourceOperationId(form: unknown): string;
+  formSourceVersion(form: unknown): number;
   disposeFormSource(form: unknown): void;
   notifyFormSource(form: unknown): void;
 }
@@ -26,10 +27,10 @@ export interface ReadAdapter {
   readResourceSnapshot<T>(resource: FetchResource<T>): ResourceSnapshot<T>;
   tryReadResourcePayloadSnapshot(value: object): ResourceSnapshot<unknown> | undefined;
   readResourceOperationId<T>(resource: FetchResource<T>): string;
+  readResourceWritten(resource: FetchResource<unknown>): object;
 }
 
 export interface ModuleSourceAdapter {
-  hasModuleSources(): boolean;
   isModuleSourceRef(value: unknown): boolean;
   resolveModuleSource<T>(ref: unknown): T;
 }

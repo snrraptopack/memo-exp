@@ -1,0 +1,615 @@
+import { Group } from '@auwla/data';
+import { navigate } from '@auwla/router';
+import { createRoom, getRooms } from '#server-functions/canvas';
+import { normalizeRoomId } from '../shared/protocol';
+import { CanvasStudio } from './CanvasStudio.auwla';
+
+export function Home() {
+  const rooms = getRooms();
+  let creating = false;
+  let failure = '';
+  let joinCode = '';
+  let attempt = 0;
+
+  function retryRoom() {
+    attempt += 1;
+  }
+
+  async function startRoom() {
+    if (creating) {
+      return;
+    }
+
+    creating = true;
+    failure = '';
+    try {
+      const created = await createRoom();
+      navigate('/room/:code', { params: { code: created.id } });
+    } catch {
+      failure = 'Could not create a room. Please try again.';
+    } finally {
+      creating = false;
+    }
+  }
+
+  function updateJoinCode(event: InputEvent) {
+    joinCode = (event.currentTarget as HTMLInputElement).value;
+    failure = '';
+  }
+
+  function joinExisting(event: SubmitEvent) {
+    event.preventDefault();
+    const code = normalizeRoomId(joinCode);
+    if (code === null) {
+      failure = 'Room codes use 3 to 10 letters or numbers.';
+      return;
+    }
+
+    if (code === 'lobby') {
+      navigate('/');
+      return;
+    }
+
+    navigate('/room/:code', { params: { code } });
+  }
+
+  return (
+    <>
+      <head>
+        <title>"Pixel Plaza — Paint together, one pixel at a time"</title>
+        <meta
+          name="description"
+          content="A live collaborative pixel canvas. Pick a color, draw with friends in real time, and create your own rooms."
+        />
+      </head>
+
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            "Live collaborative pixel art"
+          </p>
+          <h1>"Paint together, " <em>"one pixel"</em> " at a time."</h1>
+          <p class="lede">
+            "The Lobby below is open to everyone. Pick a color, draw on the shared canvas, and watch strokes from other painters appear live."
+          </p>
+        </div>
+
+        <aside class="hero-card">
+          <p class="hero-card-title">"Try it with a friend"</p>
+          <p class="hero-card-text">
+            "Open this page in a second tab or send the invite link. Every stroke lands on both canvases at once."
+          </p>
+          <div class="hero-card-chips">
+            <span class="chip">"No sign-up"</span>
+            <span class="chip">"32 × 32 grid"</span>
+            <span class="chip">"Live rooms"</span>
+          </div>
+        </aside>
+      </section>
+
+      <section class="lobby" aria-labelledby="lobby-title">
+        <div class="section-head">
+          <div>
+            <p class="section-label">"Public canvas"</p>
+            <h2 id="lobby-title">"The Lobby"</h2>
+          </div>
+          <p class="section-note">"Everyone on this page is painting together."</p>
+        </div>
+        <CanvasStudio
+          key={"lobby:" + attempt}
+          roomId="lobby"
+          attempt=attempt
+          onRetry=retryRoom
+        />
+      </section>
+
+      <section class="rooms" aria-labelledby="rooms-title">
+        <div class="rooms-intro">
+          <p class="section-label">"Your own canvas"</p>
+          <h2 id="rooms-title">"Start a room for your crew"</h2>
+          <p class="rooms-lede">
+            "Create a fresh canvas with its own code and link. Share it with anyone you want to draw with."
+          </p>
+
+          <div class="rooms-actions">
+            <button type="button" class="big-button" onClick=startRoom disabled={creating}>
+              creating ? "Creating…" : "Create a room"
+            </button>
+
+            <form class="join-form" onSubmit=joinExisting>
+              <label class="join-label" for="room-code">"Or enter a room code"</label>
+              <div class="join-row">
+                <input
+                  id="room-code"
+                  class="join-input"
+                  value={joinCode}
+                  onInput=updateJoinCode
+                  placeholder="AB12"
+                  maxlength={10}
+                  autocomplete="off"
+                  spellcheck={false}
+                />
+                <button type="submit" class="ghost-button">"Join"</button>
+              </div>
+            </form>
+
+            if (failure) {
+              <p class="form-error" role="alert">failure</p>
+            }
+          </div>
+        </div>
+
+        <div class="rooms-board">
+          <div class="rooms-board-head">
+            <h3>"Rooms with art"</h3>
+            <span class="updates-badge">
+              <span class="updates-dot" aria-hidden="true"></span>
+              "Updates live"
+            </span>
+          </div>
+
+          <Group pending={() => <p class="rooms-empty">"Loading rooms…"</p>}>
+            if (rooms.length === 0) {
+              <p class="rooms-empty">"No other rooms have art yet. Create one and start painting."</p>
+            } else {
+              <ul class="rooms-list">
+                for (const room of rooms) {
+                  const people =
+                    room.painterCount === 0
+                      ? 'no one painting'
+                      : room.painterCount === 1
+                        ? '1 painter'
+                        : `${room.painterCount} painters`;
+                  <li key={room.id}>
+                    <a class="room-row" route-to={{ path: '/room/:code', params: { code: room.id } }}>
+                      <span class="room-code">room.id</span>
+                      <span class="room-meta">"{room.pixelCount} px · {people}"</span>
+                      <span class="room-go" aria-hidden="true">"→"</span>
+                    </a>
+                  </li>
+                }
+              </ul>
+            }
+          </Group>
+        </div>
+      </section>
+
+      <section class="facts" aria-label="How Pixel Plaza works">
+        <article class="fact">
+          <span class="fact-mark coral">"01"</span>
+          <h3>"Draw in real time"</h3>
+          <p>"Every stroke travels over a live connection. Open as many tabs as you like and all of them stay in sync."</p>
+        </article>
+        <article class="fact">
+          <span class="fact-mark teal">"02"</span>
+          <h3>"Share a room link"</h3>
+          <p>"Rooms are small canvases with their own code. Send the link and paint together from anywhere."</p>
+        </article>
+        <article class="fact">
+          <span class="fact-mark blue">"03"</span>
+          <h3>"Built with Auwla"</h3>
+          <p>"Server rendered on first load, with live WebSocket rooms. Plain variables and functions run the whole app."</p>
+        </article>
+      </section>
+    </>
+  );
+}
+
+<style>
+  .hero {
+    display: grid;
+    gap: 26px;
+    padding: 26px 0 40px;
+    align-items: end;
+  }
+
+  @media (min-width: 900px) {
+    .hero {
+      grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.75fr);
+      gap: 48px;
+      padding: 44px 0 52px;
+    }
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 16px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .eyebrow-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--coral);
+    box-shadow:
+      11px 0 0 var(--yellow),
+      22px 0 0 var(--teal);
+    margin-right: 22px;
+  }
+
+  h1 {
+    margin: 0 0 20px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    font-size: clamp(2.5rem, 1.7rem + 3.6vw, 4.35rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+  }
+
+  h1 em {
+    font-style: italic;
+    color: var(--coral);
+  }
+
+  .lede {
+    margin: 0;
+    max-width: 58ch;
+    font-size: clamp(1rem, 0.96rem + 0.22vw, 1.12rem);
+    color: var(--muted);
+    line-height: 1.65;
+  }
+
+  .hero-card {
+    background: var(--yellow);
+    border: 2px solid var(--ink);
+    border-radius: 18px;
+    padding: 20px 22px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  .hero-card-title {
+    margin: 0 0 8px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.22rem;
+  }
+
+  .hero-card-text {
+    margin: 0 0 14px;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: #3a3420;
+  }
+
+  .hero-card-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip {
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(28, 27, 46, 0.18);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  .lobby {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    padding: clamp(16px, 2.2vw, 28px);
+    box-shadow: var(--shadow);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+
+  .section-label {
+    margin: 0 0 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--coral);
+  }
+
+  .section-head h2 {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    font-size: clamp(1.7rem, 1.4rem + 1vw, 2.25rem);
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+
+  .section-note {
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+
+  .rooms {
+    display: grid;
+    gap: 24px;
+    padding: 56px 0 8px;
+  }
+
+  @media (min-width: 900px) {
+    .rooms {
+      grid-template-columns: minmax(0, 1fr) minmax(340px, 0.85fr);
+      gap: 56px;
+      align-items: start;
+    }
+  }
+
+  .rooms-intro h2 {
+    margin: 0 0 14px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    font-size: clamp(2rem, 1.6rem + 1.5vw, 2.75rem);
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+  }
+
+  .rooms-lede {
+    margin: 0 0 22px;
+    max-width: 48ch;
+    color: var(--muted);
+    line-height: 1.65;
+  }
+
+  .rooms-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-items: flex-start;
+  }
+
+  .big-button {
+    padding: 12px 22px;
+    border-radius: 12px;
+    border: 2px solid var(--ink);
+    background: var(--ink);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.95rem;
+    box-shadow: 4px 4px 0 var(--teal);
+    transition:
+      transform 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .big-button:hover:not(:disabled) {
+    transform: translate(-1px, -1px);
+    box-shadow: 6px 6px 0 var(--teal);
+  }
+
+  .big-button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .join-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: min(320px, 100%);
+  }
+
+  .join-label {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .join-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .join-input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    outline: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .join-input:focus {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px rgba(28, 27, 46, 0.12);
+  }
+
+  .ghost-button {
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-weight: 600;
+    font-size: 0.86rem;
+    transition:
+      border-color 120ms ease,
+      background 120ms ease;
+  }
+
+  .ghost-button:hover {
+    border-color: var(--ink);
+    background: var(--paper-deep);
+  }
+
+  .form-error {
+    margin: 0;
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: #fdecef;
+    color: #b2253f;
+    font-size: 0.83rem;
+  }
+
+  .rooms-board {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+
+  .rooms-board-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .rooms-board-head h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .updates-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #0b7a5f;
+    background: color-mix(in srgb, var(--teal) 14%, var(--surface));
+    padding: 4px 9px;
+    border-radius: 999px;
+  }
+
+  .updates-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--teal);
+    animation: pulse-dot 1.8s ease-in-out infinite;
+  }
+
+  .rooms-empty {
+    margin: 8px 0 4px;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .rooms-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .room-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    text-decoration: none;
+    transition:
+      border-color 120ms ease,
+      transform 120ms ease,
+      background 120ms ease;
+  }
+
+  .room-row:hover {
+    border-color: var(--ink);
+    background: var(--surface);
+    transform: translateX(2px);
+  }
+
+  .room-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    background: var(--ink);
+    color: #ffffff;
+    padding: 3px 7px;
+    border-radius: 6px;
+  }
+
+  .room-meta {
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+
+  .room-go {
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .facts {
+    display: grid;
+    gap: 16px;
+    padding: 44px 0 10px;
+  }
+
+  @media (min-width: 800px) {
+    .facts {
+      grid-template-columns: repeat(3, 1fr);
+      gap: 22px;
+    }
+  }
+
+  .fact {
+    border-top: 2px solid var(--ink);
+    padding-top: 14px;
+  }
+
+  .fact-mark {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 6px;
+    color: #ffffff;
+    margin-bottom: 10px;
+  }
+
+  .fact-mark.coral {
+    background: var(--coral);
+  }
+
+  .fact-mark.teal {
+    background: #0e9f7d;
+  }
+
+  .fact-mark.blue {
+    background: var(--blue);
+  }
+
+  .fact h3 {
+    margin: 0 0 6px;
+    font-size: 1rem;
+  }
+
+  .fact p {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+</style>

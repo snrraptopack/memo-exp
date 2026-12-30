@@ -1,6 +1,33 @@
 # Status
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-28.
+
+The [native target](../wiki7/README.md) on
+`prototype/universal-elements` runs a counter, a todo app and a designed
+travel list from the same `.auwla` files in Chromium and in a Lynxtron desktop window
+([how](../wiki7/lynx.md)). An app has HTML tags and CSS, as for a browser. A `<head>` can hold window
+menus (`<menu>`, `<menuitem>`), which the desktop window shows in its menu bar
+and a browser leaves out. A component's `<head>` sets the page
+title in a browser and the window title on the desktop, through the runtime's
+head target ([head](compiler/head.md)). `localStorage` saves values on
+every target: on a native one in a file that the host reads before the page starts. The todo app and Huddle also run in
+Lynx Explorer on an Android phone; iOS is pending. Huddle, a chat app with an Auwla
+server, runs in Chromium and on the desktop from the same files: Auwla's router
+with `<a route-to>` links, server functions and live queries all run on the
+native page, over a web platform (`fetch`, `WebSocket`, `URL`, streams) the
+target adds to Lynx's main thread. Live data goes over a WebSocket there, as in
+a browser. Cookies are not supported on the native page yet. An app turns the target on with `universal: true` in
+`@auwla/vite`: `auwla build` then writes its Lynx bundle beside the web build,
+and `auwla desktop` and `auwla phone` open it in a desktop window or on a phone.
+`auwla android` builds it as an Android app of its own, and `--release` signed for
+Google Play, from the name, id, icon and server in its `native.config.ts`. The
+app targets Android 16 and can fill the screen under the phone's bars
+(`env(safe-area-inset-top)`). A `share.native.ts` beside `share.ts` replaces it
+in the native build. Banter (`examples/banter`) is a chat app on Cloudflare, for a
+browser, the desktop and Android. The starters run on an Android phone; the Android 16
+changes and a release build are still to be tried on one.
+`auwla-create` starts such an app from its universal templates, with or without
+a server, and `@auwla/universal` is built and packed like the other packages.
 
 [WebSocket rooms](compiler/server.md#websocket-server-functions) keep their session
 through the Node and Vercel Node upgrade. Cloudflare releases a prepared session

@@ -141,6 +141,10 @@ describe('an array is read once, in order', () => {
       source: read('[<b>x</b>, , [<i>y</i>, "text", null], 4, false]'),
       shows: '<main><b>x</b><i>y</i>text4</main>',
     },
+    'by the list the compiler made rows of, with keys that are objects': {
+      source: read('[{ id: 1 }, { id: 2 }]', '<ul>{list.map((row) => <li key={{ toString() { log("key " + row.id); return "k" + row.id; } }}>{log(row.id)}</li>)}</ul>'),
+      shows: '<main><ul><li>1</li><li>2</li></ul></main>',
+    },
     'with a key used twice': {
       source: read('[<b key="a">x</b>, <b key="a">y</b>]'),
       shows: '<main><b>x</b><b>y</b></main>',

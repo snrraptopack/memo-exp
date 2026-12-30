@@ -743,13 +743,7 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
     if (mod.keyboardOnly && !isKeyboard && eventLower !== '') continue;
     if (mod.mouseOnly && !isMouse && eventLower !== '') continue;
 
-    // Context-specific detail for `.left` / `.right`.
-    let detail = mod.detail;
-    if (mod.name === 'left') {
-      detail = isKeyboard ? "inline · event.key === 'ArrowLeft'" : 'inline · event.button === 0';
-    } else if (mod.name === 'right') {
-      detail = isKeyboard ? "inline · event.key === 'ArrowRight'" : 'inline · event.button === 2';
-    }
+    const { detail, docs } = aboutModifier(mod, eventLower);
 
     const useSnippet = mod.snippet !== undefined && !hasFollowingParen;
     // Prioritize keyboard keys on keyboard events and common dispatch/timing modifiers first.
@@ -759,7 +753,7 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
       label: mod.name,
       kind: 'modifier',
       detail,
-      documentation: mod.docs,
+      documentation: docs,
       insertText: useSnippet ? mod.snippet! : mod.name,
       snippet: useSnippet,
       replaceRange,
@@ -768,6 +762,22 @@ export function eventCompletionsAt(source: string, offset: number): EventComplet
   }
 
   return { kind: 'modifier', items };
+}
+
+/**
+ * What the editor says of a modifier on this event. `.left` and `.right` are an arrow key on `@keydown` and a mouse button on
+ * `@click`, so it says the one that counts here.
+ */
+function aboutModifier(mod: { readonly name: string; readonly detail: string; readonly docs: string }, event: string): { readonly detail: string; readonly docs: string } {
+  if (mod.name !== 'left' && mod.name !== 'right') {
+    return mod;
+  }
+  const isLeft = mod.name === 'left';
+  if (KEYBOARD_EVENTS.has(event)) {
+    const key = isLeft ? 'ArrowLeft' : 'ArrowRight';
+    return { detail: `inline · event.key === '${key}'`, docs: `Runs only for the ${mod.name} arrow key. On a mouse event it is the ${mod.name} button.` };
+  }
+  return { detail: `inline · event.button === ${isLeft ? 0 : 2}`, docs: `Runs only for the ${mod.name} mouse button. On \`@keydown\` it is the ${mod.name} arrow key.` };
 }
 
 export interface LspCompletionLike {
@@ -888,10 +898,11 @@ export function eventHoverAt(source: string, offset: number): EventHoverResult |
       ? 'Native DOM `addEventListener` option via `@auwla/events`'
       : 'Auto-imported from `@auwla/events` (overridden if a binding of the same name is in scope)';
 
+  const { detail, docs } = aboutModifier(spec, ctx.eventName.toLowerCase());
   const markdown = [
-    `\`@${ctx.eventName}.${spec.name}\` — **${spec.detail}**`,
+    `\`@${ctx.eventName}.${spec.name}\` — **${detail}**`,
     '',
-    spec.docs,
+    docs,
     '',
     `_${origin}_`,
   ].join('\n');

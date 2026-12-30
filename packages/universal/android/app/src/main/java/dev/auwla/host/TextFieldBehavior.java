@@ -1,0 +1,38 @@
+package dev.auwla.host;
+
+import com.lynx.tasm.behavior.Behavior;
+import com.lynx.tasm.behavior.LynxContext;
+import com.lynx.tasm.behavior.shadow.ShadowNode;
+import com.lynx.tasm.behavior.ui.LynxUI;
+import com.lynx.xelement.input.LynxUIInputShadowNode;
+
+/**
+ * Lynx's `<input>` element, which an app's `<input>` is on a native page (`elements/form/text-field.ts`).
+ *
+ * Lynx's engine draws views, text, pictures and scrolling itself; its other elements come from the
+ * XElement libraries and are registered by the app. This one and `TextAreaBehavior`'s are in every
+ * app. The web view, video and others come with their library only to an app that uses them
+ * (`elements/index.ts`).
+ */
+final class TextFieldBehavior extends Behavior {
+
+    private final FieldFocus.Listener focus;
+
+    /** `focus` hears of each time a field gets or loses the focus. */
+    TextFieldBehavior(FieldFocus.Listener focus) {
+        super("input");
+        this.focus = focus;
+    }
+
+    /** The field on the screen. */
+    @Override
+    public LynxUI createUI(LynxContext context) {
+        return FieldFocus.keep(new TextFieldUI(context), focus);
+    }
+
+    /** Its part in the layout, which measures it. */
+    @Override
+    public ShadowNode createShadowNode() {
+        return new LynxUIInputShadowNode();
+    }
+}

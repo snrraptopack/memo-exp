@@ -1,0 +1,707 @@
+import { dismissInstallBanner, install, promptInstall } from '../lib/install';
+import { Group } from '@auwla/data';
+import { navigate } from '@auwla/router';
+import { getInbox, markRead, searchMessages, setChatOption } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { Pending, LoadError } from '../components/States.auwla';
+import { NewGroupDialog } from './NewGroupDialog.auwla';
+import { isOnline } from '../lib/presence';
+import { listTime } from '../lib/time';
+import { clock } from '../lib/clock';
+import { swipe } from '../lib/swipe';
+import type { InboxItem, Me } from '../lib/types';
+
+type Filter = 'all' | 'unread' | 'groups';
+
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'unread', label: 'Unread' },
+  { id: 'groups', label: 'Groups' },
+];
+
+function matches(chat: InboxItem, filter: Filter, query: string) {
+  if (filter === 'unread' && chat.unread === 0) return false;
+  if (filter === 'groups' && chat.kind !== 'group') return false;
+  return query === '' || chat.title.toLowerCase().includes(query);
+}
+
+/** The person's chats, with search, filters and quick actions. */
+export function ChatList({ me, activeId }: { me: Me; activeId: string | null }) {
+  const inbox = getInbox();
+  let query = '';
+  let searched = '';
+  let filter: Filter = 'all';
+  let creatingGroup = false;
+  let menuFor: string | null = null;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const needle = query.trim().toLowerCase();
+  const shown = inbox.filter((chat) => matches(chat, filter, needle));
+  const unreadChats = inbox.filter((chat) => chat.unread > 0).length;
+  const results = searchMessages(searched);
+  const titles = new Map(inbox.map((chat) => [chat.id, chat.title]));
+
+  function updateQuery(event: InputEvent) {
+    query = (event.currentTarget as HTMLInputElement).value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searched = query.trim();
+    }, 300);
+  }
+
+  function clearQuery() {
+    query = '';
+    searched = '';
+  }
+
+  function openMenu(event: MouseEvent, chatId: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    menuFor = menuFor === chatId ? null : chatId;
+  }
+
+  function closeMenu() {
+    menuFor = null;
+    revealed = null;
+  }
+
+  /** How far a row slides to show its actions. */
+  const ACTIONS_WIDTH = 216;
+  let revealed: string | null = null;
+  /** The row being dragged, so its actions only show while they can be seen. */
+  let swiping: string | null = null;
+
+  // Swipe a row left to show Pin / Mute / Read, right to mark it read (or close the actions).
+  function rowSwipe(chat: InboxItem) {
+    return swipe({
+      onMove(dx, _dy, element) {
+        const base = revealed === chat.id ? -ACTIONS_WIDTH : 0;
+        const offset = Math.max(-ACTIONS_WIDTH - 40, Math.min(base + dx, 80));
+        if (swiping !== chat.id) swiping = chat.id;
+        element.style.transition = 'none';
+        element.style.transform = `translateX(${offset}px)`;
+      },
+      onEnd(direction, _dx, _dy, element) {
+        element.style.transition = '';
+        element.style.transform = '';
+        swiping = null;
+        if (direction === 'left') {
+          revealed = chat.id;
+          navigator.vibrate?.(10);
+        } else if (direction === 'right' && revealed === chat.id) {
+          revealed = null;
+        } else if (direction === 'right' && chat.unread > 0) {
+          revealed = null;
+          void readChat(chat);
+        }
+      },
+    });
+  }
+
+  async function toggle(chat: InboxItem, option: 'pinned' | 'muted') {
+    menuFor = null;
+    revealed = null;
+    await setChatOption(chat.id, option, option === 'pinned' ? !chat.pinned : !chat.muted);
+  }
+
+  async function readChat(chat: InboxItem) {
+    menuFor = null;
+    revealed = null;
+    await markRead(chat.id);
+  }
+
+  function openResult(chatId: string) {
+    navigate('/chat/:id', { params: { id: chatId } });
+  }
+
+  $effect(() => {
+    if (menuFor === null) return;
+    const close = () => {
+      menuFor = null;
+    };
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  });
+
+  return (
+    <div class="chat-list">
+      <header class="top">
+        <h1>"Chats"</h1>
+        <div class="actions">
+          <button class="icon-button" onClick=(() => (creatingGroup = true)) title="New group" aria-label="New group">
+            <Icon name="group" />
+          </button>
+          <a class="icon-button new" route-to="/people" title="New chat" aria-label="New chat">
+            <Icon name="plus" />
+          </a>
+        </div>
+      </header>
+
+      if (!install.installed && !install.bannerDismissed && (install.canPrompt || install.iosHint)) {
+        <div class="install-banner">
+          <img src="/icon-192.png" alt="" width="36" height="36" />
+          <span class="install-text">
+            <strong>"Get the Kasa app"</strong>
+            <small>install.canPrompt ? "Full screen, without the browser bar" : "Tap Share, then “Add to Home Screen”"</small>
+          </span>
+          if (install.canPrompt) {
+            <button class="button install-button" onClick=(() => void promptInstall())>"Install"</button>
+          }
+          <button class="icon-button" onClick=dismissInstallBanner aria-label="Not now" title="Not now"><Icon name="close" size={18} /></button>
+        </div>
+      }
+
+      <div class="search">
+        <label class="search-field">
+          <Icon name="search" size={18} />
+          <input value=query onInput=updateQuery placeholder="Search chats and messages" aria-label="Search chats and messages" />
+          if (query !== '') {
+            <button class="clear" onClick=clearQuery aria-label="Clear search"><Icon name="close" size={16} /></button>
+          }
+        </label>
+      </div>
+
+      <div class="filters" role="tablist">
+        for (const option of FILTERS) {
+          <button
+            key={option.id}
+            role="tab"
+            class="chip"
+            aria-selected={filter === option.id}
+            onClick=(() => (filter = option.id))
+          >
+            option.label
+            if (option.id === 'unread' && unreadChats > 0) {
+              <span class="chip-count">unreadChats</span>
+            }
+          </button>
+        }
+      </div>
+
+      <div class="scroll" onScroll=closeMenu>
+        <Group pending=Pending error=LoadError>
+          <ul class="rows" suspend>
+            for (const chat of shown) {
+              const online = chat.kind === 'direct' && isOnline(chat.peerId)
+              const last = chat.lastMessage
+              <li key={chat.id} class="row-wrap">
+                <div class="slider {revealed === chat.id || swiping === chat.id ? 'open' : ''}">
+                <div class="swipe-actions" aria-hidden={revealed !== chat.id}>
+                  <button class="swipe-action act-pin" onClick=(() => toggle(chat, 'pinned'))><Icon name="pin" size={19} />chat.pinned ? "Unpin" : "Pin"</button>
+                  <button class="swipe-action act-mute" onClick=(() => toggle(chat, 'muted'))><Icon name="mute" size={19} />chat.muted ? "Unmute" : "Mute"</button>
+                  <button class="swipe-action act-read" onClick=(() => readChat(chat))><Icon name="checks" size={19} />"Read"</button>
+                </div>
+                <a
+                  ref={rowSwipe(chat)}
+                  class="row {chat.id === activeId ? 'active' : ''} {chat.unread > 0 ? 'unread' : ''} {revealed === chat.id ? 'revealed' : ''}"
+                  route-to={{ path: '/chat/:id', params: { id: chat.id } }}
+                  onContextMenu=((event: MouseEvent) => openMenu(event, chat.id))
+                >
+                  <Avatar name={chat.title} color={chat.color} src={chat.avatar} group={chat.kind === 'group'} online=online size={50} />
+                  <span class="body">
+                    <span class="line">
+                      <span class="title">chat.title</span>
+                      if (last !== null) {
+                        <time class="time">listTime(last.createdAt, clock.now)</time>
+                      }
+                    </span>
+                    <span class="line">
+                      <span class="preview">
+                        if (last === null) {
+                          <em>chat.kind === 'group' ? "Group created" : "Say hello 👋"</em>
+                        } else {
+                          if (last.senderId === me.id && last.kind !== 'system') {
+                            <span class="ticks {last.read ? 'read' : ''}"><Icon name={last.read ? 'checks' : 'check'} size={16} stroke={2} /></span>
+                          }
+                          if (chat.kind === 'group' && last.kind !== 'system') {
+                            <span class="sender">"{last.senderName}: "</span>
+                          }
+                          last.preview
+                        }
+                      </span>
+                      <span class="marks">
+                        if (chat.muted) {
+                          <span class="mark" title="Muted"><Icon name="mute" size={15} /></span>
+                        }
+                        if (chat.pinned) {
+                          <span class="mark" title="Pinned"><Icon name="pin" size={15} /></span>
+                        }
+                        if (chat.unread > 0) {
+                          <span class="count {chat.muted ? 'quiet' : ''}">chat.unread > 99 ? "99+" : chat.unread</span>
+                        }
+                      </span>
+                    </span>
+                  </span>
+                </a>
+                </div>
+                <button class="more" aria-label="Chat options" onClick=((event: MouseEvent) => openMenu(event, chat.id))>
+                  <Icon name="more" size={18} />
+                </button>
+                if (menuFor === chat.id) {
+                  <div class="menu" role="menu" onClick=((event: MouseEvent) => event.stopPropagation())>
+                    <button role="menuitem" onClick=(() => toggle(chat, 'pinned'))><Icon name="pin" size={17} />chat.pinned ? "Unpin chat" : "Pin chat"</button>
+                    <button role="menuitem" onClick=(() => toggle(chat, 'muted'))><Icon name="mute" size={17} />chat.muted ? "Unmute" : "Mute notifications"</button>
+                    if (chat.unread > 0) {
+                      <button role="menuitem" onClick=(() => readChat(chat))><Icon name="checks" size={17} />"Mark as read"</button>
+                    }
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+
+          if (shown.length === 0 && searched === '') {
+            <div class="nothing">
+              if (inbox.length === 0) {
+                <p>"No chats yet."</p>
+                <a class="button" route-to="/people">"Find people to chat with"</a>
+              } else {
+                <p>"Nothing matches."</p>
+              }
+            </div>
+          }
+
+          if (searched.length >= 2) {
+            <section class="results">
+              <h2>"Messages"</h2>
+              if (results.length === 0) {
+                <p class="muted-text none">"No messages contain “{searched}”."</p>
+              } else {
+                for (const result of results) {
+                  <button key={result.id} class="result" onClick=(() => openResult(result.chatId))>
+                    <span class="result-top">
+                      <strong>titles.get(result.chatId) ?? 'Chat'</strong>
+                      <time>listTime(result.createdAt, clock.now)</time>
+                    </span>
+                    <span class="result-text">
+                      result.sender.id === me.id ? "You: " : "{result.sender.name.split(' ')[0]}: "
+                      result.text
+                    </span>
+                  </button>
+                }
+              }
+            </section>
+          }
+        </Group>
+      </div>
+
+      if (creatingGroup) {
+        <NewGroupDialog onClose=(() => (creatingGroup = false)) />
+      }
+    </div>
+  );
+}
+
+<style>
+  .chat-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 16px 10px 20px;
+
+    h1 {
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+  }
+
+  .actions {
+    display: flex;
+    gap: 4px;
+  }
+
+  .new {
+    background: var(--accent);
+    color: white !important;
+  }
+
+  .new:hover {
+    background: var(--accent-strong) !important;
+  }
+
+  .search {
+    padding: 0 16px 10px;
+  }
+
+  .clear {
+    display: grid;
+    place-items: center;
+    color: var(--ink-3);
+  }
+
+  .filters {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 10px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    font-weight: 600;
+    background: var(--surface-3);
+    color: var(--ink-2);
+    transition: background 0.15s, color 0.15s;
+  }
+
+  .chip[aria-selected='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .chip-count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 18px;
+    background: var(--accent);
+    color: white;
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 8px 12px;
+  }
+
+  .rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .row-wrap {
+    position: relative;
+  }
+
+  .slider {
+    position: relative;
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .swipe-actions {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 216px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    visibility: hidden;
+  }
+
+  .slider.open .swipe-actions {
+    visibility: visible;
+  }
+
+  .swipe-action {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 3px;
+    color: white;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .act-pin {
+    background: #6366f1;
+  }
+
+  .act-mute {
+    background: #f59e0b;
+  }
+
+  .act-read {
+    background: var(--accent);
+  }
+
+  .row {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    text-decoration: none;
+    color: inherit;
+    background: var(--surface);
+    transition: background 0.12s, transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .row.revealed {
+    transform: translateX(-216px);
+    border-radius: 16px 0 0 16px;
+  }
+
+  .row:hover {
+    background: var(--hover);
+  }
+
+  .row.active {
+    background: var(--accent-soft);
+  }
+
+  .body {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .time {
+    flex: none;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+
+  .unread .time {
+    color: var(--accent);
+    font-weight: 650;
+  }
+
+  .preview {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink-3);
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    em {
+      font-style: normal;
+    }
+  }
+
+  .unread .preview {
+    color: var(--ink-2);
+  }
+
+  .sender {
+    color: var(--ink-2);
+  }
+
+  .ticks {
+    display: inline-block;
+    vertical-align: -3px;
+    margin-right: 3px;
+    color: var(--ink-3);
+  }
+
+  .ticks.read {
+    color: var(--accent);
+  }
+
+  .marks {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--ink-3);
+  }
+
+  .count {
+    min-width: 22px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 11px;
+    background: var(--accent);
+    color: white;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 22px;
+    text-align: center;
+  }
+
+  .count.quiet {
+    background: var(--ink-3);
+  }
+
+  .more {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    translate: 0 -50%;
+    display: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--ink-2);
+    box-shadow: var(--shadow-sm);
+  }
+
+  @media (hover: hover) {
+    .row-wrap:hover .more {
+      display: grid;
+    }
+
+    .row-wrap:hover .time {
+      visibility: hidden;
+    }
+  }
+
+  .menu {
+    position: absolute;
+    right: 12px;
+    top: calc(100% - 8px);
+    z-index: 10;
+    min-width: 200px;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    animation: pop-in 0.12s ease-out;
+
+    button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 9px;
+      text-align: left;
+      font-size: 14px;
+    }
+
+    button:hover {
+      background: var(--hover);
+    }
+  }
+
+  .nothing {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 40px 16px;
+    color: var(--ink-3);
+  }
+
+  .results {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+
+    h2 {
+      margin: 6px 12px 6px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+    }
+  }
+
+  .none {
+    padding: 8px 12px;
+    margin: 0;
+  }
+
+  .result {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    text-align: left;
+  }
+
+  .result:hover {
+    background: var(--hover);
+  }
+
+  .result-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+
+    time {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+  }
+
+  .result-text {
+    color: var(--ink-2);
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Shown on phones only: on a computer the address bar isn't in the way. */
+  .install-banner {
+    display: flex @760:none;
+    align-items: center;
+    gap: 10px;
+    margin: 0 12px 8px;
+    padding: 10px 6px 10px 12px;
+    border-radius: 16px;
+    background: var(--accent-soft);
+
+    img {
+      flex: none;
+      border-radius: 10px;
+    }
+  }
+
+  .install-button {
+    flex: none;
+    height: 34px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+
+  .install-text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    line-height: 1.3;
+
+    strong {
+      font-size: 14px;
+    }
+
+    small {
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+  }
+</style>

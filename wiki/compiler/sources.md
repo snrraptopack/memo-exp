@@ -21,6 +21,11 @@ All compiler paths below are under `packages/compiler/src/`.
 | `features/sources/flow-plan.ts` | Readiness along authored control flow: payload reads, guarded sites, lazy branches, patterns, `Group`/`suspend` elements, body builders and callback statements |
 | `features/sources/flow-dom.ts` | Emits that flow on fresh syntax: readiness inputs that keep the handle, builder steps, branch choices and lexical presentation |
 | `features/sources/reach.ts`, `reach.test.ts` | Which values can hold a handle or a pending marker, over the whole graph; readiness is emitted only for those ("Where readiness is emitted") |
+| `features/sources/places.ts`, `places.test.ts` | A part of a value (`others.user.name`), and what a name in a pattern gets of the whole ("Parts of values") |
+| `features/sources/origins.ts` | Every place in the code that gives a name its value |
+| `features/sources/fold-inputs.ts`, `fold-inputs.test.ts` | What a guard asks for, without what it need not ask twice |
+| `features/sources/reach-random.dom.test.ts` | Generated programs that must show the same with the proof and with every guard kept |
+| `features/sources/asked.dom.test.ts`, `given.dom.test.ts` | Pages followed step by step: how often a request is made, and what a function gets that is given one |
 | `features/sources/delivery.ts`, `delivery.test.ts` | The smaller `$fetch` for a module whose calls load with no body ("Delivery" below) |
 | `features/sources/actions.ts`, `actions.test.ts` | The non-GET contract: a `$fetch` action (or a facade around one) reached from setup or module scope is a compile error; callbacks are not calls |
 | `core/graph/model.ts`, `index.ts`, `rules.ts` | Readiness edges, separate from ordinary reactive dependencies |
@@ -31,7 +36,8 @@ Data runtime files used by the emitted code (`packages/data/src/`):
 | --- | --- |
 | `source-readiness.ts` | `WaitingSourceInputs`, `whenSourceInputs`, branch/switch choices, builder and binding readiness |
 | `source-presentation.ts` | `Group` policies and `suspend` regions on the runtime's detached-region coordinator |
-| `source-scope.ts` | Source ownership by the invoking component/helper frame, retained declarations, lazy module sources |
+| `source-scope.ts` | Source ownership by the invoking component/helper frame, retained declarations, lazy module sources, requests made where they are used (`askSource`) |
+| `asking.ts` | Who asks for a request, and what each has asked for already ("A request made where it is used") |
 | `source-effects.ts` | Effects whose source inputs wait, on the runtime's scheduling and cleanup |
 | `transparent-actions.ts` | An awaited action returns the request the engine already dispatched |
 
@@ -80,12 +86,32 @@ body builders can change it during replay. See [snapshots](state-and-derived.md#
 Compiled reads report a source dependency through `trackSourceRead`
 (`packages/data/src/transparent.ts`) under one of two keys. `$track` getters and
 `sourceStatusInput` read the status key, bumped on every transition. Payload
-reads and readiness checks read the payload key, bumped unless the transition
-only moved the request's progress (`statusOnly`: same data, error and
-readiness, with a changed status, pending, refreshing or streaming flag). A
-notification that changes nothing visible is an in-place write and counts as a
-payload change. Before 2026-10-27 one key served both, so starting a refresh
+reads and readiness checks read the payload key, bumped unless data, error and
+readiness are as they were (`statusOnly`). An in-place write leaves the same
+object, so it says that it is one: `written` is another value after it
+(`fetchResourceWritten`). Before 2026-10-27 one key served both, so starting a refresh
 re-derived `const view = { name: user.name }` and re-ran effects reading it.
+Until 2026-12-24 a notification that changed nothing was taken for a write. A live
+connection that opens again sends such ones, so each reader of its data ran again.
+
+Two kinds of reader follow less than the whole payload. A guard asks only whether the data is there,
+so an in-place write does not run it again (`ready`): what the guarded code reads, it follows itself.
+And a component that reads some fields of the data names them, `readSourceValue(chat, fields)`
+(`optimize.md`, "Read fields"). An edit made by the program is told with `notifyResolvedValueMutation`,
+and the runtime noted what it changed, so only the readers of that field hear of it (`seenInFields`).
+Any other write, as `mutate(…)` from a package, is told to them all.
+
+An answer equal to the data that is there leaves that data in place
+([same-data.ts](../../packages/data/src/same-data.ts)), so its readers do not run either.
+It is compared with the data as the app has edited it: an answer that undoes an edit
+is taken. Dates, maps and sets are looked into. Whatever cannot be seen for certain is taken as new,
+which costs a reader one more run and is never wrong: any other class of object, data in which one
+object stands in two places on one side only, an empty place in a list against `undefined`, and an
+object with a getter. No getter is called for this: the app has not asked for what it gives, and one
+that threw left the read refreshing for ever (until 2026-12-27).
+Known limit: uncompiled code that edits a source's data outside any observed call, with an
+edit nothing was told of, no longer shows by the next answer if that answer has the same edit.
+Tests: `packages/data/tests/same-data.test.ts`.
 
 A value's readiness (`sourceBindingInput`) counts a builder step's recorded
 waiting only while one of that step's sources is still unsettled. Two builders
@@ -99,6 +125,20 @@ A step that only may change a value makes it wait until the step has run once
 observation saw a run change it (`noteSourceChange`, passed to `emitMemos` as
 `observedChanges`). This is the reference's `mayChange` (2026-10-27, source
 generator seed -25242095).
+
+**A string does not wait for a call it is only given to** (2026-12-24). In
+`const visible = filter(products, search)`, with `filter` imported and `products` loading,
+`search` waited too, as the call might have changed it. So the search field over a list was
+away until the list had loaded, and with it the "All" chip that shows the category. Nothing can
+change a string, a number, a boolean, `null` or `undefined` that it is given, so for a step in `possible`
+such a value is ready at once (`isChangeable` in `source-readiness.ts`). Whether it is one is
+only known at run time, so the check is there. An array, an object or a function waits as before.
+
+One kind of possible step can do more: a callback passed to unknown code may give the binding another value,
+`run(settings.on, () => { count = 5; })`. The compiler tells these apart (`BodyBuilder.reassigns`) and lists them in the
+readiness cell as `reassigns`; for them the number waits too. Cells without such a step do not have the field.
+The reference does the same for what it is given (`isChangeable` in `reference/runtime.ts`); it has never traced a
+callback given to unknown code, so that part is pinned by `plan.test.ts` and `transparent.test.ts`.
 
 The reference tracks a memo's initializer separately from its slot value
 (`MemoSlot.initializer`): a later body write can replace a `Waiting` value while
@@ -165,6 +205,19 @@ To keep emitted source-flow code compact without sacrificing soundness:
   `whenSourceInputs` guards and `callbackStatements` (`sourceBuilderWaiting`)
   inside those functions while keeping `readSourceValue` unwrapping and JSX
   guards intact.
+- `reach.ts` recognizes the configured `runtimePath` (`Resolved.runtimePath`)
+  alongside `@auwla/*`, and non-GET `$fetch` / server-function action facades.
+  Its syntactic classifiers are in `reach-helpers.ts`.
+- `planSourceSites` (`flow-plan.ts`) computes per-site source participation so
+  non-source sites inside a `sourceFlow` component skip `_siteComputation`,
+  `readPreparationScope`, and eager value slots, keep non-waiting intrinsic
+  elements inside component templates (`template.ts` `sourceElements`), unify
+  multi-site branches and `RenderValue` programs, and unlock compiler
+  optimizations (`called-functions`, `handler-reads`, `inert-locals`,
+  `primitive-values`, `row-lists`, unified `_sync`) for `sourceFlow` modules.
+  The program for views and the one for text both ask `sourceOf`
+  (`core/emit/sites.ts`) whether a site waits. They must agree: a leaf component
+  written in place has no function of its own left to call.
 
 Phase 8 is built (2026-10-27). General source flow (module, helper and callback
 creation, reassignment, patterns, lazy statements and branches, builders,
@@ -529,10 +582,86 @@ does not import `internal`; the reference has no such rule and no case exercises
 `reach.test.ts` ("hands a request whole to the runtime's own functions") and vite's
 `optimistic-built.test.ts`, a production build clicked in a browser.
 
+### Names and paths (2026-12-30)
+
+    function Card(props) { return <b>{props.count + 1}</b>; }
+    … <Card count={count} />        // `count` is a request
+
+A component gets the request itself as an attribute, so `props.count` can be one as much as the name `count` can. The rule is
+that **a path is read as a name is read**. Where the code uses what is at the path, it is written `readSourceValue(props.count)`,
+and the guard around it lists the path. Before, only a longer path was read through (`props.user.name`), and `props.count` alone
+gave the request: `[object Object]`, or a condition that was always true.
+
+A path stays as it is where its value only moves on, since whoever gets it reads it (`movesOn`, `classify.ts`): it gets a name
+(`const user = props.user`), it is returned, a component or `$track` is given it, a member is read of it. A condition moves on
+what it picks. So `const user = props.user; $track(user).pending` works before the data is there, as it does for a declared
+request (`pathUse`).
+
+Only a path at which a request itself can stand is written so (`SourceReach.requestPaths`). Where only a marker can be there, the
+guard has waited for it already. And a path that could hold one only because unknown code may give anything is left alone, since
+that is every path of an app.
+
+Cases: `tests/cases/sources.paths.test.ts`, 54 ways to read or hand on a path. 48 failed before.
+
+### What is shown by itself (2026-12-30)
+
+    {open ? <Form /> : user.name}
+    return user.name;
+
+Data that waits is shown by its boundary (`presentSourceValue`): the pending policy, then the data or the error policy. Only
+what stood in `{…}` as a whole had that, and a guard. But a conditional with markup in it evaluates its test and each of its arms
+by itself, and a component can return data without markup around it. The page crashed there while the request loaded ("read before it
+committed"), or showed `[object Object]`.
+
+So `flow-plan.ts` gives a guard and a boundary to everything the page shows by itself (`show`, `choose`):
+
+- a JSX child;
+- what a component returns, in each of its returns;
+- in a condition that holds markup, each value that an arm gives. Its tests get a guard alone.
+
+The guard around a whole condition covers its parts, so inside that one theirs are left out (`unwrapNestedBranchTests`, `flow-dom.ts`).
+
+Cases: `tests/cases/sources.chosen.test.ts`. 27 of its 28 failed before.
+
+### A request made where it is used (2026-12-30)
+
+    <p>{$fetch('/me').name}</p>
+    const load = (id) => $fetch('/users/' + id);   …   {load(3).name}
+
+A declaration keeps its request by its place in the code, and moves it to another address when its inputs change
+(`retainSourceValue`). A request in the markup has no such place. The render that makes it runs again after the answer, and
+then asks again. With the answer in the cache that was invisible, but a request that had failed was made anew by the render that
+should have shown the failure, without end, and a `$read(promise)` froze the page.
+
+So whoever asks, the component or the module, keeps what it asked for (`askSource`, `asking.ts`). It gets the same request when it asks
+for the same thing again, a failed one too. A new try comes from `retry`, a handler, an effect or a new component. The request
+ends with its component, a live or streamed one as well.
+
+`cache: false` says to ask each time, and `$read(load())` makes another promise each time. Both ask again whenever the render runs.
+Give such a request a name: a declaration asks once.
+
+A function called for a declaration (`const user = load(3)`) makes the declaration's own request, which nobody else may hold, or
+moving it would move theirs. Until the declaration has its request, making it can stop at another one it needs
+(`$fetch('/user/' + me().id)`). What it asked for on the way is kept for the next try (`declaredValue`, `source-scope.ts`).
+
+Cases: `asked.dom.test.ts`, which counts the requests, and `tests/cases/sources.asked.test.ts`.
+
+### A module's request that needs another one (2026-12-30)
+
+    export const me = $fetch('/me');
+    export const team = $fetch('/teams/' + me.teamId);
+
+`team` can only be made once `me` has its data. Its description (`describeSourceValue`) now says what it waits for, so a reader of
+`team` waits for `me`, and fails with it. It crashed before. When `me` changes, the next reader of `team` has it made again from
+the new data, and it moves there as a component's declaration does (`followInputs`, `transparent-module.ts`).
+
 ## Where to add things
 
 - A new kind of source: one recognizer in `classify.ts`. Readiness follows from
   the graph and needs no new code.
+- A new way to get at a part of a value: `places.ts` when it is a pattern, `#holdsAt` and `#partOfNameHolds` in `reach.ts` when
+  it is an expression, with a case in `tests/cases/sources.parts.test.ts`.
+- A new place where the page shows a value: `show` or `choose` in `flow-plan.ts`.
 
 ## Where readiness is emitted
 
@@ -585,14 +714,9 @@ may wait, and two flags for unknown code. A binding may hold one when:
 - its initializer is a guarded root that reads such a binding or runs a function
   that waits (the guard returns the marker);
 - a statement that builds it may wait (`BodyBuilder.waits`): it has a readiness cell;
-- it is a parameter, and some known call or JSX attribute passes such a value.
-  A component's props object also carries attribute values as they are, so a
-  path through props, an alias of props or a helper given props is followed.
-  So is a path through an object or array literal holding such a value:
-  `const box = { user: $read(…) }` makes `box.user.name` wait on the path
-  `['user', 'name']`, and `box[0]` names its key as `box.user` does. A path stops at
-  the first key it cannot name (`box[i]`). Before this, readiness never listed `box`,
-  and the read threw before the source committed;
+- it is a parameter, and some known call or JSX attribute passes such a value. An argument that is a
+  name or a path is read first, so the function gets the data, unless it takes the request itself (`#given`);
+- it is a part of a value that holds one there ("Parts of values" below);
 - it is an exported function's parameter, an import from outside the graph, or
   a captured default (assumed);
 - it comes from unknown code (a host call result, a callback parameter, a payload
@@ -678,6 +802,40 @@ nor collect waiting from what it runs. Retained declarations
 (`retainSourceValue`) keep every input: that list is the request's identity.
 `eval` or `with` anywhere in the graph keeps everything.
 
+### Parts of values (2026-12-30)
+
+    function Card({ at, ...others }) { return <Inner {...others} />; }
+    const held = { one: a, two: b };   const { one, ...left } = held;
+
+An object, a list, the props or the arguments of a function can hold a request in one of their parts. That is no fact of the proof
+but a question to it: can a request stand at `left.two` (`#holdsAt`, `#nameHoldsAt`)? The question goes from the code that reads
+the part back to the value it was put in, wherever that is: through names, patterns, rests, copies (`{ ...props }`), array methods,
+what functions return, and the attributes of each `<Card …>` in the graph. `places.ts` says which part of the whole each name
+is, and `origins.ts` where a name got its value. Before, the proof followed only a path through the props or a literal, and
+everything else was blank, `[object Object]` or a crash.
+
+Four rules keep the questions right and cheap:
+
+- **They ask for one of two things** (`Wanted`). A guard has to know of a request or a marker (`either`). Whether to write
+  `readSourceValue` depends on the request alone, as no guard keeps a request to itself.
+- **A name in a literal counts for its data.** In `style={{ color }}` or `keep({ user })` the name is read, so what is held there is
+  what its data can hold, and not the request (`inside`, `places.ts`). Before that rule, one waiting attribute in a literal made
+  every value of the app that comes from unknown code a possible request.
+- **An answer stays.** "Yes" stays for good, since facts only grow. "No" stays until there is a new fact (`Visited`). A
+  component that shows itself (`<Tree node={props.node.next} />`) asks for a longer path each time, and after eight long ones
+  the question is for all that is in the value.
+- **Only modules that a render can get a value from take part** (`modulesOfRenders`). An app's server code is most of its graph.
+- **A route's page is given what its elements say** (`givenOutside`, `core/resolve`). In a browser build the router loads the page
+  with the `import()` that the compiler writes in its route table. An `import()` opens a module to code outside the graph, so anything could
+  be in the page's props: `me.name` in a literal could hold a request, and with it every value from unknown code in the app. Kasa's
+  browser build had both flags set for that alone, while its server build had none. Without them its native bundle is 107 kB
+  smaller, and a row of a chat makes 5,984 calls instead of 7,468 while it scrolls in.
+
+For Kasa the whole proof takes 240 to 280 ms, about as long as before.
+
+Cases: `tests/cases/sources.parts.test.ts`, and `given.dom.test.ts` for a condition that asks a function in the props.
+`incremental.test.ts` has an edit in one file that changes what a component in another gets.
+
 ### An app with server functions (2026-12-26)
 
 In `bench/meta-frameworks`, one server function in an app gave every component readiness, and a page of
@@ -734,10 +892,16 @@ whole and then holds what `user` gave, not the request.
 **The row's own guard needs no evaluation of its own** when nothing in it waits by itself: the one around
 `map` hears it (`SourceFlowPlan.rows`, `whenRowInputs`).
 
-**A branch asks only for what is not settled before it is chosen** (`foldBranch`): `row.id === edit.id ?
+**A branch asks only for what is not settled before it is chosen** (`fold-inputs.ts`): `row.id === edit.id ?
 edit.name : row.name` waits for `edit` once, and `ready ? list.a : list.b` for `list`, with no choice made
 ahead. Where the test waits, what both arms read still waits after it, so that a failure only they can meet
 is not shown sooner.
+
+There is a difference between what the guard lists and what is ready. In `{(a.ok ? b.name : c.name) + a.name}` the guard lists `a`
+beside the condition, but it looks at its list only once it has read all of it, and by then it has run the condition's test. So the test
+has to ask for `a` itself. It was left out as "asked for already" until 2026-12-30, and the page crashed while `a` loaded. A `switch` case that is
+fallen through to doesn't have its test run, so it no longer waits for what that test reads.
+Tests: `fold-inputs.test.ts`, `tests/cases/sources.conditions.test.ts`.
 
 `reach-random.dom.test.ts` compiles generated programs beside a module with `eval`, which keeps every guard,
 and compares the page before and after each answer, in any order, after a failure and after a click. 1,900
@@ -763,14 +927,43 @@ Some reads reach a source by a path no input names: a computed key (`queries[tab
 field (`store.user.name`), a `Map` (`map.get('user').name`), a call (`sources[0]().name`, where the
 helper returns a waiting marker). The guard's inputs cannot list that source, so the read reaches
 the transparent handle and throws `UnresolvedDataReadError` (or the source's failure, or
-`readSourceValue` meets the marker). The guard runs the computation through `computeOrWait`
-(`packages/data/src/source-readiness.ts`), the one runtime `catch` (`../decisions.md`,
+`readSourceValue` meets the marker). The guard catches it (`onUnresolvedRead`,
+`packages/data/src/source-readiness.ts`), the one runtime `catch` (`../decisions.md`,
 2026-11-11): such an error carries its sources, the computation waits for them as for a named input,
-and what the code left open is restored as after an authored `try` (`captureBuildScope`). Any other
+and what the code left open is restored as after an authored `try` (`tryBuildScope`). Any other
 error is rethrown. Before, these crashed while the source loaded. The reference's `$when` catches
 its own not-ready error the same way, and reads through a call's result with `$value`. Cases:
 `tests/cases/sources.unnamed.test.ts`; the rethrow, which the harness cannot expect, in
 `features/sources/unnamed.dom.test.ts`.
+
+**A statement that builds a value waits the same way.** `if (peer !== null) status = lastSeenText(peer.seen);`
+is handed to `runSourceBuilder` as a function, which runs it in the same guard (`whenSourceInputs`). When the helper reads
+something still on its way, the values the statement builds wait for that too, and it runs again from their
+declarations, so a loop that had pushed some rows does not push them twice. A statement that declares a `var` is
+the exception: a function would keep the `var` to itself, so it waits for the sources it names only.
+
+**The test of a condition has a catch of its own.** A guard runs it before the code it guards, to know which arm to wait for, and so
+outside that code's catch. In `{user().ok ? a.name : b.name}` it threw while the user loaded. Now the condition waits for what its test met
+(`sourceBranchInputs`, `sourceSwitchInputs`, 2026-12-30).
+
+**What the compiler unwraps, it also counts as a read that may wait.** `at + settings.get('zone').name` reads
+through a value that may be a request (`memberObjects`), so the function around it may wait, and so does its caller
+(`#readsHeld`, `reach.ts`). The two must ask the same question: a read that is unwrapped but not guarded throws.
+
+### What a guard that waits for nothing costs (2026-12-30)
+
+Nearly every guard waits for nothing, and a row of a chat went through a hundred of them. On the native target the page
+runs in an interpreter, where a call costs about as much as thirty plain steps. A guard of two values made 23 calls and now
+makes 11: its two closures, one question for each value it is given and reads, and three of ours. So on this path
+(`whenSourceInputs`, `readSourceValue`, `tryBuildScope`):
+
+- a question is a field or a set read in place (`knownSourceObjects`, `sourceOrigins`, `known.runtime`), and no function;
+- what a throw goes back to is read into variables, not captured in closures: which computation runs, how many compiled
+  calls are open, and how many observations have been opened (`MutationStore.opened`), as those that the throw left open
+  have a number from there on;
+- a statement (`runSourceBuilder`) goes through the same function, and needs no build frame of its own.
+
+Making a guard cheap is second best. The best is none, where nothing in it can wait ("Where readiness is emitted").
 
 ## Cases to test
 
@@ -875,6 +1068,21 @@ handler's write). 200 programs now pass.
 The first 25 atomic cases have both generated `reference/` and `compiled/` outputs
 under `tests/out/<case>/`. An old compile rejection leaves no compiled module;
 runtime and assertion failures retain the emitted code for inspection.
+
+## Known bugs
+
+Found on 2026-12-30 beside the fixes above, in this compiler and in the one before it. They are next once the list on the native
+target is done:
+
+- **A pattern inside the pattern of the props, on something that waits**: `function Card({ box: { name } })` with `box={request}`, or
+  `{ list: [first] }` with `list={[a, b]}`. JavaScript takes the marker apart as the function is called, before there is a guard. It stays blank
+  or throws `{} is not iterable`. `const { name } = props.box` in the body works. The way to close it: write such a pattern as that
+  declaration.
+- **A default that reads a request**: `function Card({ user, name = user.name })`, `const { name = a.name } = {}`. It throws while the
+  request loads. The same rewrite closes it.
+- **A request that a function gives, used as a value itself**: `{get('count') + 1}` with `const get = (key) => $fetch('/' + key)`. A member of it
+  is read (`get('user').name`), the request itself is not. A name for it works: `const count = get('count')`.
+- **`$read(load())` in the markup** makes another promise each time the render runs, and so asks without end. A declaration asks once.
 
 ## Known limits of the reference
 

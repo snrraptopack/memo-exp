@@ -1,0 +1,72 @@
+# What Xcode's project is made of (https://github.com/yonaskolb/XcodeGen).
+name: Host
+options:
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  Lynx:
+    url: https://github.com/lynx-family/lynx-spm.git
+    # The version of `../android/app/build.gradle.kts`.
+    exactVersion: 4.3.0
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      # The app's page and settings (`bundle.ts`).
+      - path: Page
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Lynx
+        product: Lynx-Framework
+      - package: Lynx
+        product: LynxService-Image
+      - package: Lynx
+        product: XElement-SVG
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.auwla.host
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # The classes made from Lynx's are in its own language, as Swift cannot reach what its headers leave out.
+        SWIFT_OBJC_BRIDGING_HEADER: App/Elements/Elements.h
+        # Lynx's elements tell of themselves as they load, and nothing in the app names them.
+        OTHER_LDFLAGS: "$(inherited) -ObjC"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Auwla
+        # Without it the app gets a small screen with black above and below.
+        UILaunchScreen: {}
+        # HTTPS only, except with a server on the Mac being developed on.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  Look:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Look]
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.auwla.host.look
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  Host:
+    build:
+      targets:
+        Host: all
+        Look: [test]
+    test:
+      targets: [Look]

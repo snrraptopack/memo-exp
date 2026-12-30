@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bell in the phone's status bar. Android takes only its shape, and colors it by itself. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,3 C8.7,3 6,5.7 6,9 V14 L4,17 V18 H20 V17 L18,14 V9 C18,5.7 15.3,3 12,3 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,19.5 H14 C14,20.6 13.1,21.5 12,21.5 C10.9,21.5 10,20.6 10,19.5 Z" />
+</vector>

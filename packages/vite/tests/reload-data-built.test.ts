@@ -20,6 +20,7 @@ const FILES: Record<string, string> = {
   'src/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   'src/session.ts': `import { whoAmI } from '#server-functions';\nexport const me = whoAmI();`,
   'src/App.tsx': `import { reloadData } from '@auwla/data';
+import { navigate } from '@auwla/router';
 import { getCookie } from '@auwla/server';
 import { signIn, whoAmI, liveName } from '#server-functions';
 import { me } from './session';
@@ -46,8 +47,14 @@ export function App() {
     await signIn('ben');
     reloadData();
   }
+  async function switchAndGo() {
+    await signIn('ben');
+    reloadData();
+    navigate('/', { replace: true });
+  }
   return <main>
     <button data-switch onClick={switchAccount}>Switch</button>
+    <button data-switch-go onClick={switchAndGo}>Switch and go</button>
     <Shell route="/" />
   </main>;
 }`,
@@ -105,7 +112,11 @@ async function text(page: Page, selector: string): Promise<string | null | undef
 }
 
 describe('reloadData after signing in as someone else', () => {
-  it.skipIf(chrome === undefined)('shows the person signed in now everywhere, without a page load', async () => {
+  // The page shown is where most apps go after signing out: `reloadData(); navigate('/', { replace: true })`.
+  it.skipIf(chrome === undefined).each([
+    ['', '[data-switch]'],
+    [' as the app goes to the page it is on', '[data-switch-go]'],
+  ])('shows the person signed in now everywhere, without a page load%s', async (_when, button) => {
     const page = await browser!.newPage();
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(String(error)));
@@ -129,7 +140,7 @@ describe('reloadData after signing in as someone else', () => {
       await page.evaluate(() => { (window as unknown as { marker: boolean }).marker = true; });
 
       const clicked = Date.now();
-      await page.click('[data-switch]');
+      await page.click(button);
       await shows('ben');
       // The live read opened a new connection as the new person at once, rather than being refused
       // on the old one (403) and waiting to reconnect.

@@ -54,6 +54,8 @@ export interface SourceUses {
   readonly status: Set<Node>;
   /** Values moved on whole: they wait for a `Waiting` value, never for a source. */
   readonly passed: Set<Node>;
+  /** Paths (`props.user`) read where they stand, which give the payload as a name does. */
+  readonly paths: Set<Node>;
 }
 
 /** Independent parameter-flow proof for the reference, before any AST edits. */
@@ -165,7 +167,18 @@ export function sourceUses(module: Module): SourceUses {
     return ordinary;
   };
 
-  const result: SourceUses = { raw: new Set(direct), status: new Set(), passed: new Set() };
+  const result: SourceUses = { raw: new Set(direct), status: new Set(), passed: new Set(), paths: new Set() };
+
+  // A path is a name for what it leads to.
+  for (const path of findAll(module.program, 'MemberExpression')) {
+    const use = examine(module, path, new Set());
+
+    if (use.raw) result.raw.add(path);
+    else if (readsAtPath(module, path)) result.paths.add(path);
+
+    if (use.passed || namesPath(module, path)) result.passed.add(path);
+    else if (!use.payload) result.status.add(path);
+  }
 
   for (const reference of module.references) {
     if (reference.inTypePosition || reference.isWrite) {
@@ -196,6 +209,80 @@ export function sourceUses(module: Module): SourceUses {
   }
 
   return result;
+}
+
+/** `const user = props.user`. */
+function namesPath(module: Module, path: Node): boolean {
+  let value = path;
+  let parent = module.parentOf(value);
+  while (is.ParenthesizedExpression(parent) || is.TSAsExpression(parent) || is.TSNonNullExpression(parent) || is.TSSatisfiesExpression(parent)) {
+    value = parent;
+    parent = module.parentOf(value);
+  }
+  return is.VariableDeclarator(parent) && parent.init === value && is.Identifier(parent.id);
+}
+
+/**
+ * Whether the code uses what is at `path` right there. It does not where that moves on: it gets a name, it is returned or
+ * awaited, a component is given it. Nor where the path is written, or a call or a longer path starts with it.
+ */
+function readsAtPath(module: Module, path: Node): boolean {
+  let value = path;
+
+  for (const parent of module.ancestors(path)) {
+    if (parent === path) continue;
+
+    switch (parent.type) {
+      case 'ParenthesizedExpression':
+      case 'TSAsExpression':
+      case 'TSNonNullExpression':
+      case 'TSSatisfiesExpression':
+      case 'ChainExpression':
+        break;
+      case 'ConditionalExpression':
+        if (parent.test === value) return true;
+        break;
+      case 'LogicalExpression':
+        if (parent.left === value) return true;
+        break;
+      case 'SequenceExpression':
+        if (parent.expressions.at(-1) !== value) return false;
+        break;
+      case 'VariableDeclarator':
+      case 'ReturnStatement':
+      case 'ArrowFunctionExpression':
+      case 'AwaitExpression':
+      case 'ExpressionStatement':
+      case 'ExportDefaultDeclaration':
+      case 'UpdateExpression':
+      case 'ArrayPattern':
+      case 'RestElement':
+      case 'AssignmentPattern':
+        return false;
+      case 'UnaryExpression':
+        return parent.operator !== 'delete' && parent.operator !== 'void';
+      case 'AssignmentExpression':
+        return parent.right === value && !(is.Identifier(parent.left) && ['=', '&&=', '||=', '??='].includes(parent.operator));
+      case 'MemberExpression':
+        return parent.object !== value;
+      case 'CallExpression':
+      case 'NewExpression':
+        return parent.callee !== value;
+      case 'ForOfStatement':
+      case 'ForInStatement':
+        return parent.right === value;
+      case 'Property':
+        return parent.key === value || !is.ObjectPattern(module.parentOf(parent));
+      case 'JSXExpressionContainer':
+        return !forwardedAttribute(module, parent);
+      default:
+        return true;
+    }
+
+    value = parent;
+  }
+
+  return true;
 }
 
 /** `name = value`, `return value` from a `$forms` action, or that action's arrow body. */
@@ -316,10 +403,12 @@ export function readsWithPaths(
   const readsOf = (root: Node, skip: Node[]) => {
     const bindings = [...reads.inside([root], undefined, skip)].filter(keep);
     const elements = bindings.map((binding) => statusInput(binding, readOf(binding), [root], rawUses, reads, skip));
-    for (const { binding, path } of reads.paths(root, skip)) {
+    for (const { binding, path, end } of reads.paths(root, skip)) {
       if (!keep(binding)) continue;
       const keys = b.ArrayExpression({ elements: path.map(stringLiteral) });
-      elements.push(runtimeCall('$path', [readOf(binding), keys]));
+      const input = runtimeCall('$path', [readOf(binding), keys]);
+      elements.push(rawUses.passed.has(end) ? runtimeCall('$passed', [input])
+        : rawUses.status.has(end) ? runtimeCall('$sourceState', [input]) : input);
     }
     return elements;
   };
@@ -381,7 +470,10 @@ function branchInputs(branch: Branch, readsOf: ReadsOf, scope: Node): Expression
       properties: [
         property('readTest', switchCase.test ? inputs(switchCase.test) : nullLiteral()),
         property('test', switchCase.test ? thunk(switchCase.test) : nullLiteral()),
-        property('readBody', inputs(switchCase)),
+        // Its statements only: a case that is fallen through to is not tested.
+        property('readBody', thunk(b.ArrayExpression({
+          elements: switchCase.consequent.map((statement) => b.SpreadElement({ argument: inputsOf(statement, readsOf, scope) })) as never,
+        }))),
         property('ends', booleanLiteral(endsCase(switchCase.consequent))),
       ],
     }));
@@ -498,7 +590,7 @@ function hasOptionalLink(node: Node): boolean {
  * and private names cannot be passed around, so those chains stay as written:
  * their receivers are not unwrapped, which never changes plain JavaScript.
  */
-function unwrapOptionalChain(module: Module, chain: Extract<Node, { type: 'ChainExpression' }>): void {
+function unwrapOptionalChain(module: Module, chain: Extract<Node, { type: 'ChainExpression' }>, rawUses: SourceUses): void {
   const parent = module.parentOf(chain);
 
   if (is.UnaryExpression(parent) && parent.operator === 'delete') {
@@ -541,8 +633,9 @@ function unwrapOptionalChain(module: Module, chain: Extract<Node, { type: 'Chain
 
   // A chain wrapping a plain call prints as that call.
   const rewritten = runtimeCall('$chain', [current as Expression, b.ArrayExpression({ elements: links })]);
+  const read = rawUses.paths.has(chain.expression) ? runtimeCall('$value', [rewritten]) : rewritten;
 
-  chain.expression = rewritten as typeof chain.expression;
+  chain.expression = read as typeof chain.expression;
 }
 
 // ---------------------------------------------------------------------------
@@ -984,7 +1077,7 @@ class ModuleMemos {
  *   awaits or yields, where JavaScript already waits);
  * - a JSX child or attribute not already handled by a component waits;
  * - every other read of a binding becomes `$value(x)`, except writes and status
- *   reads.
+ *   reads, and so does a path that is read where it stands.
  */
 export function prepareModuleReads(
   module: Module,
@@ -1001,7 +1094,7 @@ export function prepareModuleReads(
   // An optional chain cannot be split by a call around its receiver, so a
   // chain that needs this runs link by link through `$chain` instead.
   for (const chain of findAll(module.program, 'ChainExpression')) {
-    unwrapOptionalChain(module, chain);
+    unwrapOptionalChain(module, chain, rawUses);
   }
 
   // A call can return a handle too (`map.get('user').name`, `sources[0]().name`), which compiled
@@ -1013,6 +1106,11 @@ export function prepareModuleReads(
   }
 
   walk(module.program, {
+    MemberExpression(node, ctx) {
+      // A copy, since what takes a node's place is visited too. The test of a condition stands in two places (`$branch`).
+      if (rawUses.paths.has(node)) ctx.replace(runtimeCall('$value', [{ ...node }]));
+    },
+
     ReturnStatement(node) {
       const expression = node.argument;
       const owner = enclosingFunction(module, node);
@@ -1024,6 +1122,14 @@ export function prepareModuleReads(
       if (suspends) return;
 
       node.argument = waitForExpression(expression, readsOf);
+    },
+
+    // `const Card = ({ user, open }) => open ? <Form /> : user.name;`: a component with no body for `ComponentRewrite`.
+    ArrowFunctionExpression(node, ctx) {
+      const { body } = node;
+      const named = is.VariableDeclarator(ctx.parent) && is.Identifier(ctx.parent.id) && /^[A-Z]/.test(ctx.parent.id.name);
+      if (!named || is.BlockStatement(body) || is.JSXElement(body) || is.JSXFragment(body)) return;
+      if (findAll(body, ['JSXElement', 'JSXFragment']).length > 0) node.body = waitForExpression(body, readsOf);
     },
 
     JSXExpressionContainer(node, ctx) {

@@ -16,7 +16,7 @@ export function analyzeFrontend(
   let parsed = Object.entries(modules).map(([path, source]) => {
     const cached = parseCache?.get(path);
     if (cached !== undefined && cached.source === source) return cached.module;
-    const result = parseModule(path, source, options.languages);
+    const result = parseModule(path, source, options.languages, options.runtimePath);
     parseCache?.set(path, { source, module: result });
     return result;
   });

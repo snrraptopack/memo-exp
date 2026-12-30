@@ -2,9 +2,10 @@
 import type { CoreRouteRuntime } from './runtime';
 import type { RouteEnvironment } from './route-environment';
 import type { RouteHistory } from './history';
-import type { ScrollCoordinator } from './scroll';
+import type { ScrollCoordinator, ScrollCoordinatorOptions } from './scroll';
 import type { PageAnnouncer } from './announce';
 import type { RouteBrowserHost, RouteHostContext } from './route-host';
+import type { MarkedPage } from './waiting';
 import type {
   NavigateOptions, NavigationType, RouteMatch, RouteNavigation,
   RouteNavigationEvent, RouteNavigationLocation, RouteNavigationResult,
@@ -17,6 +18,8 @@ export interface PreparedRouteNavigation {
   readonly options: Pick<NavigateOptions, 'replace' | 'state'>;
   readonly navigation: RouteNavigation;
   readonly redirects: number;
+  /** The browser has played this step itself, as Safari does for a swipe back: the app plays nothing more. */
+  readonly isSeen?: boolean;
 }
 
 export type RouteNavigationPreparation = PreparedRouteNavigation |
@@ -64,11 +67,14 @@ export interface RouteControlContext {
   finishNavigation(navigation: RouteNavigation, redirects: number,
     preparation?: AbortController, preparingAlready?: boolean): RouteNavigationResult;
   commitNavigation(next: URL, options: PreparedRouteNavigation['options']): void;
-  /** Plugin hooks: install optional scroll, browser host, or announcer capabilities synchronously. */
-  installScrollCoordinator?(create: (policy: () => import('./scroll-policy').ScrollPolicy | undefined) => ScrollCoordinator): void;
+  /**
+   * Plugin hooks: install optional scroll, browser host, or announcer capabilities synchronously. Each gives how to make
+   * one, and the engine makes it for the page this router drives, which is none for a host with its own (`page`).
+   */
+  installScrollCoordinator?(create: (options: ScrollCoordinatorOptions) => ScrollCoordinator): void;
   disableScrollRestoration?(): void;
   installBrowserHostFactory?(factory: (host: RouteHostContext) => RouteBrowserHost): void;
-  installPageAnnouncer?(announcer: PageAnnouncer): void;
+  installPageAnnouncer?(create: (document: Document | undefined) => PageAnnouncer): void;
 }
 
 /** Private state bridge between the lean reactive route shell (`runtime.ts`) and `navigation-engine.ts`. */
@@ -77,6 +83,10 @@ export interface CoreRouteEngineHost {
   readonly controls: RouteControlContext;
   readonly environment: RouteEnvironment;
   readonly routeHistory: RouteHistory | undefined;
+  /** The browser page this router drives, or none. */
+  readonly browser: (Window & typeof globalThis) | undefined;
+  /** The page a host gives to be marked while another loads (`RouteRuntimeOptions.page`). */
+  readonly page: MarkedPage | undefined;
   readonly scrollEnabled: boolean;
   readonly browserHostMode: 'auto' | 'history' | 'navigation' | false;
   readonly url: URL;
@@ -91,6 +101,8 @@ export interface CoreRouteEngineHost {
   readonly waitingListeners: Set<() => void>;
   skipped: { readonly pathname: string; readonly routes: ReadonlySet<string> } | null;
   navigationId: number;
+  /** The reload the page is still to be built anew for, by the id of its navigation, or 0 (`runtime.ts`). */
+  renewalOwed: number;
   applicationPathname(pathname: string): string | null;
   requiredPathname(location: URL): string;
   applicationURL(href: string): URL;
@@ -108,17 +120,22 @@ export interface CoreRouteEngineHost {
     fromRouteHistory?: boolean,
   ): {
     readonly changed: boolean;
+    /** Whether every region was built anew with it (`renewalOwed`). */
+    readonly renewed: boolean;
     readonly previousPathname: string;
     readonly previousMatches: readonly RouteMatch[];
     readonly ready: Promise<void> | undefined;
   };
-  renewMatches(nextMatches: readonly RouteMatch[], nextParams: Readonly<Record<string, string>>): void;
+  /** Have these matches with a new identity for every region, so each is built anew. The caller emits. */
+  publishRenewed(prepared: PreparedRouteMatches): void;
   setWaitingReader(reader: () => RouteNavigationLocation | null): void;
   /** Release the tick-0 early link click listener once the permanent browser host is ready. */
   releaseEarlyClick(): void;
 }
 
 export interface AttachedNavigationEngine {
+  /** Whether a navigation or a reload is on its way to being published. */
+  readonly preparing: boolean;
   setLocation(href: string | URL, type?: NavigationType, nextState?: unknown, fromRouteHistory?: boolean): void;
   connect(): void;
   disconnect(): void;

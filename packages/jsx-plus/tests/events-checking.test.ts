@@ -235,6 +235,22 @@ describe('shared editor @event completions and hover (@auwla/jsx-plus/editor/eve
     expect(compLabels).toContain('debounce');
   });
 
+  it('says of .left and .right which one counts on this event', () => {
+    const said = (source: string, name: string) => {
+      const at = source.indexOf(`.${name}`);
+      const listed = eventCompletionsAt(source, at + 1)!.items.find(({ label }) => label === name)!;
+      return [eventHoverAt(source, at + 2)!.markdown, `${listed.detail} ${listed.documentation}`];
+    };
+    for (const text of said('<div @keydown.left={void 0} />', 'left')) {
+      expect(text).toContain("event.key === 'ArrowLeft'");
+      expect(text).toContain('Runs only for the left arrow key.');
+    }
+    for (const text of said('<div @pointerdown.right={void 0} />', 'right')) {
+      expect(text).toContain('event.button === 2');
+      expect(text).toContain('Runs only for the right mouse button.');
+    }
+  });
+
   it('shows hover docs for built-in modifiers and defers to TypeScript for custom or shadowed modifiers', () => {
     const source = [
       'export function App() {',

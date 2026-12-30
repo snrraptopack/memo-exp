@@ -802,7 +802,8 @@ What each gap consists of:
 - **Update.** Observing the handler's 1,000 `data[i].label += ' !!!'` writes costs
   about 9 ms here, about 9 µs per write. Each write allocates a property-key
   probe, a target object, a descriptor, two sets, an array and a generator,
-  and checks every shared root. Old sets a flag and notifies once after the
+  and checked every shared root (since December 2026 only those that hold the edited
+  object, see [handlers](handlers.md)). Old sets a flag and notifies once after the
   loop. Old's markDirtySubtree misses aliases held by other components, so the
   notification must stay. Its per-write cost need not. The routing proof's
   `getOwnPropertyDescriptor` per row and pass costs about 2 ms. The remaining
@@ -896,6 +897,51 @@ confirmed by an interleaved variant run before it lands. The order:
    differently. The delegation row's ~17 ms is therefore not fully recoverable.
    The shared listener saves the wrapper allocation, and `addEventListener` per
    row remains.
+
+## Read fields
+
+`optimize/read-fields.ts`, last in the order. A child follows only the fields it reads of what its
+parent hands it. A message in a chat is given the whole chat, for its members:
+
+```jsx
+function Bubble(props) {
+  const { message, chat } = props;
+  const sender = chat.members.find((member) => member.id === message.from);
+  return <p onClick={() => props.onView(message)}>{sender.name}: {message.text}</p>;
+}
+```
+
+Every message sent is an edit below that same chat. Followed as a whole, each bubble looked through
+all the messages for the edit, and ran again for it. The pass notes `{ members: 1 }` for `chat` and
+`{ message: { from: 1, id: 1, text: 1 }, chat: { members: 1 } }` for `props`
+(`ComponentPlan.readFields`); `1` is all there is. The emitter writes each set once per module, as a
+constant (`core/emit/read-fields.ts`), and hands it to whatever asks whether the value changed:
+
+| Asked by | With the fields |
+| --- | --- |
+| The component's mutation root (`handlers.md`) | walks and indexes those fields only, and is not told of a store to another field |
+| The receiver of props (`output.md`, "Props in the child") | `sameFields` compares the props that are read; `mutatedSince(value, seen, fields)` looks below them |
+| An effect's input (`effects.md`) | the same two questions |
+| A read of a request's data (`sources.md`) | `readSourceValue(chat, fields)` follows a version that an edit elsewhere in the data does not move |
+
+`onView` is in none of the sets: only the event handler reads it, when it runs, so a new arrow function
+from the parent is no change to the child. The child takes the new object of props either way.
+
+**Which object, which field.** An edit is noted with its object, its time and, for a store, its field
+(`stampField` in `runtime/src/mutation-clock.ts`), from the moment some reader names its fields. A setter, a
+deletion and a method call are edits of the whole object, and so is every store to an object with more
+than 32 stored fields, which is a table.
+
+**When a value counts as a whole.** It is handed on, spread, given to a child or a function, read by a
+computed name, taken with a rest, or asked by a method: `cart.total()` may read any field through
+`this`. The component's own object of props is the exception, as a parent's function has no use for the
+object it is handed in. At run time, an array, an instance of a class and an object with a getter among
+the fields count as a whole too, and what holds them still counts by its fields: of
+`chat.messages.length` the array is followed, and of the chat only `messages`.
+
+The pass leaves a component alone that names `arguments`, and a module with `eval` or `with`. Tests:
+`optimize/read-fields.dom.test.ts` (which components run, with the data in the component and loaded),
+`runtime/tests/root-fields.test.ts`.
 
 ## Repeated code
 

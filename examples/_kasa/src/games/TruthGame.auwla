@@ -1,0 +1,242 @@
+import type { Game, Play, TruthBoard } from './types';
+
+/** Take turns: choose truth or dare, then answer (or skip). */
+export function TruthGame({ game, board, play }: { game: Game; board: TruthBoard; play: Play }) {
+  let response = '';
+  const seat = game.seat;
+  const mine = game.status === 'active' && seat !== null && board.turn === seat && !board.ended;
+  const turnName = game.players[board.turn]?.name.split(' ')[0] ?? 'They';
+  let showAll = false;
+  const history = [...board.history].reverse();
+  const shown = showAll ? history : history.slice(0, 3);
+
+  async function answer(skip: boolean) {
+    const text = response.trim();
+    if (!skip && text === '') return;
+    await play(skip ? { skip: true } : { response: text });
+    response = '';
+  }
+
+  return (
+    <div class="truth">
+      if (!board.ended) {
+        if (board.current === null) {
+          if (mine) {
+            <p class="lead">"Your turn — pick one"</p>
+            <div class="picks">
+              <button class="pick truth-pick" onClick=(() => play({ choose: 'truth' }))><span>"🤫"</span>"Truth"</button>
+              <button class="pick dare-pick" onClick=(() => play({ choose: 'dare' }))><span>"🔥"</span>"Dare"</button>
+            </div>
+          } else {
+            <p class="lead">"{turnName} is choosing truth or dare…"</p>
+          }
+        } else {
+          <div class="card {board.current.kind}" key={board.current.prompt}>
+            <span class="tag">board.current.kind === 'truth' ? "Truth" : "Dare"</span>
+            <p>board.current.prompt</p>
+          </div>
+          if (mine) {
+            <textarea
+              class="field"
+              rows={3}
+              value=response
+              onInput=((event: InputEvent) => (response = (event.currentTarget as HTMLTextAreaElement).value))
+              placeholder={board.current.kind === 'truth' ? 'Your honest answer…' : 'Say how it went (send photos or voice notes in the chat!)'}
+              aria-label="Your answer"
+              maxlength={500}
+            />
+            <div class="actions">
+              <button class="button secondary" onClick=(() => answer(true))>"Skip 🐔"</button>
+              <button class="button" onClick=(() => answer(false)) disabled=(response.trim() === '')>"Send answer"</button>
+            </div>
+          } else {
+            <p class="muted-text center">"{turnName} is answering…"</p>
+          }
+        }
+        <p class="muted-text center small">"Turn {Math.min(board.played + 1, board.rounds)} of {board.rounds}"</p>
+      }
+
+      if (history.length > 0) {
+        <section class="log">
+          <h3 class="log-head"><span>"Answers"</span><span>board.history.length</span></h3>
+          <ol class="history">
+            for (const [index, entry] of shown.entries()) {
+              <li key={board.history.length - index}>
+                <span class="who">
+                  game.players[entry.seat]?.name.split(' ')[0]
+                  " · "
+                  entry.kind === 'skip' ? "skipped 🐔" : entry.kind
+                </span>
+                <span class="q">entry.prompt</span>
+                if (entry.response !== '') {
+                  <span class="a">entry.response</span>
+                }
+              </li>
+            }
+          </ol>
+          if (history.length > 3) {
+            <button class="more" onClick=(() => (showAll = !showAll))>showAll ? "Show less" : "Show all {history.length}"</button>
+          }
+        </section>
+      }
+    </div>
+  );
+}
+
+<style>
+  .truth {
+    display: grid;
+    gap: 12px;
+  }
+
+  .lead {
+    margin: 0;
+    text-align: center;
+    font-weight: 650;
+  }
+
+  .center {
+    text-align: center;
+    margin: 0;
+  }
+
+  .small {
+    font-size: 12.5px;
+  }
+
+  .picks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .pick {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 18px 10px;
+    border-radius: 20px;
+    font-size: 18px;
+    font-weight: 750;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    border: 2px solid transparent;
+    transition: border-color 0.12s, background 0.12s;
+
+    span {
+      font-size: 34px;
+    }
+  }
+
+  .truth-pick:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .dare-pick:hover {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+  }
+
+  .card {
+    padding: 18px;
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    animation: pop-in 0.22s ease-out;
+
+    p {
+      margin: 8px 0 0;
+      font-size: 18px;
+      font-weight: 650;
+      line-height: 1.35;
+    }
+  }
+
+  .tag {
+    padding: 3px 10px;
+    border-radius: 10px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-size: 12px;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .dare .tag {
+    color: var(--danger);
+    background: var(--danger-soft);
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .history {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+
+    li {
+      display: grid;
+      gap: 2px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      font-size: 14px;
+    }
+  }
+
+  .who {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    text-transform: capitalize;
+  }
+
+  .q {
+    color: var(--ink-2);
+  }
+
+  .a {
+    font-weight: 600;
+  }
+  /* Past rounds: the latest few, the rest on request, so the page doesn't keep growing. */
+  .log {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .log-head {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 4px;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .more {
+    justify-self: center;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--accent);
+  }
+
+  .more:hover {
+    background: var(--hover);
+  }
+</style>

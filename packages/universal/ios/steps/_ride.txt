@@ -1,0 +1,23 @@
+# Through the pages of Ride (`examples/_ride`), and out on a ride. What the steps are: `../Look/Look.swift`.
+wait 7
+picture 1-opened
+
+tap 0.5 0.907
+wait 2
+picture 2-second-tab
+tap 0.685 0.907
+wait 2
+picture 3-third-tab
+tap 0.316 0.907
+wait 2
+picture 4-first-tab
+
+# The lock slides open, and the ride begins.
+drag 0.12 0.543 0.45 0.543
+wait 2
+picture 5-unlocked
+tap 0.75 0.543
+wait 5
+picture 6-ride
+wait 4
+picture 7-riding

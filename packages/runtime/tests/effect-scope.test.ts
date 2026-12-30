@@ -123,6 +123,22 @@ it('clears an assigned ref owned before later setup fails', () => {
   runtime.dispose();
 });
 
+it('runs effects although an element with a ref never enters the page', async () => {
+  const { runtime, run } = fixture();
+  let version = 0, mounted = 0, runs = 0;
+  const key = {};
+  run(() => {
+    ownCleanup('owner', mountRef(document.createElement('div'), () => { mounted++; }));
+    registerEffect('effect', 'owner', () => { trackRead(() => version, version, key); runs++; }, { inputs: () => [] });
+  });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  expect([mounted, runs]).toEqual([0, 1]);
+  run(() => { version++; publishVersions([key]); });
+  await Promise.resolve();
+  expect(runs).toBe(2);
+  runtime.dispose();
+});
+
 it('detaches early cleanup while keeping owner cleanup in reverse order', () => {
   const { runtime, run } = fixture();
   const events: string[] = [];
@@ -134,5 +150,51 @@ it('detaches early cleanup while keeping owner cleanup in reverse order', () => 
     unregisterSubtree('owner');
     expect(events).toEqual(['first', 'second']);
   });
+  runtime.dispose();
+});
+
+// A native app's page has its own runtime, and a timer, an answer or a socket's message runs in none:
+// an effect that followed what they wrote never ran again there before 2026-12-28.
+it('an effect runs again in its own app, whoever writes what it reads', () => {
+  const { runtime, run } = fixture();
+  let version = 0;
+  const key = {};
+  const seen: number[] = [];
+  run(() => registerEffect('effect', 'owner', () => {
+    seen.push(trackRead(() => version, version, key));
+  }, { inputs: () => [] }));
+
+  version++;
+  publishVersions([key]);
+
+  expect(seen).toEqual([0, 1]);
+  runtime.dispose();
+});
+
+it('a condition around an effect is asked again in its own app, whoever writes what it reads', () => {
+  const { runtime, run } = fixture();
+  let isOn = false;
+  let version = 0;
+  const key = {};
+  const events: string[] = [];
+  const scope = run(() => createBuildScope());
+  run(() => createEffectScope('owner').watch(0, () => {
+    if (trackRead(() => version, isOn, key)) {
+      ownedEffect('site', [() => {
+        events.push('starts');
+        return () => events.push('ends');
+      }], () => []);
+    }
+  }, scope));
+  const set = (next: boolean) => {
+    isOn = next;
+    version++;
+    publishVersions([key]);
+  };
+
+  set(true);
+  expect(events).toEqual(['starts']);
+  set(false);
+  expect(events).toEqual(['starts', 'ends']);
   runtime.dispose();
 });

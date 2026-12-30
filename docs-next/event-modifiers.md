@@ -572,6 +572,34 @@ export function FilterBar() {
 }
 ```
 
+`activeFilter` is an old value until the pause is over. Someone who types and
+presses Enter at once is faster than that, so let Enter use `query`:
+
+```tsx
+// Not like this: Enter opens a result of the words before
+<input
+  bind=query
+  @input.debounce(250)={activeFilter = query}
+  @keydown.enter={openFirst(activeFilter)}
+/>
+
+// Like this
+<input
+  bind=query
+  @input.debounce(250)={activeFilter = query}
+  @keydown.enter={openFirst(query)}
+/>
+```
+
+Wait only for work that costs something, such as asking a server. A list you
+already have in memory needs no debounce: work it out from `query` itself.
+
+```tsx
+const found = places.filter((place) => place.name.includes(query));
+```
+
+What `bind` gives for each control is in [Two-way bindings](./bind.md).
+
 ### Combining with `ref`
 
 Runtime modifiers attach through an internal ref callback. If your element

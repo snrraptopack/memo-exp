@@ -48,19 +48,24 @@ removing its placeholder, so later branch mounts inherit it too.
 
 ## Dynamic attribute values
 
-`packages/runtime/src/setters.ts` owns both cached `setAttr` and uncached
-`setAttributeValue` writes. Both retain `aria-*` booleans as the strings `true`
-and `false`; nullish values remove attributes. Presence-only true is reserved
-for actual HTML boolean attributes, while SVG/other true values are textual.
-Non-ARIA false values remain omitted. The uncached path preserves its existing
-nonboolean `textValue` conversion.
+A nullish value leaves the attribute out. What a boolean writes is one rule, `booleanText`
+(`packages/runtime/src/html-attributes.ts`), for an attribute's own value (`setAttributeValue`) and for one of spread props
+(`dom-props.ts`):
 
-A literal boolean in the markup writes the same text (`booleanAttributeText`, `core/plan/jsx.ts`,
-2026-11-16): `<main data-probe>` is `data-probe="true"`, `<input disabled>` is `disabled=""`, and
-`aria-hidden={false}` is `"false"`. It used to write every `true` empty and leave out every `false`,
-so `data-x` and `data-x={flag}` gave different HTML for the same value (found by the Vite acceptance
-run). The reference states the same rule on its own; the case is in
-`tests/cases/core.static-markup.test.ts`.
+| Attribute | `true` | `false` |
+| --- | --- | --- |
+| HTML's boolean ones: `disabled`, `hidden` | `""` | left out |
+| those with a word for no: `spellcheck`, `draggable`, `contenteditable`, `writingsuggestions` | `"true"` | `"false"` |
+| `translate` | `"yes"` | `"no"` |
+| `autocorrect` | `"on"` | `"off"` |
+| `aria-*` | `"true"` | `"false"` |
+| any other, and all others in SVG | `"true"` | left out |
+
+Without their word for no, a browser does as it would by itself: it lets a picture be dragged, and underlines what was typed.
+
+A literal boolean in the markup writes the same text (`booleanAttributeText`, `core/plan/jsx.ts`), so `data-x` and
+`data-x={flag}` give the same HTML. The compiler has the two lists of names itself, as it cannot take the runtime's: change
+both. The reference states the same rule on its own; the cases are in `tests/cases/core.static-markup.test.ts`.
 
 An HTML element's attribute names are written in lower case (`core/plan/template.ts`, 2026-11-17):
 `tabIndex`, `readOnly` and `contentEditable` become `tabindex`, `readonly` and `contenteditable`.
@@ -226,6 +231,7 @@ in `core/emit/shared.ts`).
 | `members.ts` | whether a property read may run hidden code (a getter, a proxy): not on unwritten globals or constant plain data |
 | `sealed.ts` | `sealedLiterals`: what a read of an own data property of a private, never-written plain object literal holds, when every reference only reads its own keys. Such a read runs no code whatever the built-in prototypes hold, so `mayFlowIntoValue` passes it (`handlers.md`) and `conversions.ts` (`runsNoCode`) sees through it |
 | `functions.ts` | one summary per function (captured reads, writes, calls, `this` use), built in one pass per module; `functionValue` follows immutable aliases and imports to a function |
+| `editing-functions.ts` | `editsFirstArgument` and `onlyEdited`: the language's functions that edit the object they are given first (`Object.assign`), for `writes.ts`, `edit-roots.ts` and `features/handlers/mutations.ts` |
 | `edit-roots.ts` | `isEditRoot`: an identifier that is only the root of an edit (`x.a = v`, `delete x.a`, a known editing call, a `Map`/`Set` edit on a `const x = new Map()`) is no static read, in `functions.ts` and `graph/inputs.ts` (`handlers.md`, "Edits are not reads"); `edit-roots.test.ts` |
 | `escapes.ts` | escaping functions: stored, passed, returned, exported, aliased, methods and accessors; not those only ever called directly (`output.md`, "Phase 3 design", rule 5) |
 | `route-loads.ts` | `isRouteModuleLoad`: the `import()` the compiler writes for a route's lazy page, whose namespace goes straight to the router (`sources/reach.ts`, `handlers/foreign-values.ts`) |

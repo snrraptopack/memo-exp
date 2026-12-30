@@ -8,6 +8,7 @@ import {
   unregisterSubtree,
   type ApplicationRuntime,
 } from '../src/kernel';
+import type { DocumentLike } from '../src/environment';
 import {
   checkMutationRoots, mutationTarget, observeMutation, registerSharedMutationRoots, watchMutationRoots,
 } from '../src/mutation';
@@ -237,4 +238,35 @@ it('leaves a root its own edit notified unwalked, and finds it from an alias edi
     expect(notices).toBe(2);
     unregisterSubtree('list');
   });
+});
+
+it('tells an application of an edit made past an await, where nothing says which one it belongs to', async () => {
+  const messages = [{ id: 'draft' }];
+  let notices = 0;
+  let sent: Promise<void> | undefined;
+  application(() => {
+    owner('chat', () => messages, () => notices++);
+    sent = (async () => {
+      await Promise.resolve();
+      store(messages.find((message) => message.id === 'draft')!, 'id', 'saved');
+    })();
+  });
+  await sent;
+  expect(notices).toBe(1);
+});
+
+it('keeps an edit in one request of a server from the others', () => {
+  const shared = { count: 0 };
+  const notices = [0, 0];
+  const requests = [0, 1].map((place) => {
+    const runtime = createApplicationRuntime(undefined, { mode: 'server-dom', document: {} as DocumentLike });
+    runtimes.push(runtime);
+    runWithApplicationRuntime(runtime, () => owner('page', () => shared, () => notices[place]++));
+    return runtime;
+  });
+  runWithApplicationRuntime(requests[1]!, () => store(shared, 'count', 1));
+  expect(notices).toEqual([0, 1]);
+  // Nor does code outside any request reach into one.
+  store(shared, 'count', 2);
+  expect(notices).toEqual([0, 1]);
 });

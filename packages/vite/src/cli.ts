@@ -56,10 +56,28 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
+
+/**
+ * What stopped `auwla desktop`, `auwla phone` or `auwla android`, such as a missing Android SDK.
+ * The message says what to do about it, so it is printed without a stack.
+ */
+class NativeCommandError extends Error {}
+
+/** Run a native command, and mark the errors it words for the person (`auwla: …`) as such. */
+async function nativeCommand<T>(command: () => Promise<T>): Promise<T> {
+  try {
+    return await command();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('auwla: ')) {
+      throw new NativeCommandError(error.message, { cause: error });
+    }
+    throw error;
+  }
+}
 
 function readArguments() {
   try {
@@ -68,6 +86,12 @@ function readArguments() {
       options: {
         config: { type: 'string' }, root: { type: 'string' }, port: { type: 'string' },
         target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
+        // `auwla phone`: the PC's address the phone reaches, and logging its network.
+        ip: { type: 'string' }, 'log-network': { type: 'boolean' },
+        // `auwla android` and `auwla desktop`: the app's deployed server. `auwla android`: a build for a store.
+        server: { type: 'string' }, release: { type: 'boolean' },
+        // `auwla android` too: show each change on the phone as it is saved.
+        watch: { type: 'boolean' },
         // Private handoff marker, not an application runtime override.
         'runtime-child': { type: 'boolean' },
       },
@@ -111,7 +135,7 @@ async function main(): Promise<void> {
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  if (!['dev', 'build', 'start', 'deploy', 'types', 'package'].includes(command) || positionals.length > 1) {
+  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone', 'android'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
   }
   if (values.target !== undefined && command !== 'deploy') {
@@ -119,6 +143,24 @@ async function main(): Promise<void> {
   }
   if ((values.prod || values['skip-build']) && command !== 'deploy') {
     throw new UsageError('auwla: --prod and --skip-build are only valid with `auwla deploy`');
+  }
+  if (values.ip !== undefined && command !== 'phone') {
+    throw new UsageError('auwla: --ip is only valid with `auwla phone`');
+  }
+  if (values['log-network'] && command !== 'phone' && command !== 'android') {
+    throw new UsageError('auwla: --log-network is only valid with `auwla phone` and `auwla android`');
+  }
+  if (values.server !== undefined && command !== 'android' && command !== 'desktop') {
+    throw new UsageError('auwla: --server is only valid with `auwla android` and `auwla desktop`');
+  }
+  if (values.release && command !== 'android') {
+    throw new UsageError('auwla: --release is only valid with `auwla android`');
+  }
+  if (values.watch && (command !== 'android' || values.release)) {
+    throw new UsageError('auwla: --watch is only valid with `auwla android`, and not with --release');
+  }
+  if (values.server !== undefined && !/^https?:\/\//.test(values.server)) {
+    throw new UsageError('auwla: --server must be the server\'s address, such as https://example.com');
   }
   if (values.port !== undefined && (!Number.isInteger(Number(values.port)) || Number(values.port) < 0 || Number(values.port) > 65535)) {
     throw new UsageError('auwla: --port must be an integer between 0 and 65535');
@@ -146,6 +188,53 @@ async function main(): Promise<void> {
     return;
   }
   const { createBuilder, createServer, loadConfigFromFile, preview } = await import('vite');
+  if (command === 'desktop' || command === 'phone' || command === 'android') {
+    // An app built with `universal: true`, opened on the desktop or a phone: `@auwla/universal`
+    // builds it, starts its server and opens it (`universal.ts`).
+    const settings = await loadConfigFromFile({ command: 'build', mode: 'production' }, values.config, values.root);
+    const api = await applicationPlugin(settings?.config.plugins ?? []);
+    const root = canonical(values.root ?? settings?.config.root ?? process.cwd());
+    if (api === undefined || !api.universal) {
+      throw new UsageError(`auwla: \`auwla ${command}\` opens an app built for native hosts. Add \`universal: true\` to auwla() in its vite.config.ts.`);
+    }
+    const { loadUniversalCommands } = await import('./universal');
+    const commands = await nativeCommand(() => loadUniversalCommands(root));
+    const options = {
+      root,
+      clientEntry: api.clientEntry,
+      ...(api.serverEntry === undefined ? {} : {
+        server: { entry: api.serverEntry, ...(api.serverFolder === undefined ? {} : { folder: api.serverFolder }) },
+      }),
+      // This command line, run again for the app's build and its server (`auwla build`, `auwla start`).
+      commandLine: script!,
+      configArguments: [
+        ...(values.config === undefined ? [] : ['--config', values.config]),
+        ...(values.root === undefined ? [] : ['--root', values.root]),
+      ],
+      ...(values.port === undefined ? {} : { port: Number(values.port) }),
+    };
+    if (command === 'desktop') {
+      process.exitCode = await nativeCommand(() => commands.runDesktop({
+        ...options,
+        ...(values.server === undefined ? {} : { serverURL: values.server }),
+      }));
+    } else if (command === 'android') {
+      process.exitCode = await nativeCommand(() => commands.runAndroid({
+        ...options,
+        ...(values.server === undefined ? {} : { serverURL: values.server }),
+        logNetwork: values['log-network'] === true,
+        release: values.release === true,
+        watch: values.watch === true,
+      }));
+    } else {
+      await nativeCommand(() => commands.runPhone({
+        ...options,
+        ...(values.ip === undefined ? {} : { ip: values.ip }),
+        logNetwork: values['log-network'] === true,
+      }));
+    }
+    return;
+  }
   if (command === 'build') {
     await (await createBuilder(config)).buildApp();
     return;
@@ -243,7 +332,8 @@ function closeOnSignal(server: { close(): Promise<void> }): void {
 await main().catch((error: unknown) => {
   // A mistake in the project (a `CompileError`: its setup, or a package to publish) already says
   // where and how to fix it, and a stack of the tool's own frames would bury that.
-  if (error instanceof Error && error.name === 'CompileError') {
+  // So does what stopped a native command.
+  if (error instanceof Error && (error.name === 'CompileError' || error instanceof NativeCommandError)) {
     console.error(error.message);
     process.exitCode = 1;
     return;

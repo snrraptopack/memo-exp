@@ -1,0 +1,51 @@
+<style>
+  .counter {
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    margin-top: 8px;
+    border-radius: 8px;
+    background-color: #ffffff;
+  }
+
+  .label {
+    margin-bottom: 6px;
+    font-size: 16px;
+    color: #1f2a24;
+  }
+
+  .increment {
+    padding: 10px;
+    border-width: 0px;
+    border-radius: 6px;
+    background-color: #b9dfca;
+  }
+
+  .increment-label {
+    font-size: 15px;
+    color: #1f2a24;
+  }
+
+  .increment:disabled {
+    opacity: 0.5;
+  }
+</style>
+
+export function Counter() {
+  let count = 0;
+  const double = count * 2;
+
+  function increment() {
+    count++;
+  }
+
+  return (
+    <div class="counter">
+      <span class="label">"Count {count}"</span>
+      <span class="label">"Double {double}"</span>
+      <button type="button" class="increment" onClick={increment} disabled={count >= 3}>
+        <span class="increment-label">"Increment"</span>
+      </button>
+    </div>
+  );
+}

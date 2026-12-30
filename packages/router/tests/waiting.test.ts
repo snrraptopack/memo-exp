@@ -2,8 +2,8 @@
  * `route.pending`, `route.next`, and the attributes CSS uses while a navigation waits for its page
  * (`src/waiting.ts`).
  */
-import { afterEach, describe, expect, it } from 'bun:test';
-import { createRouteRuntime, registerRoutedPreparation } from '../src/internal';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createMemoryRouteHistory, createRouteRuntime, registerRoutedPreparation } from '../src/internal';
 
 /** A microtask later, when a change of the router's preparation is published. */
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -139,6 +139,67 @@ describe('a navigation waiting for its page', () => {
     } finally {
       disconnect();
       runtime.dispose();
+    }
+  });
+
+  it('marks the page it is given in place of the global document', async () => {
+    let release!: (value: string) => void;
+    registerRoutedPreparation({
+      id: 'waiting-given', server: false,
+      prepare: () => new Promise<string>((resolve) => { release = resolve; }),
+    });
+    const page = document.implementation.createHTMLDocument('');
+    page.body.innerHTML = '<a id="given" href="https://shop.test/orders">Orders</a>';
+    const link = page.getElementById('given')!;
+    const runtime = createRouteRuntime({
+      page,
+      routeHistory: createMemoryRouteHistory({ origin: 'https://shop.test' }),
+      routes: [
+        { id: 'home', pattern: '/' },
+        { id: 'orders', pattern: '/orders', metadata: { preparations: ['waiting-given'] } },
+      ],
+    });
+    const disconnect = runtime.connect();
+    try {
+      const result = runtime.navigate('/orders');
+      if (result.status !== 'preparing') throw new Error('Expected preparation');
+      await settled();
+      expect(page.documentElement.hasAttribute('data-navigating')).toBe(true);
+      expect(link.getAttribute('aria-busy')).toBe('true');
+      expect(document.documentElement.hasAttribute('data-navigating')).toBe(false);
+
+      release('orders');
+      await result.finished;
+      await settled();
+      expect(page.documentElement.hasAttribute('data-navigating')).toBe(false);
+      expect(link.hasAttribute('aria-busy')).toBe(false);
+    } finally {
+      disconnect();
+      runtime.dispose();
+    }
+  });
+
+  it('leaves the rest of the browser alone with a page it is given', async () => {
+    const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    window.history.scrollRestoration = 'auto';
+    const runtime = createRouteRuntime({
+      page: document.implementation.createHTMLDocument(''),
+      routeHistory: createMemoryRouteHistory({ origin: 'https://shop.test' }),
+      routes: [{ id: 'home', pattern: '/' }, { id: 'orders', pattern: '/orders' }],
+    });
+    const disconnect = runtime.connect();
+    try {
+      runtime.navigate('/orders');
+      runtime.navigate('/');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      // Its host scrolls, and has a screen reader hear of a new page.
+      expect(scrolled).not.toHaveBeenCalled();
+      expect(window.history.scrollRestoration).toBe('auto');
+      expect(document.querySelector('[data-aw-announcer]') === null).toBe(true);
+    } finally {
+      disconnect();
+      runtime.dispose();
+      scrolled.mockRestore();
     }
   });
 

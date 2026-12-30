@@ -28,14 +28,17 @@ export function collectComputations(
     const passedOn = kind === 'call' || kind === 'argument';
     if (!passedOn) replaced.add(binding);
     const certainty = passedOn || invocation !== undefined ? 'possible' : 'definite';
+    // Only a callback that is run may do so, or not: any other statement that gives it a value certainly does.
+    const reassigns = !passedOn && invocation !== undefined;
     const list = candidates.get(binding) ?? [];
     const existing = list.findIndex((builder) => builder.statement === statement);
     if (existing === -1) {
-      list.push({ statement, certainty, invocation, waits });
+      list.push({ statement, certainty, invocation, waits, ...(reassigns ? { reassigns } : {}) });
     } else {
       const previous = list[existing]!;
       list[existing] = {
         ...previous,
+        ...(reassigns ? { reassigns } : {}),
         certainty: certainty === 'definite' ? certainty : previous.certainty,
         waits: previous.waits || waits,
       };

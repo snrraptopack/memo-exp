@@ -5,6 +5,7 @@
  * restoration across single-page transitions.
  */
 import { getActiveApplicationRuntime, isRenderReady, runWithApplicationRuntime } from '@auwla/runtime';
+import { browserWindow } from './route-environment';
 import type { ScrollPolicy } from './scroll-policy';
 
 export interface ScrollPosition {
@@ -77,7 +78,8 @@ function putBounded(map: Map<string, ScrollPosition>, key: string, pos: ScrollPo
 }
 
 export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}): ScrollCoordinator {
-  const win = options.window ?? (typeof window === 'undefined' ? undefined : window);
+  // The router says when it drives no browser page: then there may be a `window` that is not its to scroll (`runtime.ts`).
+  const win = 'window' in options ? options.window : browserWindow();
   const doc = options.document ?? win?.document;
   const history = options.history ?? win?.history;
   let storage: Storage | undefined;

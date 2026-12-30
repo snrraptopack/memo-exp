@@ -13,7 +13,7 @@
  *
  * Values that must outlive one render live in slots of the component instance.
  */
-import { $waiting, enterSourceOwner, Group, noteReplacement, Source, Waiting } from './sources';
+import { $waiting, $when, enterSourceOwner, Group, noteReplacement, Source, Waiting } from './sources';
 import { childPosition, elementPosition, isElement, Preparation } from './preparation';
 import { types } from 'node:util';
 import { buildRoutePath, createRouteMatcher, getActiveRouteRuntime, matchRoutePattern, route } from '@auwla/router';
@@ -121,6 +121,14 @@ interface LiteralFieldRecord {
   readInputs: () => unknown[];
   reads: Set<ReadValue>;
   inputs: unknown;
+}
+
+/**
+ * Whether a call that is given `value`, or a method called on it, could change it. A string or a number has nothing to
+ * change, so it does not wait for a statement that only passes it on.
+ */
+function isChangeable(value: unknown): boolean {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
 }
 
 function readValues(reads: Iterable<ReadValue>): unknown[] {
@@ -567,7 +575,8 @@ export class Instance {
       this.blocked.set(key, {
         pending: current,
         targets: mayBuild().map((target, position) => [target, () => {
-          return !this.initializersRun.has(index) || this.confirmations.has(`${key}:${position}`);
+          return isChangeable(target.peek())
+            && (!this.initializersRun.has(index) || this.confirmations.has(`${key}:${position}`));
         }] as const),
       });
     } else {
@@ -790,8 +799,7 @@ export class Instance {
       this.statementsRun.add(index);
       return;
     }
-    const pending = this.evaluateAs(key, () => $waiting(readInputs()));
-    if (pending !== undefined) {
+    const wait = (pending: Waiting): void => {
       // What it builds, and what it may change until seen not to, wait with it
       // (decisions, 2026-10-19). Its own guard chose the branches that run, so
       // a test it can evaluate does not make anything wait.
@@ -799,9 +807,15 @@ export class Instance {
         pending,
         targets: [
           ...targets.map((slot) => [slot, () => true] as const),
-          ...mayBuild.map(([slot, observe, position]) => [slot, () => this.mayChange(observe, position)] as const),
+          ...mayBuild.map(([slot, observe, position]) => {
+            return [slot, () => isChangeable(slot.peek()) && this.mayChange(observe, position)] as const;
+          }),
         ],
       });
+    };
+    const pending = this.evaluateAs(key, () => $waiting(readInputs()));
+    if (pending !== undefined) {
+      wait(pending);
       return;
     }
     this.blocked.delete(key);
@@ -809,8 +823,16 @@ export class Instance {
     const trace: Computation = { reads: new Set(), writes: new Set(), values: new Map() };
     const inputsBefore = deepCopy(readInputs()) as unknown[];
     computation = trace;
-    run();
+    // It may reach a source that its inputs could not name, or build a value from a helper that did.
+    const ran = $when(() => [], run);
     computation = outer;
+    const unnamed = ran instanceof Waiting ? ran
+      : [...trace.writes].map((slot) => slot.peek()).find((value) => value instanceof Waiting);
+    if (unnamed instanceof Waiting) {
+      targets.push(...[...trace.writes].filter((slot) => !targets.includes(slot)));
+      wait(unnamed);
+      return;
+    }
     this.computations.set(index, trace);
     this.recordReads(index, readInputs, inputsBefore, trace);
     if (trace.writes.size > 1) {
@@ -1448,9 +1470,19 @@ const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML'
 /** HTML's boolean attributes, from the HTML standard's attribute index: present means true. */
 const PRESENCE_ATTRIBUTES = new Set([
   'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls', 'default', 'defer',
-  'disabled', 'formnovalidate', 'hidden', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
+  'disabled', 'download', 'formnovalidate', 'hidden', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
   'nomodule', 'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected',
 ]);
+
+/** HTML's attributes that take a word for yes and one for no. Left out, they mean neither. */
+const WORDED_ATTRIBUTES: Record<string, { yes: string; no: string } | undefined> = {
+  autocorrect: { yes: 'on', no: 'off' },
+  contenteditable: { yes: 'true', no: 'false' },
+  draggable: { yes: 'true', no: 'false' },
+  spellcheck: { yes: 'true', no: 'false' },
+  translate: { yes: 'yes', no: 'no' },
+  writingsuggestions: { yes: 'true', no: 'false' },
+};
 
 /** A host element the renderer created, and what it last set on it. */
 interface HostRecord {
@@ -1881,16 +1913,17 @@ function updateProps(record: HostRecord, props: Record<string, unknown>): void {
     const attribute = name === 'className' ? 'class' : name === 'htmlFor' ? 'for' : name;
     // HTML attribute names ignore case, so `data-a` and `DATA-A` are one, and the later one wins.
     const key = element.namespaceURI === SVG_NAMESPACE ? attribute : attribute.toLowerCase();
-    // ARIA states are text, so `aria-hidden={false}` says "false" rather than nothing.
-    const aria = key.toLowerCase().startsWith('aria-');
-    if (value === null || value === undefined || (value === false && !aria)) {
+    // Some have a word for no, so `aria-hidden={false}` says "false" rather than nothing.
+    const words = key.toLowerCase().startsWith('aria-') ? { yes: 'true', no: 'false' } : WORDED_ATTRIBUTES[key.toLowerCase()];
+    if (value === null || value === undefined || (value === false && words === undefined)) {
       attributes.delete(key);
       continue;
     }
     // `true` is presence only on an HTML boolean attribute (`<input disabled>`); anywhere else,
     // SVG included, it is the text "true", as React writes `data-x` and `aria-x`.
     const presenceOnly = element.namespaceURI !== SVG_NAMESPACE && PRESENCE_ATTRIBUTES.has(key);
-    const text = value === true ? (presenceOnly ? '' : 'true') : String(value);
+    const yes = words?.yes ?? (presenceOnly ? '' : 'true');
+    const text = value === true ? yes : value === false ? words!.no : String(value);
     attributes.set(key, attribute === 'class' ? classValue(value) : text);
   }
 

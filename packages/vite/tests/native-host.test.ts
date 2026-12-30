@@ -225,8 +225,12 @@ export const greeting = define.function({ get: async (_context, name: string) =>
       await page.evaluate(() => { document.documentElement.dataset.hmrProbe = 'kept'; });
       await writeFile(join(root, 'src/App.tsx'), component('After'));
       await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'After');
-      // The existing component HMR contract remounts a changed factory.
-      expect(await page.$eval('button', element => element.textContent)).toBe('0');
+      // The changed component is mounted again and keeps `let count = 0`, which the edit left as it was.
+      expect(await page.$eval('button', element => element.textContent)).toBe('1');
+      // It starts over from another first value.
+      await writeFile(join(root, 'src/App.tsx'), component('Again').replace('let count = 0', 'let count = 5'));
+      await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Again');
+      expect(await page.$eval('button', element => element.textContent)).toBe('5');
       expect(await page.evaluate(() => document.documentElement.dataset.hmrProbe)).toBe('kept');
       await writeFile(join(root, 'src/style.css'), 'h1 { color: rgb(65, 43, 21); }');
       await page.waitForFunction(() => getComputedStyle(document.querySelector('h1')!).color === 'rgb(65, 43, 21)');

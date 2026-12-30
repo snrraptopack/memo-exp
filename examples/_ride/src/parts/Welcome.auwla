@@ -1,0 +1,27 @@
+import { bike } from '../bike';
+import { Top } from './Top.auwla';
+
+/** The top of the first page. */
+export function Welcome() {
+  return (
+    <Top>
+      <span class="hello">bike.unlocked ? 'Ready to go' : 'Welcome back'</span>
+      <span class="who">"Marques!"</span>
+    </Top>
+  );
+}
+
+<style>
+  .hello {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--soft);
+  }
+
+  .who {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+</style>

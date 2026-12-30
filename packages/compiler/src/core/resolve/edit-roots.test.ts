@@ -74,6 +74,16 @@ it('does not rebuild a module value when the state its call only edits changes',
   expect(rebuilds(store('values.set(key, initial)').replace('new Map()', '[]').replace('values.set(key, initial)', 'values.push(key)'))).toBe(false);
   expect(rebuilds(store('values.set(key, initial)').replace('new Map()', '{}').replace('values.set(key, initial)', 'values.latest = key'))).toBe(false);
   expect(rebuilds(store('values.set(key, initial)').replace('new Map()', '{ latest: null }').replace('values.set(key, initial)', 'delete values.latest'))).toBe(false);
+  // The language's functions that edit what they are given first, called for that alone.
+  const object = (edit: string) => store(edit).replace('new Map()', '{ n: 0, at: { n: 0 } }');
+  expect(rebuilds(object('Object.assign(values, { n: 1 })'))).toBe(false);
+  expect(rebuilds(object('Object.assign(values.at, { n: 1 })'))).toBe(false);
+  expect(rebuilds(object("Reflect.set(values, 'n', 1)"))).toBe(false);
+  // What gives its result, or takes something from the same object, reads it.
+  expect(rebuilds(object('key.initial = Object.assign(values, { a: 1 }).n'))).toBe(true);
+  expect(rebuilds(object('Object.assign(values, { n: values.n + 1 })'))).toBe(true);
+  expect(rebuilds(object('Object.assign(key, values)'))).toBe(true);
+  expect(rebuilds(`const Object = { assign(from, to) { to.n = from.n; } };\n${object('Object.assign(values, key)')}`)).toBe(true);
   // Reads stay reads: a field, a lookup, a Map method on what may not be a Map, a `Map` that is
   // not the global one, and a callback that could read anything.
   expect(rebuilds(store('values.set(key, initial)').replace('new Map()', '{ n: 0 }').replace('values.set(key, initial)', 'const seen = values.n'))).toBe(true);

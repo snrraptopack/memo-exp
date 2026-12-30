@@ -184,7 +184,7 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
           });
 
         const lowered: Replacement[] = [];
-        let remaining = extracted.remaining;
+        let remaining: Replacement[] = [...attributes];
         let bindHandled = false;
 
         if (eventAttributes.length > 0) {
@@ -207,6 +207,12 @@ export function readOpeningTag(context: MarkupContext, start: number): OpeningTa
             const absorbed = eventResult.absorbedEventProp;
             remaining = remaining.filter(
               (attr) => !(attr.start >= absorbed.attrStart && attr.end <= absorbed.attrEnd),
+            );
+          }
+          const { existingRef } = extracted;
+          if (eventResult.refMerged && existingRef !== null) {
+            remaining = remaining.filter(
+              (attr) => !(attr.start >= existingRef.valueStart && attr.end <= existingRef.valueEnd),
             );
           }
           lowered.push(...eventResult.replacements);
@@ -317,7 +323,6 @@ function extractExistingTagAttributes(
   readonly existingRef: ExistingRefAttribute | null;
   readonly existingEventProps: ReadonlySet<string>;
   readonly bindContext: TagBindContext;
-  readonly remaining: Replacement[];
 } {
   const existingEventProps = new Set<string>();
   const existingEventHandlers = new Map<string, ExistingAttributeInfo>();
@@ -459,36 +464,32 @@ function extractExistingTagAttributes(
   };
 
   if (refEquals < 0) {
-    return { existingRef: null, existingEventProps, bindContext, remaining: [...attributes] };
+    return { existingRef: null, existingEventProps, bindContext };
   }
 
   const valueStart = skipWhitespace(source, refEquals + 1);
   const matched = attributes.find((attr) => attr.start === valueStart);
   if (matched !== undefined) {
     const innerPieces: Piece[] = matched.pieces.slice(1, -1);
-    const remaining = attributes.filter((attr) => attr !== matched);
     return {
       existingRef: { valueStart: matched.start, valueEnd: matched.end, exprPieces: innerPieces },
       existingEventProps,
       bindContext,
-      remaining,
     };
   }
 
   const refBraceEnd = topBraceRanges.get(valueStart);
   if (refBraceEnd !== undefined && refBraceEnd <= tagEnd) {
     const nested = attributes.filter((attr) => attr.start > valueStart && attr.end < refBraceEnd);
-    const remaining = attributes.filter((attr) => !(attr.start > valueStart && attr.end < refBraceEnd));
     const innerPieces = endComment(replaceRange(source, valueStart + 1, refBraceEnd - 1, nested));
     return {
       existingRef: { valueStart, valueEnd: refBraceEnd, exprPieces: innerPieces },
       existingEventProps,
       bindContext,
-      remaining,
     };
   }
 
-  return { existingRef: null, existingEventProps, bindContext, remaining: [...attributes] };
+  return { existingRef: null, existingEventProps, bindContext };
 }
 
 /** The text of `type="checkbox"` and `type={'checkbox'}` alike; `null` when only running it tells. */

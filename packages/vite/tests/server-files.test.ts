@@ -3,8 +3,8 @@
  * whoever asked for them by address, as Vite serves the whole project folder.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import auwla, { type AuwlaViteOptions } from '../src';
 import { createDevServer, type NativeDevServer } from '../src/dev';
 
@@ -40,6 +40,18 @@ interface Setup {
   readonly options?: Partial<AuwlaViteOptions>;
 }
 
+/**
+ * A symlink. Windows lets anyone link a folder (a junction), but a file only with special rights:
+ * without them that link is left out, and the tests of the folder's still tell.
+ */
+async function link(target: string, path: string): Promise<void> {
+  const whole = resolve(dirname(path), target);
+  if ((await stat(whole)).isDirectory()) return await symlink(process.platform === 'win32' ? whole : target, path, 'junction');
+  await symlink(target, path).catch((error: NodeJS.ErrnoException) => {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+  });
+}
+
 async function start({ files = {}, links = {}, folder = '.', options = {} }: Setup): Promise<Running> {
   const parent = resolve(import.meta.dirname, 'fixtures/out');
   await mkdir(parent, { recursive: true });
@@ -49,7 +61,7 @@ async function start({ files = {}, links = {}, folder = '.', options = {} }: Set
     await mkdir(resolve(root, path, '..'), { recursive: true });
     await writeFile(resolve(root, path), text);
   }
-  for (const [path, target] of Object.entries(links)) await symlink(target, resolve(root, path));
+  for (const [path, target] of Object.entries(links)) await link(target, resolve(root, path));
   const development = await createDevServer({
     root, configFile: false, logLevel: 'silent', server: { port: 0 },
     plugins: [auwla({ clientEntry: 'src/main.ts', serverEntry: 'server.ts', server: 'server', ...options })],

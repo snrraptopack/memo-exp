@@ -1,0 +1,33 @@
+import { Icon } from '../components/Icon.auwla';
+
+export function NotFound() {
+  return (
+    <div class="not-found">
+      <Icon name="search" size={40} />
+      <h1>"Nothing here"</h1>
+      <p>"This page doesn’t exist."</p>
+      <a class="button" route-to="/">"Go to chats"</a>
+    </div>
+  );
+}
+
+<style>
+  .not-found {
+    height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 8px;
+    color: var(--ink-3);
+    text-align: center;
+
+    h1 {
+      margin: 8px 0 0;
+      color: var(--ink);
+    }
+
+    p {
+      margin: 0 0 8px;
+    }
+  }
+</style>

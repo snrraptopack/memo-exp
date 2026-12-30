@@ -11,7 +11,8 @@ import {
   peekExtensionStore,
   type Entity,
 } from './kernel';
-import { untracked } from './computation';
+import { unreported, untracked } from './computation';
+import { askFields, fieldsAsked, type Fields } from './mutation-clock';
 
 /**
  * Where a walk found an object: the container and the key it is stored under. `ENTRY` marks a
@@ -25,6 +26,8 @@ export interface Root {
   readonly notify: () => void;
   /** The notifier compiled edits through this binding call; such an edit has already notified it. */
   readonly direct?: () => void;
+  /** The fields that are read of its value, where the compiler knows them all (`compiler/src/optimize/read-fields.ts`). */
+  readonly fields?: Fields;
 }
 
 /**
@@ -37,37 +40,104 @@ export function readRoot(root: Root): unknown {
   return untracked(root.read);
 }
 
-export const sharedRoots = new Set<WeakRef<object>>();
-export const rootsOfShared = new WeakMap<object, readonly Root[]>();
-
-export function registerSharedMutationRoots(owner: object, bindings: readonly Root[]): void {
-  if (!rootsOfShared.has(owner)) sharedRoots.add(new WeakRef(owner));
-  rootsOfShared.set(owner, bindings);
-}
-
-/**
- * A component root, through which the index refers to it. Disposal clears
- * `root`, so an object that outlives the component does not retain its closure.
- */
+/** A root, as the index refers to it. */
 export interface Slot {
-  root: Root | null;
-  readonly store: RootStore;
+  /** `null` once the component or the shared state it belongs to is gone. */
+  readonly root: Root | null;
+  readonly store: RootIndex;
   /** Reverse memberships let disposal and reindexing remove old records exactly. */
   buckets: Set<Slot>[] | null;
 }
 
 /**
- * Component roots, indexed by the objects they reach, so a store notifies the
- * roots that hold the edited object without visiting every mounted component.
- * A component can mount one root per instance (10k rows: 10k roots).
+ * Roots, indexed by the objects they reach, so a store notifies the roots that
+ * hold the edited object without visiting every root there is. A component can
+ * mount one root per instance (10k rows: 10k roots), and so can a function each
+ * row calls, for the `let`s its callbacks share.
+ *
+ * The index is complete for every root walked since its value last changed.
+ * It may hold extras (objects a root no longer reaches), which the reach check
+ * rejects.
  */
-export interface RootStore {
-  readonly entities: Map<string, readonly Slot[]>;
+export interface RootIndex {
   readonly holders: WeakMap<object, Set<Slot>>;
   /** Roots to walk before the next lookup: new, moved, or after an unknown edit. */
   readonly unwalked: Set<Slot>;
 }
 
+/**
+ * A root of module or factory state. The index can outlive that state: an object it
+ * reached may be kept by something else. So a slot holds its root weakly, by its place
+ * in the state's list, which nothing but the state keeps.
+ */
+class SharedSlot implements Slot {
+  readonly store = sharedIndex;
+  buckets: Set<Slot>[] | null = null;
+  constructor(private readonly state: SharedState, private readonly place: number) {}
+  get root(): Root | null {
+    return this.state.list.deref()?.[this.place] ?? null;
+  }
+}
+
+/** The slots of one shared state's roots, in the order of its list. */
+interface SharedState {
+  readonly list: WeakRef<readonly Root[]>;
+  readonly slots: SharedSlot[];
+}
+
+/** Module and factory roots. One index per process: every application runtime reads them. */
+export const sharedIndex: RootIndex = { holders: new WeakMap(), unwalked: new Set() };
+const sharedStates = new Set<SharedState>();
+/** Each owner's list of roots, which grows as its bindings are declared. */
+const listOfOwner = new WeakMap<object, readonly Root[]>();
+const stateOfList = new WeakMap<readonly Root[], SharedState>();
+/** Drops the state of a list that is gone. Made with the first one: a program without shared state sets up nothing. */
+let forgetShared: FinalizationRegistry<SharedState> | undefined;
+
+function dropShared(state: SharedState): void {
+  sharedStates.delete(state);
+  for (const slot of state.slots) {
+    detach(slot);
+    sharedIndex.unwalked.delete(slot);
+  }
+}
+
+export function registerSharedMutationRoots(owner: object, bindings: readonly Root[]): void {
+  const previous = listOfOwner.get(owner);
+  if (previous !== undefined && previous !== bindings) {
+    dropShared(stateOfList.get(previous)!);
+    stateOfList.delete(previous);
+  }
+  listOfOwner.set(owner, bindings);
+  let state = stateOfList.get(bindings);
+  if (state === undefined) {
+    state = { list: new WeakRef(bindings), slots: [] };
+    stateOfList.set(bindings, state);
+    sharedStates.add(state);
+    (forgetShared ??= new FinalizationRegistry(dropShared)).register(bindings, state);
+  }
+  while (state.slots.length < bindings.length) {
+    const slot = new SharedSlot(state, state.slots.length);
+    state.slots.push(slot);
+    sharedIndex.unwalked.add(slot);
+  }
+}
+
+/** A component's root. Disposal clears `root`, so an object that outlives the component does not retain its closure. */
+interface ComponentSlot extends Slot {
+  root: Root | null;
+}
+
+/**
+ * The roots of an application's components. A root whose binding was reassigned
+ * has already marked its own component, so it is re-checked when that component
+ * updates (`checkMutationRoots`), not on every store.
+ */
+export interface RootStore extends RootIndex {
+  readonly entities: Map<string, readonly ComponentSlot[]>;
+}
+
+/** What a root reached when it was last walked (`mutation.ts`, `walk`). */
 export interface Reach {
   value: unknown;
   readonly objects: WeakSet<object>;
@@ -78,13 +148,15 @@ export interface Reach {
   untracked: boolean;
   /** Extensions since this root was last walked from scratch. */
   extensions: number;
+  /** The objects of which only these fields were followed (`Root.fields`). Undefined where all of them are followed whole. */
+  partly?: Map<object, Fields> | undefined;
 }
 
 export const reaches = new WeakMap<Root, Reach>();
 
 let rootDisposalInstalled = false;
 
-export function roots(): RootStore {
+function roots(): RootStore {
   if (!rootDisposalInstalled) {
     rootDisposalInstalled = true;
     onEntityDispose((id) => {
@@ -97,7 +169,7 @@ export function roots(): RootStore {
   }));
 }
 
-export function release(store: RootStore, id: string): void {
+function release(store: RootStore, id: string): void {
   const slots = store.entities.get(id);
   if (slots === undefined) return;
   for (const slot of slots) {
@@ -127,6 +199,7 @@ export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): v
   const slots = bindings.map((root): Slot => ({ root, store, buckets: null }));
   store.entities.set(entity.id, slots);
   for (const slot of slots) store.unwalked.add(slot);
+  if (!fieldsAsked && bindings.some((root) => root.fields !== undefined)) askFields();
 }
 
 /** Release a completed update's old graph; rebuild lazily before the next lookup. */
@@ -165,13 +238,32 @@ export function checkMutationRoots(entity: Entity): void {
 
 /** Shared readers return native bindings; checking identity does not walk their data. */
 export function checkSharedMutationRoots(bindings: readonly Root[]): void {
-  for (const root of bindings) {
+  const slots = stateOfList.get(bindings)?.slots;
+  if (slots === undefined) return;
+  for (let place = 0; place < slots.length; place++) {
+    const root = bindings[place]!;
     const known = reaches.get(root);
     if (known !== undefined && !Object.is(known.value, readRoot(root))) {
       // A reassignment can be the final action in a turn, such as clearing a
       // list. Do not retain its previous graph until some later mutation.
       reaches.delete(root);
+      detach(slots[place]!);
+      sharedIndex.unwalked.add(slots[place]!);
     }
+  }
+}
+
+/**
+ * Every write of shared state is followed by `checkSharedMutationRoots`, so the index knows
+ * which roots moved. The exception is a write made while the state is being built, which reports
+ * nothing (`noteOwnOutput`): the first edit after one checks them all.
+ */
+export function checkUnreportedWrites(): void {
+  if (!unreported.writes) return;
+  unreported.writes = false;
+  for (const state of sharedStates) {
+    const list = state.list.deref();
+    if (list !== undefined) checkSharedMutationRoots(list);
   }
 }
 

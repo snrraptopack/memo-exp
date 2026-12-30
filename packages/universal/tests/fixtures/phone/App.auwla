@@ -1,0 +1,145 @@
+// What a phone's app needs beyond a window's: a page that fills the screen and keeps clear of the
+// bars the phone draws over it, a module written for native hosts (`host.native.ts`), and the
+// phone's own features: its clipboard, sharing, files the person picks, notifications and where it is. It also shows how
+// things are with the phone: its network, its look, and whether the app is in front.
+import { pickFiles } from '@auwla/universal/files';
+import { host } from './host';
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    background-color: #18181b;
+  }
+
+  /* As tall as its own 50 pixels and the status bar above them. */
+  .header {
+    box-sizing: border-box;
+    height: calc(env(safe-area-inset-top) + 50px);
+    padding-top: env(safe-area-inset-top);
+    background-color: #27272a;
+  }
+
+  .title {
+    display: block;
+    height: 20px;
+    font-size: 16px;
+    color: #ffffff;
+  }
+
+  .picture {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* A size stands for a color here, as the check can measure it: which look the engine applies. */
+  .look {
+    height: 1px;
+  }
+
+  @media (prefers-color-scheme: light) {
+    .look {
+      height: 2px;
+    }
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .look {
+      height: 3px;
+    }
+  }
+
+  .content {
+    height: 100px;
+    padding-left: env(safe-area-inset-left, 4px);
+  }
+</style>
+
+/** A component of a single element, which compiled code puts straight in its place. */
+function Line({ name, text }: { name: string; text: string }) {
+  return <span class={name}>text</span>;
+}
+
+export function App() {
+  let pasted = 'Nothing yet';
+  let network = '';
+  let look = '';
+  let comings = 0;
+  let picked = '';
+  let picture = '';
+  let shown = '';
+
+  // As an app written for the browser does it.
+  $effect(() => {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)');
+    const readNetwork = () => {
+      network = navigator.onLine ? 'online' : 'offline';
+    };
+    const readLook = () => {
+      look = dark.matches ? 'dark' : 'light';
+    };
+    const countComings = () => {
+      if (document.visibilityState === 'visible') comings += 1;
+    };
+
+    readNetwork();
+    readLook();
+    window.addEventListener('online', readNetwork);
+    window.addEventListener('offline', readNetwork);
+    dark.addEventListener('change', readLook);
+    document.addEventListener('visibilitychange', countComings);
+    return () => {
+      window.removeEventListener('online', readNetwork);
+      window.removeEventListener('offline', readNetwork);
+      dark.removeEventListener('change', readLook);
+      document.removeEventListener('visibilitychange', countComings);
+    };
+  });
+
+  /** Copy the title, then show what the clipboard gives back. */
+  async function copyAndPaste() {
+    await navigator.clipboard.writeText(`Copied in ${host}`);
+    pasted = await navigator.clipboard.readText();
+    navigator.vibrate?.(12);
+  }
+
+  /** Pick files, and show what they are and the first as a picture. */
+  async function pick() {
+    const files = await pickFiles({ accept: 'image/*,.txt', multiple: true });
+    picture = files.length === 0 ? '' : URL.createObjectURL(files[0]);
+    picked = files.map((file) => `${file.name} ${file.size} ${file.type}`).join(', ');
+  }
+
+  /** The features a host may lack, as an app asks for them. */
+  function features() {
+    const place = 'geolocation' in navigator ? 'knows where it is' : 'knows no place';
+    return `${place}, notifications ${typeof Notification === 'undefined' ? 'missing' : Notification.permission}`;
+  }
+
+  return (
+    <div class="app">
+      <div class="header">
+        <span class="title">"Running in {host}"</span>
+      </div>
+      <div class="content">
+        <div class="card" style="height: 40px;" onClick=copyAndPaste>
+          <span class="pasted">pasted</span>
+          <span class="device">"{network}, {look}, back {comings} times, reads {navigator.language}"</span>
+          <div class="look" />
+          <Line name="features" text={features()} />
+          <div class="pick" onClick=pick>
+            <span class="picked">picked</span>
+          </div>
+          if (picture !== '') {
+            <img class="picture" src={picture} alt="" onLoad={() => { shown = 'shown'; }} onError={() => { shown = 'broken'; }} />
+          }
+          <span class="picture-state">shown</span>
+          if ('share' in navigator) {
+            <span class="share">"Share"</span>
+          }
+        </div>
+      </div>
+      <div class="footer" style="height: 30px; margin-top: env(safe-area-inset-bottom);" />
+    </div>
+  );
+}

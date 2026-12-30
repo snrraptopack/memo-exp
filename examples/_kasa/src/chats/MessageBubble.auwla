@@ -1,0 +1,854 @@
+import { deleteMessage, reactToMessage, starMessage } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { VoicePlayer } from './VoicePlayer.auwla';
+import { GameCard } from '../games/GameCard.auwla';
+import { clockTime } from '../lib/time';
+import { isBigEmoji, linkify } from '../lib/text';
+import { placeCall } from '../lib/calls';
+import type { Chat, Me, Message } from '../lib/types';
+import { REACTIONS } from '../../shared/chat';
+import { follow, settle, swipe } from '../lib/swipe';
+
+type BubbleProps = {
+  message: Message;
+  me: Me;
+  chat: Chat;
+  first: boolean;
+  last: boolean;
+  showName: boolean;
+  flash: boolean;
+  onReply: (message: Message) => void;
+  onEdit: (message: Message) => void;
+  onForward: (message: Message) => void;
+  onView: (message: Message) => void;
+  onJump: (id: string) => void;
+  onGame: (gameId: string) => void;
+};
+
+/** One message, with its reply quote, reactions and actions. */
+export function MessageBubble(props: BubbleProps) {
+  const { message, me, chat, first, last, showName, flash } = props;
+  let menuOpen = false;
+  let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  let actionError = '';
+
+  const mine = message.senderId === me.id;
+  const sender = chat.members.find((member) => member.id === message.senderId);
+  const pending = message.id.startsWith('draft-');
+  const big = message.kind === 'text' && !message.deleted && isBigEmoji(message.text);
+  const bare = (message.kind === 'sticker' || big) && !message.deleted;
+  const pieces = linkify(message.text);
+  const canEdit = mine && message.kind === 'text' && !message.deleted && !pending;
+
+  $effect(() => {
+    if (!menuOpen) return;
+    const close = () => {
+      menuOpen = false;
+    };
+    const timer = setTimeout(() => window.addEventListener('click', close), 0);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('click', close);
+    };
+  });
+
+  function openMenu(event: Event) {
+    event.preventDefault();
+    if (!message.deleted && !pending) menuOpen = true;
+  }
+
+  function pressStart(event: PointerEvent) {
+    if (event.pointerType !== 'touch') return;
+    pressTimer = setTimeout(() => {
+      menuOpen = true;
+      navigator.vibrate?.(15);
+    }, 450);
+  }
+
+  function pressEnd() {
+    clearTimeout(pressTimer);
+  }
+
+  // Swipe a message to the right to reply to it.
+  const swipeToReply = swipe({
+    threshold: 64,
+    onMove(dx, _dy, element) {
+      pressEnd();
+      const distance = Math.max(0, Math.min(dx, 96));
+      follow(element, distance, 0, 96);
+      element.style.setProperty('--reply-hint', String(Math.min(1, distance / 64)));
+    },
+    onEnd(direction, _dx, _dy, element) {
+      settle(element);
+      element.style.setProperty('--reply-hint', '0');
+      if (direction === 'right' && !message.deleted && !pending) {
+        navigator.vibrate?.(12);
+        props.onReply(message);
+      }
+    },
+  });
+
+  async function react(emoji: string) {
+    menuOpen = false;
+    // Show the change now; the live chat brings the saved state.
+    const existing = message.reactions.find((reaction) => reaction.mine);
+    if (existing !== undefined) {
+      existing.count--;
+      existing.mine = false;
+    }
+    if (existing?.emoji !== emoji) {
+      const target = message.reactions.find((reaction) => reaction.emoji === emoji);
+      if (target === undefined) message.reactions.push({ emoji, count: 1, mine: true, names: 'You' });
+      else {
+        target.count++;
+        target.mine = true;
+      }
+    }
+    for (let index = message.reactions.length - 1; index >= 0; index--) {
+      if (message.reactions[index].count <= 0) message.reactions.splice(index, 1);
+    }
+    try {
+      await reactToMessage(message.id, emoji);
+    } catch (error) {
+      actionError = error instanceof Error ? error.message : 'Couldn’t react.';
+    }
+  }
+
+  function quickLove(event: MouseEvent) {
+    if (message.deleted || pending || message.kind === 'system' || message.kind === 'call') return;
+    event.preventDefault();
+    void react('❤️');
+  }
+
+  async function run(action: () => Promise<unknown>) {
+    menuOpen = false;
+    try {
+      await action();
+    } catch (error) {
+      actionError = error instanceof Error ? error.message : 'That didn’t work.';
+    }
+  }
+
+  function copy() {
+    menuOpen = false;
+    void navigator.clipboard?.writeText(message.text);
+  }
+
+  function remove() {
+    if (window.confirm('Delete this message for everyone?')) {
+      message.deleted = true;
+      message.text = '';
+      void run(() => deleteMessage(message.id));
+    } else {
+      menuOpen = false;
+    }
+  }
+
+  function callBack() {
+    const peer = chat.members.find((member) => member.id === chat.peerId);
+    if (peer) void placeCall(chat.id, peer, message.text.startsWith('📹'));
+  }
+
+  if (message.kind === 'system') {
+    return <div class="system" data-message={message.id}><span>message.text</span></div>;
+  }
+
+  if (message.kind === 'game' && message.game !== null && !message.deleted) {
+    return (
+      <div class="line {mine ? 'mine' : 'theirs'} first last" data-message={message.id}>
+        <div class="stack">
+          if (chat.kind === 'group' && !mine) {
+            <span class="game-from">"{sender?.name ?? 'Someone'} started a game"</span>
+          }
+          <GameCard game={message.game} me=me mine=mine first={true} time={clockTime(message.createdAt)} onOpen={props.onGame} />
+        </div>
+      </div>
+    );
+  }
+
+  if (message.kind === 'call') {
+    const missed = message.text.includes('Missed') || message.text.includes('Declined');
+    return (
+      <div class="call-line {mine ? 'mine' : ''}" data-message={message.id}>
+        <span class="call-pill {missed ? 'missed' : ''}">
+          <span class="call-icon">
+            <Icon name={message.text.startsWith('📹') ? 'video' : 'phone'} size={18} />
+          </span>
+          <span class="call-text">
+            <strong>message.text.replace(/^\S+\s/, '')</strong>
+            <span>(mine ? 'Outgoing · ' : 'Incoming · ') + clockTime(message.createdAt)</span>
+          </span>
+          if (chat.kind === 'direct' && chat.peerId !== me.id) {
+            <button class="call-back" onClick=callBack>"Call back"</button>
+          }
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      class="line {mine ? 'mine' : 'theirs'} {first ? 'first' : ''} {last ? 'last' : ''} {flash ? 'flash' : ''}"
+      data-message={message.id}
+    >
+      if (chat.kind === 'group' && !mine) {
+        <span class="avatar-slot">
+          if (last) {
+            <Avatar name={sender?.name ?? '?'} color={sender?.color ?? '#999'} src={sender?.avatar ?? null} size={30} />
+          }
+        </span>
+      }
+
+      <div class="stack" ref=swipeToReply>
+        <span class="reply-hint" aria-hidden="true"><Icon name="reply" size={18} /></span>
+        <div
+          class="bubble {bare ? 'bare' : ''} {message.kind} {message.deleted ? 'deleted' : ''}"
+          onContextMenu=openMenu
+          onDblClick=quickLove
+          onPointerDown=pressStart
+          onPointerUp=pressEnd
+          onPointerLeave=pressEnd
+          onPointerCancel=pressEnd
+        >
+          if (showName && !mine) {
+            <span class="name" style="color: {sender?.color ?? 'inherit'}">sender?.name ?? 'Former member'</span>
+          }
+
+          if (message.forwarded && !message.deleted) {
+            <span class="forwarded"><Icon name="forward" size={13} />"Forwarded"</span>
+          }
+
+          if (message.story !== null && !message.deleted) {
+            <div class="story-ref">
+              <span
+                class="story-thumb"
+                style={message.story.kind === 'text' ? `background: ${message.story.background}` : 'background: #000'}
+              >
+                if (message.story.media !== null) {
+                  <img src={message.story.media} alt="" />
+                } else {
+                  message.story.text.slice(0, 40)
+                }
+              </span>
+              <span class="story-label">
+                message.story.ownerId === me.id ? "Replied to your status" : "Replied to {message.story.ownerName}’s status"
+              </span>
+            </div>
+          }
+
+          if (message.reply !== null && !message.deleted) {
+            <button class="quote" style="--quote: {message.reply.color}" onClick=(() => props.onJump(message.reply!.id))>
+              <span class="quote-text">
+                <strong>message.reply.senderName</strong>
+                <span>message.reply.preview</span>
+              </span>
+              if (message.reply.media !== null && message.reply.kind === 'image') {
+                <img src={message.reply.media} alt="" />
+              }
+            </button>
+          }
+
+          if (message.deleted) {
+            <span class="text gone"><Icon name="trash" size={14} />mine ? "You deleted this message" : "This message was deleted"</span>
+          } else if (message.kind === 'image' && message.media !== null) {
+            <button class="photo" onClick=(() => props.onView(message))>
+              <img src={message.media} alt="Photo" loading="lazy" />
+            </button>
+            if (message.text !== '') {
+              <span class="text">message.text</span>
+            }
+          } else if (message.kind === 'voice' && message.media !== null) {
+            <VoicePlayer src={message.media} seconds={message.duration} mine=mine />
+          } else if (message.kind === 'sticker') {
+            <span class="sticker">message.text</span>
+          } else {
+            <span class="text {big ? 'big' : ''}">
+              for (const [index, piece] of pieces.entries()) {
+                if (piece.href !== null) {
+                  <a key=index href={piece.href} target="_blank" rel="noopener noreferrer">piece.text</a>
+                } else {
+                  <span key=index>piece.text</span>
+                }
+              }
+            </span>
+          }
+
+          <span class="meta">
+            if (message.starred) {
+              <Icon name="star" size={12} />
+            }
+            if (message.editedAt !== null && !message.deleted) {
+              <span>"edited"</span>
+            }
+            <time>clockTime(message.createdAt)</time>
+            if (mine && !message.deleted) {
+              if (pending) {
+                <span class="tick pending" title="Sending"><Icon name="clock" size={12} /></span>
+              } else {
+                <span class="tick {message.read ? 'read' : ''}" title={message.read ? 'Read' : 'Sent'}>
+                  <Icon name={message.read ? 'checks' : 'check'} size={15} stroke={2.1} />
+                </span>
+              }
+            }
+          </span>
+
+          if (!message.deleted && !pending) {
+            <button class="hover-actions" onClick=((event: MouseEvent) => {
+              event.stopPropagation();
+              menuOpen = !menuOpen;
+            }) aria-label="Message actions">
+              <Icon name="more" size={16} />
+            </button>
+          }
+        </div>
+
+        if (message.reactions.length > 0) {
+          <div class="reactions">
+            for (const reaction of message.reactions) {
+              <button key={reaction.emoji} class="reaction {reaction.mine ? 'mine' : ''}" title={reaction.names} onClick=(() => react(reaction.emoji))>
+                reaction.emoji
+                if (reaction.count > 1) {
+                  <span>reaction.count</span>
+                }
+              </button>
+            }
+          </div>
+        }
+
+        if (actionError !== '') {
+          <p class="action-error" role="alert" onClick=(() => (actionError = ''))>actionError</p>
+        }
+
+        if (menuOpen) {
+          <div class="menu" role="menu" onClick=((event: MouseEvent) => event.stopPropagation())>
+            <div class="react-bar">
+              for (const emoji of REACTIONS) {
+                <button key=emoji class="react-choice" onClick=(() => react(emoji)) aria-label="React {emoji}">emoji</button>
+              }
+            </div>
+            <button role="menuitem" onClick=(() => {
+              menuOpen = false;
+              props.onReply(message);
+            })><Icon name="reply" size={17} />"Reply"</button>
+            if (message.kind === 'text') {
+              <button role="menuitem" onClick=copy><Icon name="copy" size={17} />"Copy"</button>
+            }
+            <button role="menuitem" onClick=(() => {
+              menuOpen = false;
+              props.onForward(message);
+            })><Icon name="forward" size={17} />"Forward"</button>
+            <button role="menuitem" onClick=(() => run(() => starMessage(message.id)))>
+              <Icon name="star" size={17} />message.starred ? "Unstar" : "Star"
+            </button>
+            if (canEdit) {
+              <button role="menuitem" onClick=(() => {
+                menuOpen = false;
+                props.onEdit(message);
+              })><Icon name="edit" size={17} />"Edit"</button>
+            }
+            if (mine) {
+              <button role="menuitem" class="danger" onClick=remove><Icon name="trash" size={17} />"Delete for everyone"</button>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .line {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    margin-top: 2px;
+    animation: slide-up 0.18s ease-out;
+  }
+
+  .line.first {
+    margin-top: 10px;
+  }
+
+  .mine {
+    justify-content: flex-end;
+  }
+
+  .avatar-slot {
+    flex: none;
+    width: 30px;
+  }
+
+  .stack {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-width: min(78%, 560px);
+  }
+
+  .mine .stack {
+    align-items: flex-end;
+  }
+
+  .reply-hint {
+    position: absolute;
+    left: -34px;
+    top: 50%;
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: var(--shadow-sm);
+    opacity: var(--reply-hint, 0);
+    scale: calc(0.6 + var(--reply-hint, 0) * 0.4);
+    pointer-events: none;
+  }
+
+  .bubble {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 76px;
+    padding: 7px 10px 6px 12px;
+    border-radius: 18px;
+    background: var(--bubble-in);
+    color: var(--ink);
+    box-shadow: var(--shadow-sm);
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+    transition: box-shadow 0.3s;
+  }
+
+  .theirs.first .bubble {
+    border-top-left-radius: 6px;
+  }
+
+  .mine .bubble {
+    background: var(--bubble-out);
+    color: var(--bubble-out-ink);
+  }
+
+  .mine.first .bubble {
+    border-top-right-radius: 6px;
+  }
+
+  .flash .bubble {
+    box-shadow: 0 0 0 3px var(--accent), var(--shadow);
+  }
+
+  .bubble.bare {
+    background: none !important;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .bubble.image {
+    padding: 4px;
+  }
+
+  .name {
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .image .name,
+  .image .forwarded {
+    padding: 2px 6px 0;
+  }
+
+  .forwarded {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-style: italic;
+    opacity: 0.75;
+  }
+
+  .quote {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
+    border-radius: 10px;
+    border-left: 3px solid var(--quote);
+    background: rgb(127 127 127 / 0.12);
+    text-align: left;
+
+    img {
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      object-fit: cover;
+    }
+  }
+
+  .mine .quote {
+    background: rgb(255 255 255 / 0.16);
+    border-left-color: white;
+  }
+
+  .quote-text {
+    min-width: 0;
+    display: grid;
+    font-size: 13px;
+
+    strong {
+      color: var(--quote);
+    }
+
+    span {
+      opacity: 0.85;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 340px;
+    }
+  }
+
+  .mine .quote-text strong {
+    color: white;
+  }
+
+  .text {
+    white-space: pre-wrap;
+    line-height: 1.42;
+
+    a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+  }
+
+  .theirs .text a {
+    color: var(--accent);
+  }
+
+  .text.big {
+    font-size: 46px;
+    line-height: 1.1;
+  }
+
+  .gone {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-style: italic;
+    opacity: 0.7;
+  }
+
+  .image .text {
+    padding: 2px 8px 0;
+  }
+
+  .photo {
+    display: block;
+    border-radius: 14px;
+    overflow: hidden;
+
+    img {
+      display: block;
+      max-width: min(320px, 62vw);
+      max-height: 360px;
+      min-width: 140px;
+      object-fit: cover;
+    }
+  }
+
+  .sticker {
+    font-size: 84px;
+    line-height: 1.1;
+    filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.15));
+  }
+
+  .meta {
+    align-self: flex-end;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: -2px;
+    font-size: 11px;
+    opacity: 0.65;
+    white-space: nowrap;
+  }
+
+  .mine .meta {
+    color: var(--bubble-out-meta);
+    opacity: 1;
+  }
+
+  .image .meta {
+    position: absolute;
+    right: 10px;
+    bottom: 8px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: rgb(0 0 0 / 0.45);
+    color: white;
+    opacity: 1;
+  }
+
+  .bare .meta {
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 85%, transparent);
+    color: var(--ink-2);
+  }
+
+  .tick.read {
+    color: #9fe1ff;
+  }
+
+  .bare .tick.read,
+  .image .tick.read {
+    color: var(--accent);
+  }
+
+  .hover-actions {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--ink-2);
+    box-shadow: var(--shadow-sm);
+  }
+
+  @media (hover: hover) {
+    .bubble:hover .hover-actions {
+      display: grid;
+    }
+  }
+
+  .reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: -6px;
+    padding: 0 8px;
+    z-index: 1;
+  }
+
+  .reaction {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 13px;
+    font-size: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+    animation: pop-in 0.15s ease-out;
+
+    span {
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--ink-2);
+    }
+  }
+
+  .reaction.mine {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .action-error {
+    margin: 4px 6px 0;
+    font-size: 12px;
+    color: var(--danger);
+    cursor: pointer;
+  }
+
+  .menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    z-index: 20;
+    min-width: 220px;
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    animation: pop-in 0.12s ease-out;
+
+    > button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 10px;
+      text-align: left;
+      font-size: 14px;
+    }
+
+    > button:hover {
+      background: var(--hover);
+    }
+
+    .danger {
+      color: var(--danger);
+    }
+  }
+
+  .theirs .menu {
+    left: 0;
+  }
+
+  .mine .menu {
+    right: 0;
+  }
+
+  .react-bar {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 2px 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .react-choice {
+    font-size: 22px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    transition: transform 0.1s, background 0.1s;
+  }
+
+  .react-choice:hover {
+    background: var(--hover);
+    transform: scale(1.2);
+  }
+
+  .system {
+    display: flex;
+    justify-content: center;
+    margin: 10px 0;
+
+    span {
+      max-width: 80%;
+      padding: 5px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      text-align: center;
+      color: var(--ink-2);
+      background: color-mix(in srgb, var(--surface) 85%, transparent);
+      box-shadow: var(--shadow-sm);
+    }
+  }
+
+  .game-from {
+    font-size: 11.5px;
+    color: var(--ink-3);
+    padding: 2px 6px;
+  }
+
+  .story-ref {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgb(127 127 127 / 0.12);
+  }
+
+  .mine .story-ref {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .story-thumb {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 56px;
+    border-radius: 8px;
+    overflow: hidden;
+    padding: 3px;
+    color: white;
+    font-size: 6.5px;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.2;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .story-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    opacity: 0.85;
+  }
+
+  .call-line {
+    display: flex;
+    margin-top: 10px;
+  }
+
+  .call-line.mine {
+    justify-content: flex-end;
+  }
+
+  .call-pill {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .call-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .missed .call-icon {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .call-text {
+    display: grid;
+    font-size: 14px;
+
+    span {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+  }
+
+  .call-back {
+    margin-left: 6px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+</style>

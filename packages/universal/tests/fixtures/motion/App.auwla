@@ -1,0 +1,119 @@
+// What moves in a native app: from page to page, beside a bar that stays; an element its code
+// animates; and rows that leave with a class or a function.
+import { navigate } from '@auwla/router';
+
+<style global>
+  @keyframes fade {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  :root { --room: 10px; }
+  :root[data-look='wide'] { --room: 30px; }
+  :root[data-look='wide'] .by-rule { height: 30px; }
+</style>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .bar {
+    height: 50px;
+  }
+
+  .page {
+    flex: 1;
+  }
+
+  .row {
+    height: 20px;
+  }
+
+  .by-variable {
+    height: var(--room);
+  }
+
+  .by-rule {
+    height: 10px;
+  }
+
+  .list {
+    height: 200px;
+    overflow-y: auto;
+  }
+
+  .item {
+    height: 100px;
+  }
+
+  .closing {
+    animation: fade 120ms linear forwards;
+  }
+</style>
+
+function fadeOut(element: Element) {
+  return element.animate({ opacity: [1, 0] }, 120).finished;
+}
+
+function First() {
+  let rows = ['by class', 'by function', 'stays'];
+  let animated = 'no';
+
+  async function grow(event: Event) {
+    const motion = (event.currentTarget as Element).animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }], { duration: 100 });
+    animated = 'going';
+    await motion.finished;
+    animated = 'done';
+  }
+
+  return (
+    <div class="page first">
+      <span class="title">"First"</span>
+      <div class="grow" onClick=grow>
+        <span class="animated">animated</span>
+      </div>
+      <div class="empty-rows" onClick={() => { rows = ['stays']; }}>
+        <span>"Empty"</span>
+      </div>
+      <div class="by-variable" />
+      <div class="by-rule" />
+      <div class="list">
+        for (const item of [1, 2, 3, 4, 5, 6, 7, 8]) {
+          <div key=item class="item" />
+        }
+      </div>
+      if (rows.includes('by class')) {
+        <div class="row" leave="closing"><span>"by class"</span></div>
+      }
+      if (rows.includes('by function')) {
+        <div class="row" leave=fadeOut><span>"by function"</span></div>
+      }
+    </div>
+  );
+}
+
+function Second() {
+  return (
+    <div class="page second">
+      <span class="title">"Second"</span>
+      <div class="look" onClick={() => { document.documentElement.dataset.look = 'wide'; }}>
+        <span>"Another look"</span>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <div class="app">
+      <div class="bar" onClick={() => void navigate('/second')}>
+        <span>"Bar"</span>
+      </div>
+      <First route="/" />
+      <Second route="/second" />
+    </div>
+  );
+}

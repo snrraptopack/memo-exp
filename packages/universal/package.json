@@ -1,0 +1,109 @@
+{
+  "name": "@auwla/universal",
+  "version": "0.0.0",
+  "description": "One Auwla app for the browser, a desktop window and a phone, through Lynx",
+  "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./lynx/web-platform/builtins.ts",
+    "./elements/dialog/ask.ts",
+    "./elements/canvas/canvas.ts",
+    "./elements/svg/drawing-styles.ts",
+    "./elements/svg/path-measure.ts",
+    "./elements/svg/shape-motion.ts",
+    "./lynx/layout/far-rows.ts",
+    "./lynx/window/document-elements.ts",
+    "./lynx/window/observers/intersection-observer.ts",
+    "./lynx/window/observers/mutation-observer.ts",
+    "./lynx/saved/local-storage.ts",
+    "./lynx/styles/gradients.ts",
+    "./lynx/styles/live-styles.ts",
+    "./lynx/web-platform/segmenter.ts"
+  ],
+  "files": [
+    "dist",
+    "src",
+    "lynx",
+    "apis",
+    "elements",
+    "android",
+    "desktop",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./config": {
+      "bun": "./src/config.ts",
+      "types": "./src/config.ts",
+      "import": "./dist/config.js",
+      "default": "./dist/config.js"
+    },
+    "./files": {
+      "bun": "./apis/files/app.ts",
+      "types": "./apis/files/app.ts",
+      "import": "./dist/files.js",
+      "default": "./dist/files.js"
+    },
+    "./permissions": {
+      "bun": "./apis/permissions/app.ts",
+      "types": "./apis/permissions/app.ts",
+      "import": "./dist/permissions.js",
+      "default": "./dist/permissions.js"
+    },
+    "./unlock": {
+      "bun": "./apis/unlock/app.ts",
+      "types": "./apis/unlock/app.ts",
+      "import": "./dist/unlock.js",
+      "default": "./dist/unlock.js"
+    },
+    "./vite": {
+      "bun": "./src/vite.ts",
+      "types": "./src/vite.ts",
+      "import": "./dist/vite.js",
+      "default": "./dist/vite.js"
+    },
+    "./cli": {
+      "bun": "./src/cli.ts",
+      "types": "./src/cli.ts",
+      "import": "./dist/cli.js",
+      "default": "./dist/cli.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts",
+    "test": "bun test ./tests && bun test ./dom-tests",
+    "smoke": "node tests/smoke/run.ts",
+    "typecheck": "tsc -p lynx/tsconfig.json && tsc -p tests/lynx/tsconfig.json"
+  },
+  "dependencies": {
+    "@auwla/compiler": "workspace:*",
+    "@lynx-js/config-rsbuild-plugin": "0.3.1",
+    "@lynx-js/lynx-runtime": "0.0.5",
+    "@lynx-js/rsbuild-plugin": "0.4.0",
+    "@lynx-js/tasm": "0.0.58",
+    "@rsbuild/core": "2.1.6",
+    "css-tree": "3.2.1",
+    "lightningcss": "1.33.0",
+    "qrcode-terminal": "0.12.0",
+    "yuku": "0.28.1"
+  },
+  "devDependencies": {
+    "@auwla/jsx-plus": "workspace:*",
+    "@auwla/runtime": "workspace:*",
+    "@auwla/vite": "workspace:*",
+    "@lynx-js/lynxtron": "0.0.34",
+    "@lynx-js/type-element-api": "0.0.13"
+  },
+  "peerDependencies": {
+    "@auwla/router": "workspace:*",
+    "@auwla/runtime": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@auwla/router": {
+      "optional": true
+    }
+  }
+}

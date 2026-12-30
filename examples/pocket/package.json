@@ -1,0 +1,12 @@
+{
+  "name": "pocket",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "auwla dev",
+    "build": "auwla build",
+    "check": "auwla types && tsc --runExternalCode",
+    "desktop": "auwla desktop",
+    "android": "auwla android"
+  }
+}

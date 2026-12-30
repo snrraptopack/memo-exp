@@ -1,0 +1,10 @@
+{
+  "name": "kasa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "android": "auwla android --server https://kasa.snrraptopack.workers.dev",
+    "release": "auwla android --release",
+    "desktop": "auwla desktop"
+  }
+}

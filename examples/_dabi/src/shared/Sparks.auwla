@@ -1,0 +1,34 @@
+import { fly, sparks } from './sparks';
+
+export function Sparks() {
+  return (
+    <div class="sky" aria-hidden="true">
+      for (const spark of sparks) {
+        <div
+          key={spark.id}
+          class="spark"
+          style="left: {spark.x}px; top: {spark.y}px; background-color: {spark.colour};"
+          ref={fly(spark)}
+        />
+      }
+    </div>
+  );
+}
+
+<style>
+  .sky {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 40;
+  }
+
+  .spark {
+    position: absolute;
+    width: 12px;
+    height: 16px;
+    margin: -8px 0 0 -6px;
+    border-radius: 4px;
+  }
+</style>

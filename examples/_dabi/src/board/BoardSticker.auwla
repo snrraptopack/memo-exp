@@ -1,0 +1,116 @@
+// A sticker on the board. It goes wherever it is dragged, and slides on a little when it is thrown.
+import type { Sticker } from '../model/dabi';
+import { buzz } from '../motion/buzz';
+import { drag, type Pull } from '../motion/drag';
+import { Mover } from '../motion/mover';
+import { pop, shake } from '../motion/moves';
+import { Character } from '../shared/Character.auwla';
+import { lookAt } from '../shared/look-at';
+
+interface BoardStickerProps {
+  sticker: Sticker;
+  isChosen: boolean;
+  /** The size of the board, in pixels. */
+  board: () => { width: number; height: number };
+  /** Whether it is over the bin there, as it is carried. */
+  onCarry: (x: number, y: number) => boolean;
+  /** Let go. Answers whether it stays. */
+  onDrop: () => boolean;
+  onPlace: (x: number, y: number) => void;
+  onChoose: () => void;
+}
+
+const HALF = 56;
+
+/** How far a thrown one slides, in seconds of its speed. */
+const SLIDE = 0.16;
+
+export function BoardSticker({ sticker, isChosen, board, onCarry, onDrop, onPlace, onChoose }: BoardStickerProps) {
+  let place: HTMLDivElement | undefined;
+  let body: HTMLDivElement | undefined;
+  let isHeld = false;
+
+  const mover = new Mover((x, y) => {
+    if (place !== undefined) {
+      place.style.transform = `translate(${x}px, ${y}px)`;
+    }
+  });
+
+  /** Where it is left, as long as it does not go over the edge. */
+  function within(value: number, size: number): number {
+    return Math.max(HALF, Math.min(size - HALF, value));
+  }
+
+  async function letGo({ dx, dy, vx, vy }: Pull) {
+    isHeld = false;
+    lookAt(body, 0, 0);
+    if (!onDrop()) {
+      return;
+    }
+    const { width, height } = board();
+    const x = within(sticker.x * width + dx + vx * SLIDE, width);
+    const y = within(sticker.y * height + dy + vy * SLIDE, height);
+    await mover.spring(x - sticker.x * width, y - sticker.y * height, { vx, vy, stiffness: 200, damping: 20 });
+    mover.place(0, 0);
+    onPlace(x / width, y / height);
+  }
+
+  const follow = drag({
+    onStart: () => {
+      isHeld = true;
+      buzz('tick');
+      mover.stop();
+      onChoose();
+    },
+    onMove: ({ dx, dy, vx, vy }) => {
+      const { width, height } = board();
+      mover.place(dx, dy);
+      lookAt(body, vx / 500, vy / 500);
+      onCarry(sticker.x * width + dx, sticker.y * height + dy);
+    },
+    onEnd: letGo,
+    onTap: () => {
+      onChoose();
+      void (Math.random() < 0.5 ? pop(body) : shake(body));
+    },
+  });
+
+  return (
+    <div
+      class="place {isHeld ? 'held' : ''}"
+      style="left: {sticker.x * 100}%; top: {sticker.y * 100}%; z-index: {isChosen ? 2 : 1};"
+      ref={[place, follow]}
+    >
+      <div class="lifted">
+        <div class="body" ref=body style="rotate: {sticker.tilt}deg;">
+          <Character kind={sticker.idea.kind} tone={sticker.idea.tone} mood={isHeld ? 'calm' : 'happy'} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .place {
+    position: absolute;
+    width: 112px;
+    height: 112px;
+    margin: -56px 0 0 -56px;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  .lifted {
+    animation: land 620ms ease-out backwards;
+    transition: transform 200ms var(--bounce);
+  }
+
+  .held .lifted {
+    transform: scale(1.16);
+  }
+
+  .body {
+    filter: drop-shadow(0 4px 6px rgba(22, 20, 15, 0.16));
+  }
+</style>

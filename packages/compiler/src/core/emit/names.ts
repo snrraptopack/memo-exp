@@ -95,6 +95,8 @@ export class Names {
   readonly #imports = new Map<string, string>();
   /** One hoisted template per distinct description: a row and its component share theirs. */
   readonly templates = new Map<string, string>();
+  /** One constant for each distinct set of read fields (`read-fields.ts`). */
+  readonly fieldSets = new Map<string, string>();
 
   /**
    * Whether this module is printed for the server's program (`routedEnvironment: 'server'`), whose

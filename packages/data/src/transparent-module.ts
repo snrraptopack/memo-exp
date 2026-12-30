@@ -20,14 +20,19 @@
  * empties the underlying store.
  */
 
-import { createBuildScope, getExtensionStore } from '@auwla/runtime';
+import { createBuildScope, createComputation, getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
 import { createBodylessSource, createClientSource } from './client-source';
+import { markKnownSourceObject, sourceOrigins } from './global-controllers';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
 import { registerModuleSourceAdapter } from './resource-adapters';
-import { setSourceOwner } from './source-scope';
+import { WaitingSourceInputs } from './source-readiness';
+import { moduleDeclaredValue, type Declaration } from './source-scope';
 import type { FetchResource, ResolvedValue } from './types';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
+import { sourcesNotReady, UnresolvedDataReadError } from './transparent';
+
+type Computation = ReturnType<typeof createComputation>;
 
 export { createBodylessSource, createClientSource };
 
@@ -37,7 +42,6 @@ function ensureModuleAdapter(): void {
   if (moduleAdapterInstalled) return;
   moduleAdapterInstalled = true;
   registerModuleSourceAdapter({
-    hasModuleSources,
     isModuleSourceRef,
     resolveModuleSource: ref => resolveModuleSource(ref as ModuleSourceRef),
   });
@@ -61,14 +65,13 @@ interface CachedInstance {
   readonly instance: unknown;
   /** Description version this instance was materialized from. */
   version: number;
+  /** What its request was made from, where that can change (`'/teams/' + me.teamId`). Null for most, which cost nothing. */
+  readonly inputs: Computation | null;
+  /** Whether those have changed and it still is the request made before: one of them may have no data now. */
+  behind: boolean;
 }
 
 const describedSources = new Map<string, DescribedSource>();
-
-/** Whether any module-scope source description has been registered in this process. */
-export function hasModuleSources(): boolean {
-  return describedSources.size > 0;
-}
 
 /**
  * Register (or replace) the factory for a module-scope source. Called by the
@@ -82,6 +85,7 @@ export function describeModuleSource<T>(
 ): void {
   ensureModuleAdapter();
   const existing = describedSources.get(key);
+  sourceOrigins.module = true;
   describedSources.set(key, {
     factory: create as SourceFactory,
     version: (existing?.version ?? 0) + 1,
@@ -108,6 +112,7 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
   const cached = cache.get(ref.key);
   if (cached !== undefined) {
     if (cached.version === described.version) {
+      if (cached.inputs !== null || cached.behind) followInputs(cached, described.factory);
       return cached.instance as ResolvedValue<T>;
     }
     // HMR replaced the immutable description. Retire the old request before
@@ -117,10 +122,13 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
       cached.instance as unknown as FetchResource<unknown>,
     );
   }
-  const instance = described.factory() as ResolvedValue<T>;
+  const inputs = createComputation();
+  const instance = readingInputs(inputs, described.factory) as ResolvedValue<T>;
   const entry: CachedInstance = {
     instance,
     version: described.version,
+    inputs: inputs.dependencies === null ? null : inputs,
+    behind: false,
   };
   cache.set(ref.key, entry);
   registerDataRuntimeDisposer(getActiveDataRuntime(), () => {
@@ -129,6 +137,32 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
     if (cache.get(ref.key) === entry) cache.delete(ref.key);
   });
   return instance;
+}
+
+/** Whoever reads the request follows what it was made from as well: only a reader has it made again. */
+function readingInputs(inputs: Computation, make: () => unknown): unknown {
+  inputs.begin();
+  try {
+    return make();
+  } finally {
+    inputs.end();
+    inputs.share();
+  }
+}
+
+/** Moves a request to where its inputs lead now, as a component's declaration does (`retainSourceValue`). */
+function followInputs(cached: CachedInstance, factory: SourceFactory): void {
+  const { inputs } = cached;
+  if (!cached.behind && !inputs!.changed()) {
+    inputs!.share();
+    return;
+  }
+
+  // Making it can throw a read of one that has no data now, and then it still is behind.
+  cached.behind = true;
+  const made = inputs === null ? factory() : readingInputs(inputs, factory);
+  rebindFetchResourceFrom(cached.instance as FetchResource<unknown>, made as FetchResource<unknown>);
+  cached.behind = false;
 }
 
 const moduleSourceRefs = new WeakSet<object>();
@@ -144,21 +178,8 @@ export function sourceRef(key: string): ModuleSourceRef {
   const ref: ModuleSourceRef = { __awModuleSource: true, key };
   hasModuleSourceRefs = true;
   moduleSourceRefs.add(ref);
+  markKnownSourceObject(ref);
   return ref;
-}
-
-/** A materialized module source follows its factory's inputs; an unused description stays lazy. */
-function rebindModuleSourceFromFactory<T>(
-  ref: ModuleSourceRef,
-  factory: () => ResolvedValue<T>,
-): void {
-  const cached = runtimeCache().get(ref.key);
-  const described = describedSources.get(ref.key);
-  if (cached === undefined || cached.version !== described?.version) return;
-  rebindFetchResourceFrom(
-    cached.instance as unknown as FetchResource<T>,
-    factory() as unknown as FetchResource<T>,
-  );
 }
 
 /** Keys whose declaration has run: a later run is the declaration following a changed input. */
@@ -169,33 +190,49 @@ const declaredSources = new Set<string>();
  * It runs again when an input the call reads changes (`search` in `$fetch('/api/users',
  * { query: { search } })`); the request made from it then follows the new inputs through the
  * registered factory, and the module keeps the same ref. An unchanged request stays as it is
- * (`rebindFetchResourceFrom`), and an unused description is not materialized.
+ * (`rebindFetchResourceFrom`), and an unused description is not materialized. Where another request
+ * that it needs has no data now, its next reader waits for that one and has this one follow.
  */
 export function followModuleSource(ref: ModuleSourceRef): ModuleSourceRef {
   if (!declaredSources.has(ref.key)) {
     declaredSources.add(ref.key);
     return ref;
   }
+  const cached = runtimeCache().get(ref.key);
   const described = describedSources.get(ref.key);
-  if (described !== undefined) rebindModuleSourceFromFactory(ref, described.factory as () => ResolvedValue<unknown>);
+  if (cached !== undefined && cached.version === described?.version) {
+    cached.behind = true;
+    try {
+      followInputs(cached, described.factory);
+    } catch (error) {
+      if (sourcesNotReady(error) === undefined) throw error;
+    }
+  }
   return ref;
 }
 
-/** Module descriptions stay lazy and their resources belong to the application. */
+/** A module's declaration, one in each application: what one page of a server asked for is not another's. */
+function moduleDeclaration(key: string): Declaration {
+  const declarations = getExtensionStore<Map<string, Declaration>>('aw:source-declarations', () => new Map());
+  let declaration = declarations.get(key);
+  if (declaration === undefined) declarations.set(key, declaration = { asker: undefined });
+  return declaration;
+}
+
+/**
+ * Module descriptions stay lazy and their resources belong to the application.
+ *
+ * One that needs another request first (`const team = $fetch('/teams/' + me.teamId)`) can't be made until that one has its data.
+ * `create` then gives what it waits for, and a read of this one waits for the same (`waitingSourceInputs`).
+ */
 export function describeSourceValue(key: string, create: () => unknown): ModuleSourceRef {
   describeModuleSource(key, () => {
     const scope = createBuildScope();
     const frame = scope.enter();
-    setSourceOwner(frame.owner, {
-      id: null,
-      isText: false,
-      firstSource: null,
-      sources: null,
-      firstSite: null,
-      firstBinding: null,
-      bindings: null,
-    });
-    return scope.finish(frame, create()) as ResolvedValue<unknown>;
+    const value = scope.finish(frame, moduleDeclaredValue(frame, moduleDeclaration(key), create));
+    if (value instanceof WaitingSourceInputs) throw new UnresolvedDataReadError(undefined, undefined, value.sources);
+    return value as ResolvedValue<unknown>;
   });
+
   return sourceRef(key);
 }

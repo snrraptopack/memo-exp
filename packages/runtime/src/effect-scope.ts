@@ -2,8 +2,18 @@
 import { cleanup } from './cleanup';
 import { createComputation } from './computation';
 import { createBuildScope, currentBuildFrame, type BuildFrame, type BuildScope } from './build-scope';
-import { getEntity, has, invalidateEntity, registerEntity, undirty, unregisterSubtree, type Entity } from './kernel';
-import { registerEffect, type EffectCallback, type EffectTracking } from './effect';
+import {
+  getActiveApplicationRuntime,
+  getEntity,
+  has,
+  invalidateEntity,
+  registerEntity,
+  runInApplicationRuntime,
+  undirty,
+  unregisterSubtree,
+  type Entity,
+} from './kernel';
+import { registerEffect, type EffectCallback, type EffectTracking, type InputFields } from './effect';
 
 type Inputs = EffectTracking['inputs'];
 const emptyInputs: Inputs = () => [];
@@ -26,7 +36,9 @@ class Activation {
 
   constructor(readonly id: string, readonly parent: string) {
     this.entity = { id, parent, render: () => { if (this.computation.changed()) this.run(); } };
-    this.computation = createComputation(() => invalidateEntity(id), this.entity);
+    const runtime = getActiveApplicationRuntime();
+    // In its own app, whoever wrote what the condition reads (`notify` in `effect.ts`).
+    this.computation = createComputation(() => runInApplicationRuntime(runtime, () => invalidateEntity(id)), this.entity);
     registerEntity(this.entity);
     cleanup(id, () => this.computation.dispose());
   }
@@ -57,7 +69,7 @@ class Activation {
     return result;
   }
 
-  effect(site: string, callback: EffectCallback, inputs: Inputs): void {
+  effect(site: string, callback: EffectCallback, inputs: Inputs, fields?: readonly InputFields[]): void {
     const occurrence = this.occurrences.get(site) ?? 0;
     this.occurrences.set(site, occurrence + 1);
     const key = `${site}:${occurrence}`;
@@ -68,7 +80,7 @@ class Activation {
       return;
     }
     const id = `${this.id}/e${key}`;
-    const handle = registerEffect(id, this.id, callback, { inputs });
+    const handle = registerEffect(id, this.id, callback, { inputs, fields });
     this.slots.set(key, { id, handle, seen: this.pass });
   }
 }
@@ -126,15 +138,17 @@ export function createEffectScope(owner: string, conditional: readonly number[] 
 let nextStandalone = 0;
 
 /** Helpers inherit the activation that actually called them, across module boundaries. */
-export function ownedEffect(site: string, args: readonly unknown[], inputs: Inputs = emptyInputs, owner?: string): void {
+export function ownedEffect(
+  site: string, args: readonly unknown[], inputs: Inputs = emptyInputs, owner?: string, fields?: readonly InputFields[],
+): void {
   const callback = args[0] as EffectCallback;
   const group = active();
   if (group !== undefined) {
-    group.effect(site, callback, inputs);
+    group.effect(site, callback, inputs, fields);
     return;
   }
   if (owner === undefined) throw new Error('[auwla] effect has no active owner');
-  registerEffect(`${owner}/effect${nextStandalone++}:${site}`, owner, callback, { inputs });
+  registerEffect(`${owner}/effect${nextStandalone++}:${site}`, owner, callback, { inputs, fields });
 }
 
 /**

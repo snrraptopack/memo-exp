@@ -120,7 +120,21 @@ export function platformJSXTypes() {
   const typo = <input placehoder="typo" />;
   // @ts-expect-error Ref callbacks receive the exact intrinsic element type.
   const badRef = <button ref={(element: HTMLInputElement) => element.select()} />;
+  const pulled = <div onRefresh={async () => { await Promise.resolve(); }} />;
+  const windowMenus = (
+    <menu label="File">
+      <menuitem label="New" shortcut="CmdOrCtrl+N" disabled={false} onSelect={() => {}} />
+      <menu label="Recent">
+        <menuitem label="Notes" />
+      </menu>
+    </menu>
+  );
+  // @ts-expect-error A window's menu shows its label, so an item has to have one.
+  const namelessItem = <menuitem onSelect={() => {}} />;
   return [
+    pulled,
+    windowMenus,
+    namelessItem,
     nestedClass,
     input,
     button,

@@ -25,13 +25,7 @@ export function enableNavigationEngine(runtime: CoreRouteRuntime = getActiveRout
 /** Install deterministic scroll restoration synchronously on `runtime` (defaults to active). */
 export function enableScrollRestoration(runtime: CoreRouteRuntime = getActiveRouteRuntime()): CoreRouteRuntime {
   ensureNavigationEngine(runtime);
-  const controls = findRouteControlContext(runtime);
-  controls?.installScrollCoordinator?.(policy => createScrollCoordinator({
-    window: typeof window === 'undefined' ? undefined : window,
-    document: typeof document === 'undefined' ? undefined : document,
-    history: controls.environment.history,
-    policy,
-  }));
+  findRouteControlContext(runtime)?.installScrollCoordinator?.(createScrollCoordinator);
   return runtime;
 }
 
@@ -68,8 +62,6 @@ export function enableBrowserHosts(runtime: CoreRouteRuntime = getActiveRouteRun
 /** Install screen-reader route title announcements synchronously on `runtime`. */
 export function enablePageAnnouncer(runtime: CoreRouteRuntime = getActiveRouteRuntime()): CoreRouteRuntime {
   ensureNavigationEngine(runtime);
-  findRouteControlContext(runtime)?.installPageAnnouncer?.(
-    createPageAnnouncer(typeof document === 'undefined' ? undefined : document),
-  );
+  findRouteControlContext(runtime)?.installPageAnnouncer?.(createPageAnnouncer);
   return runtime;
 }

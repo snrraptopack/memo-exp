@@ -1,0 +1,288 @@
+import { Choice } from '../components/Choice.auwla';
+import { eraseJournal, fillWithExamples, journalAsText } from '../journal';
+import { setBuzz, setLook, settings, tap, type Look } from '../settings';
+
+const LOOKS: readonly { readonly look: Look; readonly name: string }[] = [
+  { look: 'phone', name: 'Like my phone' },
+  { look: 'light', name: 'Light' },
+  { look: 'dark', name: 'Dark' },
+];
+
+/** The app's look, its lock, and what to do with the journal as a whole. */
+export function SettingsPage({ canLock, onLock }: { canLock: boolean; onLock: (lock: boolean) => void }) {
+  /** What came of the last thing done here. */
+  let note = '';
+  /** Asks if every page should really go. */
+  let question: HTMLDialogElement | undefined;
+
+  async function send() {
+    tap();
+    const text = journalAsText();
+    if (text === '') {
+      note = 'There is nothing to send yet.';
+    } else if (typeof navigator.share === 'function') {
+      // It fails when the person sends it nowhere, which is no problem of theirs.
+      await navigator.share({ title: 'My journal', text }).catch(() => undefined);
+    } else {
+      await navigator.clipboard.writeText(text);
+      note = 'Copied. Paste it wherever you like.';
+    }
+  }
+
+  function fill() {
+    tap();
+    fillWithExamples();
+    note = 'Ten weeks of made-up days are in. Look at Patterns.';
+  }
+
+  function erase() {
+    tap();
+    eraseJournal();
+    note = 'Every page is gone.';
+  }
+
+  return (
+    <div class="page">
+      <span class="title">"Settings"</span>
+
+      <div class="card">
+        <span class="heading">"Look"</span>
+        <div class="looks">
+          for (const { look, name } of LOOKS) {
+            <button
+              type="button"
+              key={look}
+              class="look {settings.look === look ? 'picked' : ''}"
+              role="radio"
+              aria-label={name}
+              aria-checked={settings.look === look}
+              onClick={() => { tap(); setLook(look); }}
+            >
+              <div class="window of-{look}">
+                <div class="window-disc" />
+                <div class="window-hill" />
+              </div>
+              <span class="look-name">name</span>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="card">
+        <Choice
+          title="Lock with my fingerprint"
+          text={canLock
+            ? 'Dusk asks for your finger, face or PIN each time you come back.'
+            : 'Needs the app on a phone that has a fingerprint, a face or a PIN set.'}
+          on={settings.lock && canLock}
+          onChange={(on) => { tap(); if (canLock) onLock(on); }}
+        />
+        <Choice
+          title="Feel the presses"
+          text="A light tap under your finger, on a phone."
+          on={settings.buzz}
+          onChange={(on) => { setBuzz(on); tap(); }}
+        />
+      </div>
+
+      <div class="card">
+        <span class="heading">"My journal"</span>
+        <button type="button" class="action" onClick=send>
+          <span class="action-name">"Send a copy"</span>
+        </button>
+        <button type="button" class="action" onClick=fill>
+          <span class="action-name">"Fill it with made-up days"</span>
+        </button>
+        <button type="button" class="action" onClick={() => { tap(); question?.showModal(); }}>
+          <span class="action-name danger">"Erase everything"</span>
+        </button>
+        if (note !== '') {
+          <span class="note">note</span>
+        }
+      </div>
+      <span class="about">"Your pages stay on this device. Nobody else has them, and neither do we."</span>
+
+      <dialog ref=question class="question" aria-label="Erase every page?" closedby="any">
+        <p class="heading">"Erase every page?"</p>
+        <p class="note">"They are only on this device, so they can't be brought back."</p>
+        <form method="dialog" class="answers">
+          <button class="answer" onClick=tap>
+            <span class="action-name">"Keep them"</span>
+          </button>
+          <button class="answer" onClick=erase>
+            <span class="action-name danger">"Erase"</span>
+          </button>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+<style>
+  .page {
+    height: 100%;
+    overflow-y: auto;
+    padding: 0px 16px;
+    padding-top: calc(env(safe-area-inset-top) + 22px);
+  }
+
+  .title {
+    display: block;
+    margin: 0px 6px 18px 6px;
+    font-family: Georgia, "Noto Serif", serif;
+    font-size: 34px;
+    line-height: 42px;
+    color: var(--ink);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 12px;
+    padding: 12px 18px;
+    border-radius: 24px;
+    background-color: var(--card);
+  }
+
+  .heading {
+    margin: 6px 0px 10px 0px;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .looks {
+    display: flex;
+    flex-direction: row;
+    margin: 0px -5px 8px -5px;
+  }
+
+  .look {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 1;
+    margin: 0px 5px;
+    cursor: pointer;
+  }
+
+  .window {
+    position: relative;
+    width: 100%;
+    height: 78px;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 2px solid var(--line);
+  }
+
+  .picked .window {
+    border-color: var(--accent);
+  }
+
+  .window.of-light { background-image: linear-gradient(180deg, #b9ccff, #e9eefc); }
+  .window.of-dark { background-image: linear-gradient(180deg, #0c0e22, #232a5c); }
+  .window.of-phone { background-image: linear-gradient(90deg, #c8d6fd 50%, #171b40 50%); }
+
+  .window-disc {
+    position: absolute;
+    left: 50%;
+    top: 18px;
+    width: 24px;
+    height: 24px;
+    margin-left: -12px;
+    border-radius: 12px;
+    background-image: linear-gradient(150deg, #ffe58a, #ff9d4d);
+  }
+
+  .of-dark .window-disc {
+    background-image: linear-gradient(150deg, #fff6dc, #e9cf98);
+  }
+
+  .window-hill {
+    position: absolute;
+    left: -10%;
+    bottom: -34px;
+    width: 120%;
+    height: 54px;
+    border-radius: 50%;
+    background-color: #ffffff;
+  }
+
+  .of-dark .window-hill {
+    background-color: #191c3a;
+  }
+
+  .of-phone .window-hill {
+    background-color: #8b92bd;
+  }
+
+  .look-name {
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--soft);
+  }
+
+  .picked .look-name {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .action {
+    display: flex;
+    padding: 12px 0px;
+    cursor: pointer;
+  }
+
+  .action-name {
+    font-size: 16px;
+    line-height: 22px;
+    color: var(--ink);
+  }
+
+  .action-name.danger {
+    color: var(--danger);
+  }
+
+  .note {
+    margin: 4px 0px 10px 0px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--soft);
+  }
+
+  .about {
+    display: block;
+    margin: 6px 20px 28px 20px;
+    font-size: 13px;
+    line-height: 19px;
+    text-align: center;
+    color: var(--soft);
+  }
+
+  .question {
+    width: calc(100% - 56px);
+    max-width: 360px;
+    padding: 16px 22px 10px 22px;
+    border: 0;
+    border-radius: 28px;
+    background-color: var(--card);
+  }
+
+  .question::backdrop {
+    background-color: rgba(6, 8, 26, 0.55);
+  }
+
+  .answers {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+
+  .answer {
+    margin-left: 10px;
+    padding: 12px;
+    cursor: pointer;
+  }
+</style>

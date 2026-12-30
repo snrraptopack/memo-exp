@@ -49,7 +49,7 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
     environment.history?.go(previousIndex - targetIndex);
   }
 
-  function prepareTraversal(destination: URL, userState: unknown, key: string | null, index: number | null): RouteNavigationResult {
+  function prepareTraversal(destination: URL, userState: unknown, key: string | null, index: number | null, isSeen = false): RouteNavigationResult {
     const previousIndex = position.index;
     host.scroll.capture(position.key);
     supersedePreparation();
@@ -96,10 +96,10 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
       return redirect(prepared.next, prepared.options);
     }
     if (controls.isHashOnlyDestination(destination, userState) || !hasRoutedPreparations(destinationMatches.matches)) {
-      return controls.publishNavigation(prepared, publish);
+      return controls.publishNavigation({ ...prepared, isSeen }, publish);
     }
     preparingEntry = true;
-    return controls.prepareRouteEntry(prepared, destinationMatches, preparation, publish, error => {
+    return controls.prepareRouteEntry({ ...prepared, isSeen }, destinationMatches, preparation, publish, error => {
       if (preparation.signal.aborted || controls.disposed || entryCommitted || controls.navigationId !== prepared.navigation.id) return;
       pendingHref = null;
       recoverTraversal(previousIndex, index);
@@ -132,7 +132,7 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
     }, (to, options) => redirect(to, { ...options, replace: true }));
   }
 
-  const onPopState: EventListener = () => {
+  const onPopState: EventListener = event => {
     const location = environment.location;
     if (
       location !== undefined &&
@@ -149,7 +149,8 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
       const waiting = retry?.href === location.href ? retry : null;
       if (waiting !== null) retry = null;
       try {
-        const result = prepareTraversal(new URL(location.href), userState, key, index);
+        const result = prepareTraversal(new URL(location.href), userState, key, index,
+          (event as PopStateEvent).hasUAVisualTransition === true);
         if (result.status === 'preparing') {
           void result.finished.then(value => waiting?.resolve(value), error => waiting?.reject(error));
         } else waiting?.resolve(result);

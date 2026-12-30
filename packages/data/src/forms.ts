@@ -1,5 +1,7 @@
 import { nativeFormTarget, registerNativeFormAction, type NativeFormAction } from '@auwla/runtime';
+import { noteForm } from './active-runtime';
 import { RequestError } from './errors';
+import { markKnownSourceObject } from './global-controllers';
 import {
   allocateServerForm, authoredFields, followServerFormRedirect, formIssueErrors, formTextValues,
   type AllocatedForm,
@@ -288,6 +290,7 @@ function createForm<TFields, TResult>(
     hasFormSources = true;
     registerFormAdapter({
       isFormSource,
+      formSourceVersion: form => formSourceVersion(form as FormSource<unknown>),
       formSourceSnapshot: form => formSourceSnapshot(form as FormSource<unknown>),
       subscribeFormSource: (form, listener) => subscribeFormSource(form as FormSource<unknown>, listener as ResourceListener<FormSource<unknown>>),
       formSourceOperationId: form => formSourceOperationId(form as FormSource<unknown>),
@@ -296,6 +299,8 @@ function createForm<TFields, TResult>(
     });
   }
   controllers.set(form, controller as FormController<unknown>);
+  markKnownSourceObject(form);
+  noteForm();
   if (server !== undefined) registerNativeFormAction(form, { path: server.path, instance: server.instance, submit });
   return form;
 }
@@ -361,6 +366,11 @@ export function subscribeFormSource<T>(
   const controller = controllers.get(form);
   if (controller === undefined) throw new TypeError('Not a form source');
   return controller.notifier.subscribe(() => listener(formSourceSnapshot(form)));
+}
+
+/** Another number after each change of the form. Its data is always the form itself, so this alone tells of one. */
+export function formSourceVersion(form: FormSource<unknown>): number {
+  return controllers.get(form)?.version ?? 0;
 }
 
 export function formSourceOperationId<T>(form: FormSource<T>): string {

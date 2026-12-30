@@ -2,6 +2,7 @@ import { expect, it, vi } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createApplicationRuntime, runWithApplicationRuntime } from '../src/kernel';
 import { createValueSlot } from '../src/render-value';
+import { installRouteTransition, readRouteTransition } from '../src/route-transition';
 import { createTransition, Transition } from '../src/transition';
 
 it('captures a local region on entry and exit and restores its temporary name', async () => {
@@ -41,4 +42,84 @@ it('captures a local region on entry and exit and restores its temporary name', 
   });
   expect(document.body.textContent).toBe('');
   expect(captures).toEqual([[], ['notice'], ['notice'], []]);
+});
+
+it('keeps a host route transition intact when document.startViewTransition is unavailable', () => {
+  const document = new Window().document as unknown as Document;
+  const runtime = createApplicationRuntime('transition-native-host', { document });
+  const hostTransition = vi.fn(() => undefined);
+  const anchor = document.createTextNode('');
+  document.body.appendChild(anchor);
+
+  runWithApplicationRuntime(runtime, () => {
+    installRouteTransition(hostTransition);
+    const slot = createValueSlot(anchor, { id: 'fixture', entity: undefined, batch: null });
+    slot.write(Transition({ name: 'page', change: (loc) => loc.pathname, children: 'Home' }));
+    expect(readRouteTransition()).toBe(hostTransition);
+    slot.dispose();
+    expect(readRouteTransition()).toBe(hostTransition);
+  });
+});
+
+it('follows the routes only with a region that says when the page changes', () => {
+  const document = new Window().document as unknown as Document;
+  Object.assign(document, { startViewTransition: () => ({}) });
+  const runtime = createApplicationRuntime('transition-routes', { document });
+  const put = () => {
+    const anchor = document.createTextNode('');
+    document.body.appendChild(anchor);
+    return createValueSlot(anchor, { id: 'fixture', entity: undefined, batch: null });
+  };
+
+  runWithApplicationRuntime(runtime, () => {
+    const grid = put();
+    grid.write(Transition({ name: 'grid', children: 'Cards' }));
+    expect(readRouteTransition()).toBeUndefined();
+    const page = put();
+    page.write(Transition({ name: 'page', change: (loc) => loc.pathname, children: 'Home' }));
+    expect(readRouteTransition()).toBeDefined();
+    page.dispose();
+    expect(readRouteTransition()).toBeUndefined();
+    grid.dispose();
+  });
+});
+
+it('gives a region its look, and says how far the old page was scrolled, until it is over', async () => {
+  const window = new Window();
+  const document = window.document as unknown as Document;
+  Object.defineProperty(document, 'hidden', { value: false });
+  const runtime = createApplicationRuntime('transition-look', { document });
+  const root = document.documentElement;
+  const seen: string[] = [];
+  let top = -300;
+  let end!: () => void;
+  document.startViewTransition = ((update: () => void) => {
+    const updated = Promise.resolve().then(() => {
+      update();
+      const { style } = document.querySelector<HTMLElement>('.pages')!;
+      seen.push(style.getPropertyValue('view-transition-name'), style.getPropertyValue('view-transition-class'), root.style.getPropertyValue('--aw-shift'));
+    });
+    return { ready: updated, finished: new Promise<void>(resolve => { end = resolve; }), updateCallbackDone: updated, skipTransition: vi.fn() };
+  }) as typeof document.startViewTransition;
+
+  const anchor = document.createTextNode('');
+  document.body.appendChild(anchor);
+  const transition = runWithApplicationRuntime(runtime, () => {
+    const slot = createValueSlot(anchor, { id: 'fixture', entity: undefined, batch: null });
+    slot.write(Transition({ name: 'page', class: 'pages', look: 'push', children: 'Home' }));
+    return createTransition();
+  });
+  const region = document.querySelector<HTMLElement>('.pages')!;
+  region.getBoundingClientRect = () => ({ top }) as DOMRect;
+  region.style.setProperty('view-transition-class', 'own');
+
+  await transition.run(() => { top = 0; });
+  expect(seen).toEqual(['page', 'push', '-300px']);
+  await Promise.resolve();
+  expect(region.style.getPropertyValue('view-transition-name')).toBe('');
+  expect(region.style.getPropertyValue('view-transition-class')).toBe('own');
+  expect(root.style.getPropertyValue('--aw-shift')).toBe('-300px');
+  end();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(root.style.getPropertyValue('--aw-shift')).toBe('');
 });

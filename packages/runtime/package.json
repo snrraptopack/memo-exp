@@ -10,10 +10,12 @@
     "./dist/server.js",
     "./dist/hydrate.js",
     "./src/server.ts",
-    "./src/hydrate.ts"
+    "./src/hydrate.ts",
+    "./transitions.css"
   ],
   "files": [
-    "dist"
+    "dist",
+    "transitions.css"
   ],
   "exports": {
     ".": {
@@ -60,10 +62,12 @@
       "types": "./dist/transition.d.ts",
       "import": "./dist/transition.js",
       "default": "./dist/transition.js"
-    }
+    },
+    "./transitions.css": "./transitions.css"
   },
   "scripts": {
-    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts && tsc -p tsconfig.build.json"
+    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts && tsc -p tsconfig.build.json",
+    "test": "bun test --isolate ./tests"
   },
   "publishConfig": {
     "access": "public"

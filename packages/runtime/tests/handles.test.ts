@@ -8,10 +8,9 @@
  */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { createApplicationRuntime, getActiveApplicationRuntime } from '../src/kernel';
-import { isHandle, markHandle } from '../src/handles';
-import { observeMutation } from '../src/mutation';
-
+import { createApplicationRuntime, getActiveApplicationRuntime, registerEntity, unregisterSubtree } from '../src/kernel';
+import { HANDLE, isHandle, markHandle } from '../src/handles';
+import { mutationTarget, observeMutation, watchMutationRoots } from '../src/mutation';
 let registered = false;
 beforeAll(() => {
   if (!GlobalRegistrator.isRegistered) {
@@ -31,6 +30,39 @@ it('treats DOM objects and runtimes as handles, and plain data as data', () => {
   expect(isHandle(markHandle({}))).toBe(true);
   expect(isHandle({ nodeType: 1, nodeName: 'DIV' })).toBe(false);
   expect(isHandle({ list: [] })).toBe(false);
+});
+
+it("looks at none of the app's data for a store in an element's style or its data- attributes", () => {
+  // Each row of a list set `element.style.touchAction` in its ref. The style had to be looked for in all that is shown,
+  // so each new row walked the data of every row there was (2026-12-30).
+  const element = document.createElement('div');
+  // The test's document has the class, and a browser has it on the global object.
+  const page = globalThis as { DOMStringMap?: unknown };
+  page.DOMStringMap ??= Object.getPrototypeOf(element.dataset).constructor;
+  expect([element.style, element.dataset].map(isHandle)).toEqual([true, true]);
+
+  const row = { name: 'a' };
+  let looked = 0;
+  let shown = 0;
+  let told = 0;
+  const entity = { id: 'row-with-a-style', parent: null, render() {} };
+  registerEntity(entity);
+  watchMutationRoots(entity, [{ read: () => { looked++; return row; }, notify: () => { shown++; } }]);
+  mutationTarget(element.style, 'touchAction', () => { told++; }).value = 'pan-y';
+  mutationTarget(element.dataset, 'place', () => { told++; }).value = '3';
+  expect([element.style.touchAction, element.getAttribute('data-place')]).toEqual(['pan-y', '3']);
+  // What the program wrote it through is told, as for each handle.
+  expect({ looked, shown, told }).toEqual({ looked: 0, shown: 0, told: 2 });
+
+  mutationTarget(row, 'name', () => {}).value = 'b';
+  expect(shown).toBe(1);
+  unregisterSubtree(entity.id);
+});
+
+it('has a class of the program, a function and a list for data', () => {
+  class Row {}
+  expect([new Row(), () => {}, [document], Object.create(null), new Map()].map(isHandle)).toEqual([false, false, false, false, false]);
+  expect(isHandle(new (class { get [HANDLE]() { return true; } })())).toBe(true);
 });
 
 it('keeps the ambient browser runtime out of a mutation walk', () => {

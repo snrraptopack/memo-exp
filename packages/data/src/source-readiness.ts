@@ -12,6 +12,7 @@ import {
   tryBuildScope,
   type BuildFrame,
   type BuildScope,
+  type Fields,
 } from '@auwla/runtime';
 import {
   isResolvedSource,
@@ -25,9 +26,7 @@ import {
   UnresolvedDataReadError,
 } from './transparent';
 import type { ResolvedValue, ResourceSnapshot } from './types';
-import { hasExternalDataSources } from './active-runtime';
-import { formAdapter, readAdapter } from './resource-adapters';
-import { hasModuleSources } from './transparent-module';
+import { knownSourceObjects, markKnownSourceObject, sourceOrigins } from './global-controllers';
 import { claimCreatedSource, currentSourceFrame, isSourceComputation } from './source-scope';
 
 export interface SourcePresentation {
@@ -50,12 +49,12 @@ export function mergeSourcePresentation(inherited: SourcePresentation = {}, loca
 /** The compiler keeps this result outside authored computations until they can run. */
 export class WaitingSourceInputs {
   readonly [HANDLE] = true;
-  constructor(readonly sources: readonly ResolvedValue<unknown>[]) {}
+  constructor(readonly sources: readonly ResolvedValue<unknown>[]) {
+    markKnownSourceObject(this);
+  }
 }
 
 const replacements = new WeakSet<object>();
-/** On the frame it runs in: every guard has one, so a map of them cost as much as the guard. */
-const EVALUATION = Symbol('auwla:source-evaluation');
 /**
  * On the frame it ran in, an evaluation that ended: the next guard there takes it. A component
  * guards each site that reads a request, one after the other, and a scope and a frame for each
@@ -66,28 +65,19 @@ const SPARE = Symbol('auwla:spare-evaluation');
 interface EvaluationFrame {
   /** Set by the runtime (`captureBuildScope`). */
   readonly captured?: boolean;
-  [EVALUATION]?: SourceEvaluation;
   [SPARE]?: SourceEvaluation;
 }
 
-/** One guarded computation, and what kept it from running, which most have none of. */
-export class SourceEvaluation {
-  readonly scope: BuildScope = createBuildScope(false, true);
-  frame!: BuildFrame;
+interface EvaluationStore {
+  evaluation?: EvaluationNode;
+}
+
+/** Shared blocked-source tracking for both BuildScope-backed and lightweight synchronous evaluations. */
+class EvaluationNode {
+  prev: EvaluationNode | undefined;
   firstBlocked: WaitingSourceInputs | undefined;
+  /** In place of the first once there are two. Empty when each was consumed (`unblock`). */
   moreBlocked: Set<WaitingSourceInputs> | undefined;
-
-  open(): this {
-    this.frame = this.scope.enter();
-    (this.frame as EvaluationFrame)[EVALUATION] = this;
-    this.firstBlocked = undefined;
-    this.moreBlocked = undefined;
-    return this;
-  }
-
-  get hasBlocked(): boolean {
-    return this.firstBlocked !== undefined || (this.moreBlocked !== undefined && this.moreBlocked.size > 0);
-  }
 
   block(waiting: WaitingSourceInputs): void {
     if (this.firstBlocked === undefined) {
@@ -116,16 +106,61 @@ export class SourceEvaluation {
   }
 }
 
-function surroundingEvaluation(): SourceEvaluation | undefined {
-  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const evaluation = (frame as { [EVALUATION]?: SourceEvaluation })[EVALUATION];
+/** Pooled synchronous evaluation for `whenSourceInputs`, avoiding `BuildScope.enter`/`leave` overhead. */
+class LightEvaluation extends EvaluationNode {
+  poolNext: LightEvaluation | undefined;
+}
 
-    if (evaluation !== undefined) {
-      return evaluation;
-    }
+let spareLightEval: LightEvaluation | undefined;
+
+function drainEvaluation(evaluation: EvaluationNode): WaitingSourceInputs | undefined {
+  if (evaluation.moreBlocked !== undefined && evaluation.moreBlocked.size > 0) {
+    return waitingSourceInputs([...evaluation.moreBlocked]);
   }
-
+  if (evaluation.firstBlocked !== undefined) {
+    const single = evaluation.firstBlocked;
+    for (let i = 0; i < single.sources.length; i++) resolvedValueSnapshot(single.sources[i]!);
+    return single;
+  }
   return undefined;
+}
+
+/** One guarded computation backed by a BuildScope frame (for statement builders that may throw without try/finally). */
+export class SourceEvaluation extends EvaluationNode {
+  readonly scope: BuildScope = createBuildScope(false, true);
+  frame!: BuildFrame;
+  active = false;
+
+  open(): this {
+    this.firstBlocked = undefined;
+    this.moreBlocked = undefined;
+    this.frame = this.scope.enter(() => {
+      if (!this.active) return;
+      this.active = false;
+      const store = this.frame.store as EvaluationStore;
+      if (store.evaluation === this) {
+        store.evaluation = this.prev;
+      } else {
+        for (let cur = store.evaluation; cur !== undefined; cur = cur.prev) {
+          if (cur.prev === this) {
+            cur.prev = this.prev;
+            break;
+          }
+        }
+      }
+      this.prev = undefined;
+    });
+    const store = this.frame.store as EvaluationStore;
+    this.prev = store.evaluation;
+    this.active = true;
+    store.evaluation = this;
+    return this;
+  }
+}
+
+function surroundingEvaluation(): EvaluationNode | undefined {
+  const top = currentBuildFrame();
+  return top === null ? undefined : (top.store as EvaluationStore).evaluation;
 }
 
 function beginSourceEvaluationFrom(top: BuildFrame): SourceEvaluation {
@@ -157,16 +192,25 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
     return undefined;
   }
 
-  let waiting: WaitingSourceInputs | undefined;
-  if (evaluation.moreBlocked !== undefined && evaluation.moreBlocked.size > 0) {
-    waiting = waitingSourceInputs([...evaluation.moreBlocked]);
-  } else if (evaluation.firstBlocked !== undefined) {
-    const single = evaluation.firstBlocked;
-    for (let i = 0; i < single.sources.length; i++) resolvedValueSnapshot(single.sources[i]!);
-    waiting = single;
-  }
+  const waiting = drainEvaluation(evaluation);
+  const store = evaluation.frame.store as EvaluationStore;
   const around = evaluation.frame.previous as EvaluationFrame | null;
+  const prev = evaluation.prev;
 
+  if (evaluation.active) {
+    evaluation.active = false;
+    if (store.evaluation === evaluation) {
+      store.evaluation = prev;
+    } else {
+      for (let cur = store.evaluation; cur !== undefined; cur = cur.prev) {
+        if (cur.prev === evaluation) {
+          cur.prev = prev;
+          break;
+        }
+      }
+    }
+  }
+  evaluation.prev = undefined;
   evaluation.scope.leave(evaluation.frame);
   evaluation.firstBlocked = undefined;
   evaluation.moreBlocked = undefined;
@@ -177,7 +221,7 @@ export function finishSourceEvaluation(evaluation: SourceEvaluation | undefined)
   }
 
   if (waiting !== undefined) {
-    recordSourceWaiting(waiting);
+    prev?.block(waiting);
   }
 
   return waiting;
@@ -281,6 +325,13 @@ export interface SourceBindingReadiness {
   readonly steps: readonly SourceBuilderReadiness[];
   /** The steps that only may change it (a method call, an argument). */
   readonly possible?: readonly SourceBuilderReadiness[];
+  /** Those of them that may give it another value, in a callback they pass on: `run(() => { count = 5; })`. */
+  readonly reassigns?: readonly SourceBuilderReadiness[];
+}
+
+/** Whether code that is given `value` could change it. Nothing can change a string, a number, a boolean or null. */
+function isChangeable(value: unknown): boolean {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
 }
 
 export function sourceBindingInput(value: unknown, binding: SourceBindingReadiness, ignore?: SourceBuilderReadiness): unknown {
@@ -296,14 +347,13 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
   // Once they settle, the step runs again in the same update. Until then two
   // builders of one value (`let a = items.includes(…)`, `let b =
   // items.reduce(…)`) must not keep each other waiting on stale records.
-  const isTracking = tracking();
   let first: ResolvedValue<unknown> | undefined;
   let more: Set<ResolvedValue<unknown>> | undefined;
 
   for (let i = 0; i < len; i++) {
     const step = steps[i]!;
     // A step a takeover can release is a dependency of this read.
-    if (isTracking && step.builds !== undefined && step !== ignore) {
+    if (step.builds !== undefined && step !== ignore && tracking()) {
       const release = releaseOf(step);
 
       trackRead(release.current, undefined, release.key);
@@ -317,8 +367,16 @@ export function sourceBindingInput(value: unknown, binding: SourceBindingReadine
     // A statement that only may change the value makes it wait until it has
     // run once; after that, only if a run was seen to change it (decisions,
     // 2026-10-19; the reference's `mayChange`).
-    if (binding.possible?.includes(step) && step.ran && !step.changed?.has(binding)) {
-      continue;
+    if (binding.possible?.includes(step)) {
+      if (step.ran && !step.changed?.has(binding)) {
+        continue;
+      }
+
+      // `filter(products, search)` waits for the products, and `search` is a string: a search field that shows it has
+      // no reason to stay away until then.
+      if (!isChangeable(value) && !binding.reassigns?.includes(step)) {
+        continue;
+      }
     }
 
     const sources = step.waiting.sources;
@@ -351,9 +409,23 @@ function cannotBeRead(snapshot: ResourceSnapshot<unknown>): boolean {
 }
 
 export function recordSourceBuilder<T>(step: SourceBuilderReadiness, result: T): T {
-  settleSourceStep(step, result instanceof WaitingSourceInputs ? result : undefined);
+  if (typeof result === 'object' && result !== null && result instanceof WaitingSourceInputs) {
+    step.waiting = result;
+  } else {
+    step.waiting = undefined;
+    step.ran = true;
+  }
 
   return result;
+}
+
+/**
+ * A statement that builds a value (`if (peer !== null) status = lastSeenText(peer.lastSeen);`): `run` once `inputs` are
+ * ready. It may reach a source that they do not name, as an expression may (`onUnresolvedRead`), and then the values it
+ * builds wait for that one too. It runs again from its start, after the declarations of those values.
+ */
+export function runSourceBuilder(step: SourceBuilderReadiness, inputs: () => readonly unknown[], run: () => void): void {
+  recordSourceBuilder(step, whenSourceInputs<unknown>(inputs, run, true));
 }
 
 /**
@@ -375,10 +447,17 @@ export function sourceBuilderWaiting(inputs: () => readonly unknown[]): WaitingS
   return isSourceComputation() ? waitingSourceInputs(inputs()) : undefined;
 }
 
-/** Status dependencies update readers without making their payload a prerequisite. */
-export function sourceStatusInput(value: unknown): undefined {
+/**
+ * Status dependencies update readers without making their payload a prerequisite. A module's request that another one has
+ * to come before (`describeSourceValue`) has no status yet, and waits for that one.
+ */
+export function sourceStatusInput(value: unknown): WaitingSourceInputs | undefined {
   if (isResolvedSource(value)) {
-    resolvedValueSnapshot(value as ResolvedValue<unknown>, 'status');
+    try {
+      resolvedValueSnapshot(value as ResolvedValue<unknown>, 'status');
+    } catch (error) {
+      return onUnresolvedRead(error);
+    }
   }
 
   return undefined;
@@ -405,10 +484,25 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
     if (input === null || (typeof input !== 'object' && typeof input !== 'function')) {
       continue;
     }
+    if (!knownSourceObjects.has(input)) {
+      continue;
+    }
 
-    if (input instanceof WaitingSourceInputs) {
-      for (let i = 0; i < input.sources.length; i++) {
-        const source = input.sources[i]!;
+    let marker = input instanceof WaitingSourceInputs ? input : undefined;
+    let snapshot: ResourceSnapshot<unknown> | undefined;
+    if (marker === undefined) {
+      try {
+        // What the guarded code reads of the data, it follows itself (`readSourceValue`).
+        snapshot = tryResolvedValueSnapshot(input, 'ready');
+      } catch (error) {
+        // A module's request that another one has to come before (`describeSourceValue`).
+        marker = onUnresolvedRead(error);
+      }
+    }
+
+    if (marker !== undefined) {
+      for (let i = 0; i < marker.sources.length; i++) {
+        const source = marker.sources[i]!;
         resolvedValueSnapshot(source);
         if (first === undefined && more === undefined) {
           first = source;
@@ -423,12 +517,7 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
       continue;
     }
 
-    const snapshot = tryResolvedValueSnapshot(input);
-    if (snapshot === undefined) {
-      continue;
-    }
-
-    if (cannotBeRead(snapshot)) {
+    if (snapshot !== undefined && cannotBeRead(snapshot)) {
       const source = input as ResolvedValue<unknown>;
       if (first === undefined && more === undefined) {
         first = source;
@@ -453,58 +542,96 @@ const nativeArrayMap = Array.prototype.map;
  * to skip per-row readiness wrappers when row expressions are pure parameter reads.
  */
 export function plainSourceArray(value: unknown): boolean {
-  return formAdapter === null
-    && readAdapter === null
-    && !hasModuleSources()
-    && !hasExternalDataSources()
+  return !sourceOrigins.module
+    && !sourceOrigins.external
     && getActiveApplicationRuntime().state.hasRequestData !== true
     && Array.isArray(value)
     && value.map === nativeArrayMap
     && value.constructor === Array;
 }
 
-/** A pending initializer and a resolved undefined have different readiness. */
-export function whenSourceInputs<T>(readInputs: () => readonly unknown[], compute: () => T): T | WaitingSourceInputs {
-  const top = currentSourceFrame();
+/**
+ * What `compute` gives once all that `readInputs` names is ready, or what it waits for: a pending initializer and a
+ * resolved undefined have different readiness.
+ *
+ * Each expression and statement of an app that may read a request comes through here, a hundred of them for one row of a
+ * chat, and hardly any waits. So what those need is written out in this function: a native app's interpreter
+ * (`packages/universal`) pays for each call, and the calls a guard made cost more than what most of them guard.
+ *
+ * `builds`: a statement (`runSourceBuilder`). Its inputs alone say whether it runs, and what it gives counts only where a
+ * component computes.
+ */
+export function whenSourceInputs<T>(readInputs: () => readonly unknown[], compute: () => T, builds = false): T | WaitingSourceInputs {
+  let top = currentBuildFrame();
+  if (top !== null && !top.sourceOwned) top = currentSourceFrame();
   if (top === null) {
-    return compute();
+    const value = compute();
+    return builds ? undefined as T : value;
   }
 
-  // Fast path: when no form, read, module, external, or current-request data source exists yet,
-  // no input can be a source handle or WaitingSourceInputs marker. Uses `top.store.runtime`
-  // directly so checking costs zero extra AsyncLocalStorage lookups under concurrency.
-  if (
-    formAdapter === null
-    && readAdapter === null
-    && !hasModuleSources()
-    && !hasExternalDataSources()
-    && top.store.runtime?.state.hasRequestData !== true
-  ) {
-    return computeOrWait(compute, top);
+  // While there is no request, no input can be one, or a `WaitingSourceInputs` marker. A form can be there, and is always
+  // ready. `top.store.runtime` is at hand, so asking looks up no `AsyncLocalStorage` where a server renders several pages
+  // at once.
+  if (!builds && !sourceOrigins.module && !sourceOrigins.external && top.store.runtime?.state.hasRequestData !== true) {
+    return tryBuildScope(compute, onUnresolvedRead, top);
   }
 
   // Unknown callers may invoke an authored callback immediately. A blocked
   // callback result belongs to that computation; registering it invokes none.
-  // Build frames supply exception recovery without wrapping authored code.
-  const evaluation = beginSourceEvaluationFrom(top);
-
-  const waiting = waitingSourceInputs(readInputs());
-
-  if (waiting !== undefined) {
-    evaluation.block(waiting);
+  // Push a pooled synchronous evaluation on `top.store` instead of entering/leaving
+  // a full BuildScope frame on every guarded expression.
+  const store = top.store as EvaluationStore;
+  const prev = store.evaluation;
+  let evaluation = spareLightEval;
+  if (evaluation === undefined) {
+    evaluation = new LightEvaluation();
+  } else {
+    spareLightEval = evaluation.poolNext;
+    evaluation.poolNext = undefined;
   }
+  evaluation.prev = prev;
+  store.evaluation = evaluation;
 
   let value: T | WaitingSourceInputs | undefined;
-
-  if (!evaluation.hasBlocked) {
-    value = computeOrWait(compute, evaluation.frame);
-
-    if (value instanceof WaitingSourceInputs) {
-      evaluation.block(value);
+  let waiting: WaitingSourceInputs | undefined;
+  try {
+    const inputs = readInputs();
+    let inputWaiting: WaitingSourceInputs | undefined;
+    for (let index = 0; index < inputs.length; index++) {
+      const input = inputs[index];
+      if (input !== null && (typeof input === 'object' || typeof input === 'function') && knownSourceObjects.has(input)) {
+        inputWaiting = waitingSourceInputs(inputs);
+        if (inputWaiting !== undefined) evaluation.block(inputWaiting);
+        break;
+      }
     }
+
+    // Reading the inputs evaluates the tests between them, in which a call may have had to wait.
+    const isReady = evaluation.firstBlocked === undefined && (evaluation.moreBlocked === undefined || evaluation.moreBlocked.size === 0);
+    if (builds ? inputWaiting === undefined : isReady) {
+      value = tryBuildScope(compute, onUnresolvedRead, top);
+      if (typeof value === 'object' && value !== null && value instanceof WaitingSourceInputs) {
+        evaluation.block(value);
+      }
+    }
+
+    if (evaluation.firstBlocked !== undefined || evaluation.moreBlocked !== undefined) {
+      waiting = drainEvaluation(evaluation);
+    }
+  } finally {
+    store.evaluation = prev;
+    evaluation.prev = undefined;
+    evaluation.firstBlocked = undefined;
+    evaluation.moreBlocked = undefined;
+    evaluation.poolNext = spareLightEval;
+    spareLightEval = evaluation;
   }
 
-  return finishSourceEvaluation(evaluation) ?? value as T;
+  if (waiting !== undefined) {
+    prev?.block(waiting);
+    return waiting;
+  }
+  return value as T;
 }
 
 /**
@@ -524,35 +651,38 @@ export function whenRowInputs<T>(readInputs: () => readonly unknown[], compute: 
   return waiting;
 }
 
-function onUnresolvedRead(error: unknown, restore: () => void): WaitingSourceInputs {
-  const sources = sourcesNotReady(error);
-  if (sources === undefined) throw error;
-  restore();
-  for (let index = 0; index < sources.length; index++) resolvedValueSnapshot(sources[index]!);
-  return new WaitingSourceInputs(sources);
-}
-
 /**
  * The one runtime `catch` around authored code (`wiki/decisions.md`, 2026-11-11). A read the
  * compiler could not name (`queries[tab].name`, a class field, `map.get(key).name`, a call) reaches
  * a source with no payload yet, or a failed one, and throws. That computation waits for the source,
  * as it would for a named input (rule 8). Any other error is the program's own and is rethrown.
  * What the code left open when it threw (build frames, computations, observed calls) is restored as
- * after an authored `try` (`captureBuildScope`).
+ * after an authored `try` (`tryBuildScope`).
  */
-function computeOrWait<T>(compute: () => T, frame?: BuildFrame | null): T | WaitingSourceInputs {
-  return tryBuildScope(compute, onUnresolvedRead, frame);
+function onUnresolvedRead(error: unknown, restore?: () => void): WaitingSourceInputs {
+  const sources = sourcesNotReady(error);
+  if (sources === undefined) throw error;
+  restore?.();
+  for (let index = 0; index < sources.length; index++) resolvedValueSnapshot(sources[index]!);
+  return new WaitingSourceInputs(sources);
 }
 
 /** The probe and authored branch share one evaluated test, including side effects. */
 export function sourceChoice(cache: unknown[], index: number, evaluate: () => unknown): unknown {
-  if (!Object.prototype.hasOwnProperty.call(cache, index)) {
+  if (!(index in cache)) {
     cache[index] = evaluate();
   }
 
   return cache[index];
 }
 
+/**
+ * What a condition needs (`a.ok ? b.name : c.name`): what its test reads, and once that is ready, what the side it picks reads.
+ *
+ * The test is the app's own code. It runs here, before the code it stands in and outside that code's `catch`, so it has one
+ * of its own: it too can reach a request that no input names (`onUnresolvedRead`), or call a function that waits. Then
+ * there is no side to pick yet, and that is what the condition needs.
+ */
 export function sourceBranchInputs(
   operator: '?' | '&&' | '||' | '??',
   readTest: () => readonly unknown[],
@@ -566,12 +696,19 @@ export function sourceBranchInputs(
     return inputs;
   }
 
-  const value = test();
+  const value = tryBuildScope(test, onUnresolvedRead);
+
+  if (value instanceof WaitingSourceInputs) {
+    return [...inputs, value];
+  }
+
   const selected = operator === '?' || operator === '&&' ? Boolean(value)
     : operator === '||' ? !value
     : value === null || value === undefined;
+  const branch = selected ? first() : second();
 
-  return [...inputs, ...(selected ? first() : second())];
+  // Only read, so either list will do where the other is empty.
+  return branch.length === 0 ? inputs : inputs.length === 0 ? branch : inputs.concat(branch);
 }
 
 interface SwitchInputs {
@@ -581,6 +718,7 @@ interface SwitchInputs {
   readonly ends: boolean;
 }
 
+/** `sourceBranchInputs` for a `switch`: its cases are tested in turn until one matches, and that one's code runs. */
 export function sourceSwitchInputs(
   readTest: () => readonly unknown[],
   test: () => unknown,
@@ -592,7 +730,12 @@ export function sourceSwitchInputs(
     return inputs;
   }
 
-  const value = test();
+  const value = tryBuildScope(test, onUnresolvedRead);
+
+  if (value instanceof WaitingSourceInputs) {
+    return [...inputs, value];
+  }
+
   let selected = -1;
 
   for (const [index, entry] of cases.entries()) {
@@ -606,7 +749,13 @@ export function sourceSwitchInputs(
       return inputs;
     }
 
-    if (entry.test() === value) {
+    const tested = tryBuildScope(entry.test, onUnresolvedRead);
+
+    if (tested instanceof WaitingSourceInputs) {
+      return [...inputs, tested];
+    }
+
+    if (tested === value) {
       selected = index;
       break;
     }
@@ -632,10 +781,11 @@ export function sourceSwitchInputs(
 /**
  * Only guarded computations unwrap handles; ordinary JavaScript values pass through. A helper that
  * waits returns a marker, which reaches here when the call was one the compiler could not name
- * (`sources[0]().name`): the read waits for the marker's sources (`computeOrWait`).
+ * (`sources[0]().name`): the read waits for the marker's sources (`onUnresolvedRead`). `fields`: as in
+ * `readOrTrackSourceValue`.
  */
-export function readSourceValue<T>(value: T): T {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
+export function readSourceValue<T>(value: T, fields?: Fields): T {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function') || !knownSourceObjects.has(value)) {
     return value;
   }
 
@@ -644,17 +794,7 @@ export function readSourceValue<T>(value: T): T {
     throw new Error('[auwla] a compiler readiness guard missed a pending computation');
   }
 
-  if (
-    formAdapter === null
-    && readAdapter === null
-    && !hasModuleSources()
-    && !hasExternalDataSources()
-    && getActiveApplicationRuntime().state.hasRequestData !== true
-  ) {
-    return value;
-  }
-
-  return readOrTrackSourceValue(value);
+  return readOrTrackSourceValue(value, fields);
 }
 
 /** Native patterns run once after readiness, including their defaults and rest. */
@@ -678,7 +818,7 @@ export function sourcePathInput(value: unknown, keys: readonly PropertyKey[]): u
       return undefined;
     }
 
-    if (current instanceof WaitingSourceInputs || isResolvedSource(current)) {
+    if (knownSourceObjects.has(current) && (current instanceof WaitingSourceInputs || isResolvedSource(current))) {
       return current;
     }
 

@@ -59,6 +59,10 @@ it.skipIf(chrome === undefined)('a date formatted with the defaults changes when
 
     const page = await browser.newPage();
     await page.emulateTimezone('Asia/Tokyo');
+    // Chrome on Linux takes its language from the environment and ignores `--lang`, so the page's
+    // language is set directly as well, the same on every system.
+    const session = await page.createCDPSession();
+    await session.send('Emulation.setLocaleOverride', { locale: 'de-DE' });
     const logs: string[] = [];
     page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
     page.on('pageerror', (error) => logs.push(`pageerror: ${String(error)}`));

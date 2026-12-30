@@ -298,6 +298,31 @@ it('reports an observed call\'s edit of a touchable set once', () => {
   });
 });
 
+it('registers only values inside temporary literal containers without watching the container itself', () => {
+  application(() => {
+    const inner = { count: 0 };
+    const innerOwner = owner('inner', () => inner);
+    const wrapper = { inner, label: 'ok' };
+    const wrapperOwner = owner('wrapper', () => wrapper);
+    const foreign = {
+      keep: null as typeof wrapper | null,
+      run(opts: typeof wrapper) {
+        this.keep = opts;
+      },
+    };
+    // Negative slot `-1` registers only own values of args[0] (`inner`), not `wrapper` itself.
+    boundary(() => { callHanded(methodOf(foreign, 'run'), [wrapper], [-1], false); });
+    const innerBefore = innerOwner.notices;
+    const wrapperBefore = wrapperOwner.notices;
+    // Mutating the outer temporary container is not tracked (no root holds a real temporary literal).
+    boundary(() => { foreign.keep!.label = 'changed'; });
+    expect(wrapperOwner.notices).toBe(wrapperBefore);
+    // Mutating the inner object IS tracked and notifies its owner.
+    boundary(() => { foreign.keep!.inner.count++; });
+    expect(innerOwner.notices).toBeGreaterThan(innerBefore);
+  });
+});
+
 /** A list of 10,000 rows that counts each time the runtime inspects one of them. */
 function countedRows() {
   const inspected = { count: 0 };
@@ -344,7 +369,7 @@ it('an optional call handed a primitive inspects none of the list it came from',
     const calls: unknown[] = [];
     const sdk = { log: (...args: unknown[]) => { calls.push(...args); } } as { log(...args: unknown[]): void } | undefined;
     boundary(() => {
-      const observed = observeOptional(() => observeMutation([() => rows], [() => {}], [], 2));
+      const observed = observeOptional(true, () => observeMutation([() => rows], [() => {}], [], 2));
       observed.finish(sdk?.log(...observed.args([rows[5]!.id], [0])));
     });
     boundary(() => {});
@@ -377,7 +402,7 @@ it('an optional call that is skipped still reports what looking for its method e
     const sdk = { get log(): undefined | ((id: number) => void) { state.count++; return undefined; } };
     const before = row.notices;
     boundary(() => {
-      const observed = observeOptional(() => observeMutation([() => state], [() => {}], [], 2));
+      const observed = observeOptional(true, () => observeMutation([() => state], [() => {}], [], 2));
       observed.finish(sdk.log?.(...(observed.args([1], [0]) as Iterable<number> as [number])));
     });
     expect(row.notices).toBeGreaterThan(before);
@@ -450,7 +475,167 @@ it('a foreign call made while reading for another keeps each call\'s own registr
   });
 });
 
-it('does not scan retained unmounted touchable data on unrelated boundaries', () => {
+/**
+ * What a boundary costs. It used to compare every object foreign code can touch, whether or not
+ * any ran: an app importing a schema library and an icon set re-read 940 objects at every click,
+ * key press, timer and `await` (44 ms each on a phone's interpreter, found 2026-12-24). Each test
+ * counts reads through a proxy's trap, never time.
+ */
+function countedObjects(count: number): { objects: object[]; reads: () => number } {
+  let reads = 0;
+  const objects = Array.from({ length: count }, (_, id) => new Proxy({ id }, {
+    ownKeys(target) {
+      reads++;
+      return Reflect.ownKeys(target);
+    },
+  }));
+  return { objects, reads: () => reads };
+}
+
+const settled = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+it('a boundary in which no foreign code ran costs the same however much a package holds', () => {
+  const { objects, reads } = countedObjects(1000);
+  watchForeign(() => [objects]);
+  application(() => {
+    boundary(() => {});
+    const before = reads();
+    boundary(() => {});
+    expect(reads() - before).toBeLessThanOrEqual(32);
+  });
+});
+
+it('a call of the program\'s own function, through a name the compiler cannot trace, is no foreign code', () => {
+  const { objects, reads } = countedObjects(1000);
+  watchForeign(() => [objects]);
+  application(() => {
+    const props = { onPick: (item: object) => item };
+    boundary(() => {});
+    const before = reads();
+    boundary(() => { handedCall(props, 'onPick', [{ id: 1 }]); });
+    expect(reads() - before).toBeLessThanOrEqual(64);
+  });
+});
+
+it('after a foreign call, every object it can touch is compared at the boundary', () => {
+  const library = { rows: Array.from({ length: 1000 }, () => ({ count: 0 })), bump() { this.rows[3]!.count++; } };
+  watchForeign(() => [library]);
+  application(() => {
+    const row = owner('row', () => library.rows[3]);
+    const props = { library };
+    const before = row.notices;
+    // The compiler knows neither name here: the runtime knows the object came from the package.
+    boundary(() => { callHanded(methodOf(props.library, 'bump'), [], [], false); });
+    expect(row.notices).toBeGreaterThan(before);
+  });
+});
+
+it('a change foreign code makes on its own schedule still shows, soon after the next boundary', async () => {
+  const library = { rows: Array.from({ length: 1000 }, () => ({ count: 0 })) };
+  watchForeign(() => [library]);
+  const runtime = newRuntime();
+  let row!: { notices: number };
+  runWithApplicationRuntime(runtime, () => {
+    row = owner('row', () => library.rows[3]);
+    boundary(() => {});
+  });
+  await settled(700);
+  const before = row.notices;
+  library.rows[3]!.count++; // the library's own timer: no code of the app runs
+  runWithApplicationRuntime(runtime, () => boundary(() => {}));
+  for (let turn = 0; turn < 40 && row.notices === before; turn++) await settled(50);
+  expect(row.notices).toBeGreaterThan(before);
+});
+
+it('the later comparison is spread out: no turn reads more than a small part', async () => {
+  // A slice grows with what is touchable, here everything the tests above registered as well.
+  const { objects, reads } = countedObjects(500);
+  watchForeign(() => [objects]);
+  application(() => boundary(() => {}));
+  let last = reads();
+  let most = 0;
+  for (let turn = 0; turn < 200; turn++) {
+    await settled(1);
+    most = Math.max(most, reads() - last);
+    last = reads();
+  }
+  expect(most).toBeLessThanOrEqual(250);
+});
+
+it('a call handed a primitive compares the least there is: the list it came from, or what packages hold', () => {
+  const { objects, reads } = countedObjects(1000);
+  watchForeign(() => [objects]);
+  application(() => {
+    const format = Object.assign(() => 'today', {});
+    const { rows, inspected } = countedRows();
+    boundary(() => {
+      const [heldBefore, rowsBefore] = [reads(), inspected.count];
+      // `format(row.date)`: one row is far less than a thousand objects.
+      callHanded(calleeOf(format, true), [1], [], false, () => observeMutation([() => rows[5]], [() => {}], [], 2));
+      expect(reads() - heldBefore).toBeLessThanOrEqual(64);
+      // `format(rows[5].date)`: the list is more, and not looked through to its end. All of it is
+      // three reads a row: one to follow it, and one to compare it before and after.
+      callHanded(calleeOf(format, true), [1], [], false, () => observeMutation([() => rows], [() => {}], [], 2));
+      expect(inspected.count - rowsBefore).toBeLessThan(rows.length * 2);
+    });
+  });
+});
+
+it('a store in data a package made compares what the program handed over, and not what the package holds', () => {
+  const { objects, reads } = countedObjects(1000);
+  const rows = Array.from({ length: 80 }, () => ({ count: 0 }));
+  const form = { name: 'a' };
+  watchForeign(() => [objects, form]);
+  application(() => {
+    const row = owner('row', () => rows[3]);
+    handOver(rows);
+    boundary(() => {});
+    boundary(() => {});
+    const [heldBefore, noticesBefore] = [reads(), row.notices];
+    // `form` could be a proxy, and this what its trap did.
+    boundary(() => {
+      mutationTarget(form, 'name', () => {}).value = 'b';
+      rows[3]!.count++;
+    });
+    expect(row.notices).toBeGreaterThan(noticesBefore);
+    expect(reads() - heldBefore).toBeLessThanOrEqual(64);
+  });
+});
+
+it('a store that runs a package\'s setter compares everything it can touch', () => {
+  const held = Array.from({ length: 1000 }, () => ({ count: 0 }));
+  class Model { set value(next: number) { held[3]!.count = next; } }
+  const model = new Model();
+  watchForeign(() => [held, model]);
+  application(() => {
+    const row = owner('row', () => held[3]);
+    boundary(() => {});
+    const before = row.notices;
+    boundary(() => { mutationTarget(model, 'value', () => {}).value = 2; });
+    expect(row.notices).toBeGreaterThan(before);
+  });
+});
+
+it('a stretch that throws compares everything, at the recovery', async () => {
+  const library = { rows: Array.from({ length: 1000 }, () => ({ count: 0 })) };
+  watchForeign(() => [library]);
+  const runtime = newRuntime();
+  let row!: { notices: number };
+  let before = 0;
+  runWithApplicationRuntime(runtime, () => {
+    row = owner('row', () => library.rows[3]);
+    boundary(() => {});
+    before = row.notices;
+    // What a throwing getter of the package leaves: a stretch with no end, and nothing noted.
+    enterCallback();
+    library.rows[3]!.count++;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(row.notices).toBeGreaterThan(before);
+});
+
+it('looks at only a few of the retained unmounted objects on unrelated boundaries', () => {
   application(() => {
     let treeInspections = 0;
     const retainedTree = Array.from({ length: 200 }, (_, id) => new Proxy({ id, count: 0 }, {
@@ -471,15 +656,16 @@ it('does not scan retained unmounted touchable data on unrelated boundaries', ()
     current = activeTable;
     treeInspections = 0;
 
-    // Unrelated boundary checks active data only, leaving retained unmounted tree objects untouched.
+    // What crossed most recently is compared, 32 objects at the most, however large the tree is.
     boundary(() => {});
-    expect(treeInspections).toBe(0);
+    expect(treeInspections).toBeLessThanOrEqual(32);
+    treeInspections = 0;
 
     // Edits to active data are still detected.
     const before = app.notices;
     boundary(() => { activeTable.label = 'b'; });
     expect(app.notices).toBeGreaterThan(before);
-    expect(treeInspections).toBe(0);
+    expect(treeInspections).toBeLessThanOrEqual(32);
     expect(retainedTree.length).toBe(200);
   });
 });
@@ -565,24 +751,26 @@ it('skips unmounted watchForeign snapshots on large registries while tracking sy
     boundary(() => { touchedByForeign(liveItem); });
     detachedInspections = 0;
 
-    // Unrelated boundary must not re-scan unmounted watchForeign snapshots.
+    // An unrelated boundary compares what crossed most recently, 32 objects at the most, not the whole snapshot.
     boundary(() => {});
-    expect(detachedInspections).toBe(0);
+    expect(detachedInspections).toBeLessThanOrEqual(32);
+    detachedInspections = 0;
 
     // Symbol property mutations on live-rooted objects are still detected.
     const beforeSym = liveRow.notices;
     boundary(() => { liveItem[sym] = 2; });
     expect(liveRow.notices).toBeGreaterThan(beforeSym);
-    expect(detachedInspections).toBe(0);
+    expect(detachedInspections).toBeLessThanOrEqual(32);
 
     // A foreign global defined later is still registered and tracked.
     lateGlobal = { ready: false };
     const globalRow = owner('globalRow', () => lateGlobal);
     boundary(() => {});
     const beforeLate = globalRow.notices;
+    detachedInspections = 0;
     boundary(() => { lateGlobal!.ready = true; });
     expect(globalRow.notices).toBeGreaterThan(beforeLate);
-    expect(detachedInspections).toBe(0);
+    expect(detachedInspections).toBeLessThanOrEqual(32);
   });
 });
 
@@ -598,7 +786,9 @@ it('stamps mutated watchForeign sources when watchShown is active on a large reg
       boundary(() => { touchedByForeign(bulk); });
 
       const before = mutationTime();
-      boundary(() => { foreignSource.count = 1; });
+      // `lib.tick()`: a function of the package runs, which is handed nothing.
+      const tick = () => { foreignSource.count = 1; };
+      boundary(() => { callHanded(calleeOf(tick, true), [], [], false); });
       expect(mutatedSince(foreignSource, before)).toBe(true);
     } finally {
       unwatch();

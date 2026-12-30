@@ -30,7 +30,7 @@ it('observes an imported value passed to an unknown call, but not to a framework
   });
 
   expect(output['./main.ts']).toMatch(/observeMutation\(\[\(\) => items\]/);
-  expect(output['./main.ts']).not.toMatch(/observeMutation\(\[\(\) => App\]/);
+  expect(output['./main.ts']).not.toMatch(/observeMutation\(\[\(\) => App\]|observeAliases\(\[App\]/);
 });
 
 // A package's value can keep state no snapshot sees (`package-values.ts`): its observations say so.
@@ -53,9 +53,25 @@ it("marks the reads holding a package's value, here or through an import, and no
   // A call on a package's value also says it runs foreign code (`, 2`: it hands over what it names).
   // The runtime makes that call once its arguments are evaluated, and starts the observation there
   // (`foreign-crossings.ts`, `callHanded`).
-  expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState"\), .*\(\) => _MD\.observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
-  expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState"\), .*\(\) => _MD\.observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
-  expect(app).toMatch(/observeMutation\(\[\(\) => plain\], \[[\w$]+\]\)\.finish\(plain\.add/);
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState", true\), .*\(\) => _MD\.observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState", true\), .*\(\) => _MD\.observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
+  expect(app).toMatch(/observeAliases\(\[plain\]\)\.finish\(plain\.add/);
+});
+
+it('hands a call the names nobody has a clock for as they are, unless one becomes something else', () => {
+  const output = compileModules({
+    './draw.ts': `export function draw(board, items) {
+      const pen = board.getContext('2d');
+      let color = items[0];
+      for (const item of items) { pen.fillRect(item, 0, 1, 1); }
+      color = items[1];
+      pen.mark(color);
+    }`,
+  })['./draw.ts']!;
+  expect(output).toContain(`observeAliases([board]).finish(board.getContext('2d'))`);
+  expect(output).toContain('observeAliases([pen, item]).finish(pen.fillRect(item, 0, 1, 1))');
+  // The call may run while `color` is given another value, so it is read again after it.
+  expect(output).toMatch(/observeMutation\(\[\(\) => pen, \(\) => color\], .*\)\.finish\(pen\.mark\(color\)\)/);
 });
 
 it('starts an optional call\'s observation from its arguments, unless its receiver needs registering', () => {
@@ -70,7 +86,7 @@ it('starts an optional call\'s observation from its arguments, unless its receiv
   }, { entries: ['./App.tsx'] })['./App.tsx']!;
 
   for (const call of ['sdk?.log(rows[0].id);', 'sdk.log?.(rows[0].id);', '(sdk?.log)(rows[0].id);', 'window.analytics?.track(rows[0].id);']) {
-    expect(emitted(call)).toMatch(/observeOptional\(\(\) => _MD\.observeMutation\(/);
+    expect(emitted(call)).toMatch(/observeOptional\(true, \(\) => _MD\.observeMutation\(/);
   }
   // An author's own `_observed` is not taken.
   expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).toMatch(/\.args\(\[rows\[0\]\.id, _observed\]/);
@@ -192,6 +208,33 @@ it('does not make an effect depend on state it only edits', async () => {
   await Bun.sleep(20);
   expect(module.log).toEqual(['watched', 'clicked']);
   expect(runs).toBe(1);
+  root.remove();
+});
+
+it('does not make an effect depend on state it only edits with Object.assign', async () => {
+  // A page that starts a ride over as it opens, and a timer that moves it on: each step started it over.
+  const code = compileModules({ './App.tsx': `export const ride = { metres: 198, turn: 0 };
+    function begin() { Object.assign(ride, { metres: 198, turn: 0 }); }
+    function Page() {
+      $effect(() => { begin(); });
+      return <p>{ride.metres}</p>;
+    }
+    export function App() { return <main><Page /><button onClick={() => { ride.metres -= 8; }}>go</button></main>; }` },
+  { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
+  const directory = join(import.meta.dirname, '../../../tests/out/mutation-unit');
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, `case-${sequence++}.js`);
+  writeFileSync(path, code);
+  const module = await import(pathToFileURL(path).href);
+  setScheduler((run) => run());
+  const root = module.App('assign-not-read', null) as HTMLElement;
+  document.body.append(root);
+  await Bun.sleep(20);
+  for (const metres of ['190', '182']) {
+    root.querySelector('button')!.click();
+    await Bun.sleep(20);
+    expect(root.querySelector('p')!.textContent).toBe(metres);
+  }
   root.remove();
 });
 

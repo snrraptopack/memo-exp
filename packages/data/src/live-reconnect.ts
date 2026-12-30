@@ -23,6 +23,11 @@ export function retryField(line: string): number | undefined {
   return /^\d+$/.test(value) ? Math.min(Number(value), 3_600_000) : undefined;
 }
 
+/** What says whether the page is in front, on a phone too. A server has none. */
+function shownPage(): Document | undefined {
+  return typeof document === 'undefined' ? undefined : document;
+}
+
 /**
  * Waits, but stops waiting when the browser is back online or the tab is shown again: a laptop that
  * wakes reconnects at once, not after its last 30 s wait. Rejects when `signal` aborts.
@@ -30,7 +35,7 @@ export function retryField(line: string): number | undefined {
 export function waitToReconnect(milliseconds: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const target = globalThis as Partial<Pick<Window, 'addEventListener' | 'removeEventListener'>>;
-    const page = typeof document === 'undefined' ? undefined : document;
+    const page = shownPage();
     const finish = (): void => {
       clearTimeout(timer);
       target.removeEventListener?.('online', finish);
@@ -67,7 +72,7 @@ export class LiveConnectionSilent extends Error {}
 export function watchHeartbeatSilence(heartbeat: number, controller: AbortController): { heard(): void; stop(): void } {
   if (!Number.isSafeInteger(heartbeat) || heartbeat < 1) return { heard() {}, stop() {} };
   const limit = heartbeat * 3;
-  const page = typeof document === 'undefined' ? undefined : document;
+  const page = shownPage();
   let last = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const silent = (): void => {

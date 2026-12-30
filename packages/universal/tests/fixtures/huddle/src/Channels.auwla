@@ -1,0 +1,270 @@
+import { getChannels } from '#server-functions/chat';
+import { badgeColor, initials, NAME_KEY, timeLabel } from './people';
+
+/**
+ * The channel list, the app's first page. Each channel shows its newest message and how many it
+ * has; the list is live, so a message sent anywhere moves it here at once. Above it, the name
+ * this device posts as, saved in `localStorage`.
+ */
+export function Channels() {
+  const channels = getChannels();
+  let name = '';
+  let nameLoaded = false;
+  // Whether the person has typed a name: in a browser they can type into the server's page
+  // before its script runs, and that typing wins over the saved name.
+  let typed = false;
+
+  const messageCount = channels.reduce((total, channel) => total + channel.count, 0);
+
+  // The saved name, read once the page runs in a browser or the native app: a server
+  // has no `localStorage`. Auwla hands what was typed before the script ran to
+  // `onInput` before this runs, so a name typed by then is kept.
+  $effect(() => {
+    const saved = localStorage.getItem(NAME_KEY) ?? '';
+    if (!typed) {
+      name = saved;
+    }
+    nameLoaded = true;
+  });
+
+  // Save the name whenever it changes, once it has been read, for the channel pages to post as.
+  $effect(() => {
+    if (nameLoaded) {
+      localStorage.setItem(NAME_KEY, name.trim());
+    }
+  });
+
+  return (
+    <div class="screen">
+      <head>
+        <title>"Huddle"</title>
+      </head>
+
+      <div class="hero">
+        <span class="eyebrow">"HUDDLE"</span>
+        <span class="heading">"Channels"</span>
+        <span class="summary">"{channels.length} channels · {messageCount} messages"</span>
+      </div>
+
+      <div class="identity">
+        <div class="badge" style="background-color: {badgeColor(name)}">
+          <span class="badge-letters">initials(name)</span>
+        </div>
+        <div class="identity-body">
+          <span class="identity-label">"Posting as"</span>
+          <input
+            class="identity-input"
+            value=name
+            placeholder="Your name"
+            onInput={(event) => {
+              typed = true;
+              name = event.currentTarget.value;
+            }}
+          />
+        </div>
+      </div>
+
+      <div class="list">
+        for (const channel of channels) {
+          <a
+            key={channel.id}
+            class="channel"
+            route-to={{ path: '/channels/:id', params: { id: channel.id } }}
+          >
+            <div class="hash">
+              <span class="hash-mark">"#"</span>
+            </div>
+            <div class="channel-body">
+              <div class="channel-top">
+                <span class="channel-name">channel.name</span>
+                if (channel.latest !== null) {
+                  <span class="channel-time">timeLabel(channel.latest.sentAt)</span>
+                }
+              </div>
+              if (channel.latest === null) {
+                <span class="channel-preview">channel.topic</span>
+              } else {
+                <span class="channel-preview">"{channel.latest.author}: {channel.latest.text}"</span>
+              }
+            </div>
+            <div class="count">
+              <span class="count-label">channel.count</span>
+            </div>
+          </a>
+        }
+      </div>
+    </div>
+  );
+}
+
+<style>
+  /* A page fills the app's column; its list takes the room the rest leaves. */
+  .screen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    padding: 28px 22px 10px 22px;
+  }
+
+  .eyebrow {
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 2.4px;
+    color: #5a6cf0;
+  }
+
+  .heading {
+    margin-top: 6px;
+    font-size: 30px;
+    font-weight: bold;
+    color: #1f2430;
+  }
+
+  .summary {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #7a808c;
+  }
+
+  /* Who this device posts as: a badge with their initials, and the name to edit. */
+  .identity {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin: 14px 18px 8px 18px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background-color: #ffffff;
+    box-shadow: 0px 4px 14px rgba(31, 36, 48, 0.06);
+  }
+
+  .badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+  }
+
+  .badge-letters {
+    font-size: 15px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .identity-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin-left: 12px;
+  }
+
+  .identity-label {
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1.2px;
+    color: #9aa0aa;
+  }
+
+  .identity-input {
+    height: 26px;
+    margin-top: 2px;
+    padding: 0px;
+    border-width: 0px;
+    font-size: 16px;
+    color: #1f2430;
+    background-color: #ffffff;
+  }
+
+  .list {
+    flex: 1;
+    padding: 6px 18px 24px 18px;
+    overflow-y: auto;
+  }
+
+  /* One channel: its mark, its name with its newest message, and how many messages it has. */
+  .channel {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-top: 10px;
+    padding: 14px;
+    border-radius: 18px;
+    background-color: #ffffff;
+    box-shadow: 0px 4px 14px rgba(31, 36, 48, 0.06);
+    text-decoration: none;
+  }
+
+  .hash {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background-image: linear-gradient(135deg, #5a6cf0, #8a5af0);
+  }
+
+  .hash-mark {
+    font-size: 20px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+
+  .channel-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    margin-left: 14px;
+    margin-right: 10px;
+  }
+
+  .channel-top {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+
+  .channel-name {
+    font-size: 16px;
+    font-weight: bold;
+    color: #1f2430;
+  }
+
+  .channel-time {
+    font-size: 12px;
+    color: #9aa0aa;
+  }
+
+  .channel-preview {
+    margin-top: 3px;
+    font-size: 13px;
+    color: #6b717d;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 24px;
+    padding: 0px 8px;
+    border-radius: 12px;
+    background-color: #eef0fd;
+  }
+
+  .count-label {
+    font-size: 12px;
+    font-weight: bold;
+    color: #5a6cf0;
+  }
+</style>

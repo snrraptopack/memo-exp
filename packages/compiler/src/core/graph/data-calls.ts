@@ -1,8 +1,9 @@
 /** Shared binding facts for data calls, used by source tracking and derivation. */
-import type { Node } from 'yuku';
+import type { Expression, Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { unwrap } from '../plan/jsx';
 import { importedDefinition, type Module } from '../resolve';
+import { importOf } from '../resolve/exports';
 import { isNamespaceImport } from '../syntax';
 import { variableDeclaration } from './inputs';
 
@@ -89,6 +90,42 @@ function exportedValue(module: Module, name: string, seen: Set<object>): Importe
 export function dataExport(module: Module, value: Node): string | null {
   const imported = importedValue(module, value);
   return imported?.specifier === '@auwla/data' ? imported.name : null;
+}
+
+type DataApi = '$fetch' | '$read' | '$track';
+
+export function dataApi(module: Module, value: Node): DataApi | null {
+  const name = dataExport(module, value);
+
+  if (name === '$fetch' || name === '$read' || name === '$track') {
+    return name;
+  }
+
+  return null;
+}
+
+/**
+ * The data package's internal source creators, which a server function's facade calls
+ * (`server/generate.ts`): `getBoard()` returns `createPageSource(…)`, a live function
+ * `createStreamingSource(…)`. Before 2026-11-22 they counted as unknown code, so their sources
+ * were seen only where something else had made every unknown value a possible source. Until
+ * 2026-11-26 only reach knew them (`reach.ts`), not `SourceQueries`: a live read at module level
+ * (`export const me = getMe()`) was not described as a module source, so the server made its
+ * request once, when the module loaded, outside every request, and every server render failed.
+ */
+const INTERNAL_SOURCE_CREATORS = new Set([
+  'createPageSource',
+  'createServerPageSource',
+  'createStreamingSource',
+  'createServerStreamingSource',
+]);
+
+export function internalSourceCall(module: Module, callee: Node): boolean {
+  const value = unwrap(callee as Expression);
+  const binding = is.Identifier(value) ? module.referenceOf(value)?.binding ?? null : null;
+  const imported = binding === null ? undefined : importOf(binding);
+  return imported !== undefined && !imported.typeOnly && imported.specifier === '@auwla/data/internal'
+    && imported.name !== null && INTERNAL_SOURCE_CREATORS.has(imported.name);
 }
 
 /** The callback passed to `$forms(save)` or `$forms({ schema, action: save })`. */

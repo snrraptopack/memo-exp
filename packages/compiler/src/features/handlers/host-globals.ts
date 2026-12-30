@@ -22,7 +22,7 @@ const NAMES = new Set([
   'structuredClone', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
   'setImmediate', 'clearImmediate', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback',
   'cancelIdleCallback', 'fetch', 'atob', 'btoa', 'alert', 'confirm', 'prompt', 'reportError',
-  'getComputedStyle', 'matchMedia', 'scrollTo', 'scrollBy', 'open', 'close', 'print', 'postMessage',
+  'getComputedStyle', 'getSelection', 'matchMedia', 'scroll', 'scrollTo', 'scrollBy', 'open', 'close', 'focus', 'blur', 'stop', 'print', 'postMessage',
   'addEventListener', 'removeEventListener', 'dispatchEvent', 'createImageBitmap',
   // Host objects.
   'window', 'self', 'document', 'navigator', 'location', 'history', 'screen', 'console', 'performance',

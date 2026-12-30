@@ -1,6 +1,6 @@
 import { createCoreDataRuntime, registerCoreStore, type CoreDataRuntime } from './runtime-core';
 import { enableDataSerialization, readAnswer, serializeStoreState } from './serialization';
-import { createReadResource, enableDataReads, ReadStore } from './read-resource';
+import { askRead, enableDataReads, ReadStore } from './read-resource';
 import { enableDataWrites, writeFetchResource } from './resource-writes';
 import { enableRequestEncoding } from './request-encoding';
 import { enableBinaryRequestBodies } from './request-binary-body';
@@ -49,7 +49,7 @@ class ServerDataRuntime implements DataRuntime {
       this.#readStore = new ReadStore();
       registerDataRuntimeProvider(this, this.#readStore);
     }
-    return createReadResource(this.#readStore, promise, replay);
+    return askRead(this.#readStore, promise, replay);
   }
 
   clear(): void {

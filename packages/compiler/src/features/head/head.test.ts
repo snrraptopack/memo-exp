@@ -24,7 +24,8 @@ afterEach(() => {
   document.head.replaceChildren();
 });
 
-async function mountApp(app: string): Promise<HTMLElement> {
+/** Compile `app`, import it and call its `start(host, ...extra)`, which mounts it. */
+async function mountApp(app: string, ...extra: unknown[]): Promise<HTMLElement> {
   const directory = join(import.meta.dirname, '../../../tests/out/head', `build-${sequence++}`);
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'App.tsx'), compileModules({ './App.tsx': app }, OPTIONS)['./App.tsx']!);
@@ -32,7 +33,7 @@ async function mountApp(app: string): Promise<HTMLElement> {
   const module = await import(pathToFileURL(join(directory, 'App.tsx')).href);
   const host = document.createElement('div');
   document.body.append(host);
-  applications.push(module.start(host));
+  applications.push(module.start(host, ...extra));
   return host;
 }
 
@@ -111,6 +112,247 @@ it('lets the deepest component win for a key, and brings back what it covered wh
   host.remove();
 });
 
+it('gives a renderer with no document head the winners through its head target', async () => {
+  // The module mounts in a runtime of its own whose document has no head, as a native window's
+  // renderer does, and hands each list of winning tags to the test.
+  const shown: unknown[] = [];
+  const host = await mountApp(`
+    import {
+      createApplicationRuntime,
+      mount,
+      runWithApplicationRuntime,
+      setHeadTarget,
+      setScheduler,
+    } from '@auwla/runtime/testing';
+
+    function Page(props) {
+      return (
+        <section>
+          <head>
+            <title>{'Count ' + props.count}</title>
+            <meta name="description" content="Counting" />
+          </head>
+        </section>
+      );
+    }
+
+    export function App() {
+      let open = true;
+      let count = 1;
+      return (
+        <main>
+          <button id="more" onClick={() => count++}>more</button>
+          <button id="close" onClick={() => { open = false; }}>close</button>
+          {open && <Page count={count} />}
+        </main>
+      );
+    }
+
+    export function start(host, shown) {
+      // Everything a document does, except that it has no head. Every node of a native renderer has
+      // "elements", as a form's fields are asked for by that name: it must not be taken for a server's view.
+      const headless = new Proxy(document, {
+        get(target, key) {
+          if (key === 'head') return null;
+          if (key === 'createDocumentFragment') return () => Object.assign(target.createDocumentFragment(), { elements: [] });
+          const value = Reflect.get(target, key, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const runtime = createApplicationRuntime(undefined, { document: headless });
+      return runWithApplicationRuntime(runtime, () => {
+        // Each application runtime has its own scheduler: settle writes at once, as the test's does.
+        setScheduler((run) => run());
+        setHeadTarget({ show: (tags) => shown.push(tags) });
+        return mount(host, App);
+      });
+    }
+  `, shown);
+
+  const title = { key: 'title', tag: 'title', attributes: [], text: 'Count 1' };
+  const description = {
+    key: 'meta:name:description',
+    tag: 'meta',
+    attributes: [['name', 'description'], ['content', 'Counting']],
+    text: '',
+  };
+
+  // Setting the target shows the current winners (none yet), then the page's block mounts.
+  expect(shown.at(-1)).toEqual([title, description]);
+  // The browser's own head is never touched.
+  expect(document.title).toBe('Site');
+
+  host.querySelector<HTMLButtonElement>('#more')!.click();
+  expect(shown.at(-1)).toEqual([{ ...title, text: 'Count 2' }, description]);
+
+  // With no block left the renderer gets an empty list and goes back to its own default.
+  host.querySelector<HTMLButtonElement>('#close')!.click();
+  expect(shown.at(-1)).toEqual([]);
+  host.remove();
+});
+
+it('gives a head target the window menus, combined by label, and runs a chosen item', async () => {
+  // As in the test above, the app mounts in a runtime whose document has no head. The test also
+  // gets a way to choose a menu item by id, as a native window's renderer does on a click.
+  const menus: unknown[] = [];
+  const host = await mountApp(`
+    import {
+      createApplicationRuntime,
+      mount,
+      runWithApplicationRuntime,
+      selectHeadMenuItem,
+      setHeadTarget,
+      setScheduler,
+    } from '@auwla/runtime/testing';
+
+    function Page(props) {
+      return (
+        <section>
+          <head>
+            <menu label="File">
+              <menuitem label="Clear finished" disabled={props.finished === 0} onSelect={props.onClear} />
+            </menu>
+            <menu label="View">
+              <menuitem label="Zoom in" shortcut="CmdOrCtrl+Plus" onSelect={() => {}} />
+            </menu>
+          </head>
+        </section>
+      );
+    }
+
+    export function App() {
+      let finished = 0;
+      let added = 0;
+      let open = true;
+      return (
+        <main>
+          <head>
+            <title>{'Added ' + added}</title>
+            <menu label="File">
+              <menuitem label="New task" shortcut="CmdOrCtrl+N" onSelect={() => added++} />
+              <menu label="Export">
+                <menuitem label="As text" onSelect={() => {}} />
+              </menu>
+            </menu>
+          </head>
+          <p id="added">{added}</p>
+          <button id="finish" onClick={() => finished++}>finish</button>
+          <button id="close" onClick={() => { open = false; }}>close</button>
+          {open && <Page finished={finished} onClear={() => { finished = 0; }} />}
+        </main>
+      );
+    }
+
+    export function start(host, menus) {
+      const headless = new Proxy(document, {
+        get(target, key) {
+          if (key === 'head') return null;
+          const value = Reflect.get(target, key, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const runtime = createApplicationRuntime(undefined, { document: headless });
+      return runWithApplicationRuntime(runtime, () => {
+        setScheduler((run) => run());
+        setHeadTarget({ show: () => {}, showMenus: (shown) => menus.push(shown) });
+        const app = mount(host, App);
+        app.select = (id) => runWithApplicationRuntime(runtime, () => selectHeadMenuItem(id));
+        return app;
+      });
+    }
+  `, menus);
+  const app = applications.at(-1) as MountedApplication & { select(id: number): boolean };
+
+  type Entry = {
+    kind: string;
+    id?: number;
+    label: string;
+    shortcut?: string | null;
+    disabled?: boolean;
+    entries?: Entry[];
+  };
+  const last = () => menus.at(-1) as Entry[];
+  /** The id the target was given for the item labelled `label`, searched through every menu. */
+  const idOf = (label: string): number => {
+    const search = (entries: Entry[]): number | undefined => {
+      for (const entry of entries) {
+        if (entry.kind === 'item' && entry.label === label) return entry.id;
+        const found = entry.entries === undefined ? undefined : search(entry.entries);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    };
+    const id = search(last());
+    if (id === undefined) throw new Error(`No menu item "${label}".`);
+    return id;
+  };
+
+  // The layout's File menu and the page's File items show as one menu, layout first, with the
+  // submenu in its place; the page's View menu follows.
+  expect(last()).toEqual([
+    {
+      kind: 'menu',
+      label: 'File',
+      entries: [
+        { kind: 'item', id: idOf('New task'), label: 'New task', shortcut: 'CmdOrCtrl+N', disabled: false },
+        {
+          kind: 'menu',
+          label: 'Export',
+          entries: [{ kind: 'item', id: idOf('As text'), label: 'As text', shortcut: null, disabled: false }],
+        },
+        { kind: 'item', id: idOf('Clear finished'), label: 'Clear finished', shortcut: null, disabled: true },
+      ],
+    },
+    {
+      kind: 'menu',
+      label: 'View',
+      entries: [{ kind: 'item', id: idOf('Zoom in'), label: 'Zoom in', shortcut: 'CmdOrCtrl+Plus', disabled: false }],
+    },
+  ]);
+
+  // Choosing an item runs its onSelect, and what it changes shows.
+  expect(app.select(idOf('New task'))).toBe(true);
+  expect(host.querySelector('#added')!.textContent).toBe('1');
+
+  // A disabled item runs nothing; once a task is finished it is enabled and runs.
+  expect(app.select(idOf('Clear finished'))).toBe(false);
+  host.querySelector<HTMLButtonElement>('#finish')!.click();
+  expect(app.select(idOf('Clear finished'))).toBe(true);
+
+  // An id no menu shows runs nothing.
+  expect(app.select(10_000)).toBe(false);
+
+  // The page goes: its items leave the File menu, and its View menu leaves the bar.
+  host.querySelector<HTMLButtonElement>('#close')!.click();
+  expect(last().map((menu) => menu.label)).toEqual(['File']);
+  expect(last()[0]!.entries!.map((entry) => entry.label)).toEqual(['New task', 'Export']);
+
+  // The browser's head never gets a menu.
+  expect(document.head.querySelector('menu')).toBeNull();
+  host.remove();
+});
+
+it('leaves window menus out of a browser\'s head', async () => {
+  const host = await mountApp(`
+    import { mount } from '@auwla/runtime/testing';
+    export function App() {
+      return (
+        <main>
+          <head>
+            <title>Menus</title>
+            <menu label="File"><menuitem label="New" onSelect={() => {}} /></menu>
+          </head>
+        </main>
+      );
+    }
+    export function start(host) { return mount(host, App); }
+  `);
+
+  expect(title()).toBe('Menus');
+  expect(document.head.querySelector('menu, menuitem')).toBeNull();
+  host.remove();
+});
+
 it('reads the head afresh once every block is gone, as after hot replacement', async () => {
   const app = `
     import { mount } from '@auwla/runtime/testing';
@@ -170,6 +412,7 @@ it('gives a server render the tags its views write, with the deepest component w
           <head>
             <title>Layout</title>
             <meta name="description" content="A > B &amp; C" />
+            <menu label="File"><menuitem label="New" onSelect={() => {}} /></menu>
           </head>
           <Page name="One" extra="noindex" />
         </main>
@@ -191,11 +434,26 @@ it('gives a server render the tags its views write, with the deepest component w
     { key: null, html: '<link rel="alternate" href="/b" data-aw-head>' },
   ]);
   expect(result.html).not.toContain('<title');
+  // The layout's window menu is no head tag: the server writes it nowhere.
+  expect(result.html).not.toContain('<menu');
 });
 
 it('leaves a module with no <head> as it was', () => {
   const source = `export function App() { return <header><h1>Hi</h1></header>; }`;
   expect(compileModules({ './App.tsx': source }, OPTIONS)['./App.tsx']).not.toContain('headValue');
+});
+
+it('takes headValue from the build\'s runtime module, like every other runtime call', () => {
+  const source = `export function App() { return <main><head><title>"Hi"</title></head></main>; }`;
+
+  // A renderer with its own runtime entry (the Lynx experiment's) must not get a second runtime.
+  const custom = compileModules({ './App.tsx': source }, { ...OPTIONS, runtimePath: './native-runtime' })['./App.tsx']!;
+  expect(custom).toContain('import { headValue as $headValue } from "./native-runtime";');
+  expect(custom).not.toContain('"@auwla/runtime"');
+
+  // With no runtime path the build uses the default runtime, as before.
+  const standard = compileModules({ './App.tsx': source }, { entries: ['./App.tsx'] })['./App.tsx']!;
+  expect(standard).toContain('import { headValue as $headValue } from "@auwla/runtime";');
 });
 
 for (const [name, markup, what, fix] of [
@@ -207,6 +465,16 @@ for (const [name, markup, what, fix] of [
     'Fix: Remove the attribute. Put attributes on the <title>, <meta> or <link> tags inside instead.'],
   ['text', '<head>hello</head>', '<head> holds the text "hello" (./App.tsx:1:44)',
     'Fix: Put the text inside a <title>, or move it into the page\'s markup.'],
+  ['a menu with no label', '<head><menu><menuitem label="New" /></menu></head>', '<menu> has no label (./App.tsx:1:44)',
+    'Fix: Add a label: <menu label="…">.'],
+  ['a menu item with no label', '<head><menu label="File"><menuitem /></menu></head>', '<menuitem> has no label (./App.tsx:1:63)',
+    'Fix: Add a label: <menuitem label="…">.'],
+  ['a menu holding another element', '<head><menu label="File"><button>New</button></menu></head>',
+    '<menu> holds a <button> (./App.tsx:1:63)',
+    'Fix: Use <menuitem label="…"> for an item and <menu label="…"> for a submenu.'],
+  ['a menu item with content', '<head><menu label="File"><menuitem label="New">New</menuitem></menu></head>',
+    '<menuitem> has content (./App.tsx:1:85)',
+    'Fix: Put the words in its label, and close the tag: <menuitem label="…" />.'],
 ] as const) {
   it(`stops a <head> with ${name}`, () => {
     const source = `export function App() { return <main>${markup}</main>; }`;

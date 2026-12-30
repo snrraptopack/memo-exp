@@ -761,6 +761,33 @@ describe('transparent resolved values', () => {
     dataRuntime.clear();
   });
 
+  it('has only a value that can change wait for a call that gets it, or one a callback may replace', async () => {
+    const { sourceBindingInput, WaitingSourceInputs } = await import('../src/source-readiness');
+    const appRuntime = createApplicationRuntime('test');
+    const dataRuntime = createDataRuntime({ fetch: () => new Promise<Response>(() => {}) });
+
+    runWithApplicationRuntime(appRuntime, () => runWithDataRuntime(dataRuntime, () => {
+      const items = $fetch('/items') as unknown as ResolvedValue<unknown>;
+      const step = { waiting: new WaitingSourceInputs([items]) };
+      // `filter(items, value)`, and `run(() => { value = … })`.
+      const passed = { taken: false, steps: [step], possible: [step] };
+      const replaced = { ...passed, reassigns: [step] };
+
+      for (const value of ['words', 5, true, null, undefined]) {
+        expect(sourceBindingInput(value, passed)).toBe(value);
+        expect(sourceBindingInput(value, replaced)).toBeInstanceOf(WaitingSourceInputs);
+      }
+      for (const value of [[], {}, () => {}]) {
+        expect(sourceBindingInput(value, passed)).toBeInstanceOf(WaitingSourceInputs);
+      }
+      // One that is built there waits, whatever it is.
+      expect(sourceBindingInput('words', { taken: false, steps: [step], possible: [] })).toBeInstanceOf(WaitingSourceInputs);
+    }));
+
+    appRuntime.dispose();
+    dataRuntime.clear();
+  });
+
   it('resolves Group pending presentation for both render functions and direct elements', async () => {
     const { resolvePendingPresentation } = await import('../src/source-readiness');
     const element = { kind: 'loading-node' };

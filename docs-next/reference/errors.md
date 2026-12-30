@@ -101,6 +101,24 @@ function Count(value) { return <p>{value}</p>; }
 function Count({ value }) { return <p>{value}</p>; }
 ```
 
+### AW-C004
+
+**An event attribute is given a change instead of a function.**
+
+`onClick` takes a function, which runs when the click happens. A change written
+there is made as the component renders, and can make it render again and again,
+so the page stops. Put the change in a function, or use `@click`, whose value
+may be the change itself.
+
+```auwla
+// Not like this
+<button onClick={open = !open}>"Menu"</button>
+
+// Like this
+<button @click={open = !open}>"Menu"</button>
+<button onClick={() => { open = !open; }}>"Menu"</button>
+```
+
 ## Effects, snapshots and ids
 
 ### AW-E001

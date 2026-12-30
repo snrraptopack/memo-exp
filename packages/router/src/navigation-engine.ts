@@ -18,7 +18,6 @@ import { generateHistoryKey, unwrapHistoryState, wrapHistoryState, type HistoryP
 import { supportsNavigationAPI } from './route-environment';
 import { sameMatches } from './route-matches';
 import { readonlyQuery } from './route-query';
-import { renewRouteRegions } from './region-identity';
 import {
   routeEngineSlot,
   type AttachedNavigationEngine,
@@ -27,7 +26,7 @@ import {
   type PreparedRouteNavigation,
   type RouteNavigationPreparation,
 } from './control-context';
-import type { ScrollCoordinator } from './scroll';
+import type { ScrollCoordinator, ScrollCoordinatorOptions } from './scroll';
 import type { PageAnnouncer } from './announce';
 import type { RouteBrowserHost, RouteHostContext } from './route-host';
 import type { CoreRouteRuntime } from './runtime';
@@ -53,7 +52,7 @@ const NOOP_SCROLL_COORDINATOR: ScrollCoordinator = {
 };
 
 export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavigationEngine {
-  const { runtime, controls, environment, routeHistory } = core;
+  const { runtime, controls, environment, routeHistory, browser } = core;
   let scrollEnabled = core.scrollEnabled;
   const browserHostMode = core.browserHostMode;
   let scrollCoordinator: ScrollCoordinator = NOOP_SCROLL_COORDINATOR;
@@ -67,20 +66,30 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
   const initialUnwrapped = routeHistory === undefined
     ? unwrapHistoryState(environment.history?.state ?? null)
     : { userState: routeHistory.location.state, key: routeHistory.location.key, index: routeHistory.location.index };
-  const initialIndex = routeHistory?.location.index ?? initialUnwrapped.index ?? 0;
+  const initialIndex = routeHistory?.location.index ?? environment.navigation?.currentEntry?.index ?? initialUnwrapped.index ?? 0;
   const position: HistoryPosition = {
     key: routeHistory?.location.key ?? environment.navigation?.currentEntry?.key ?? initialUnwrapped.key ?? generateHistoryKey(),
     index: initialIndex,
     browserIndex: initialIndex,
   };
 
+  /** The addresses left so far, by their place in the history. It begins anew with each load. */
+  const visited: string[] = [];
   let activePreparation: AbortController | null = null;
   let preparing: RouteNavigationLocation | null = null;
   let pendingRenderReady: Promise<void> | undefined;
   let unsubscribeRouteHistory: (() => void) | null = null;
 
+  /** What a scroll coordinator works with: the browser page this router drives, or none. */
+  const scrollOptions = (): ScrollCoordinatorOptions => ({
+    window: browser,
+    document: browser?.document,
+    history: environment.history,
+    policy: () => readScrollPolicy(core.matches),
+  });
+
   const loadingPage = createWaiting({
-    document: typeof document === 'undefined' ? undefined : document,
+    page: core.page ?? (typeof document === 'undefined' ? undefined : document),
     destination: () => preparing,
     connected: () => core.connectionCount > 0 && !core.disposed,
     publish: () => {
@@ -103,8 +112,9 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     scrollCoordinator.cancel();
   }
 
+  /** Whether going to `next` only moves within the page shown, which then needs no preparation. */
   function isHashOnlyDestination(next: URL, nextState: unknown): boolean {
-    return next.pathname === core.url.pathname && next.search === core.url.search &&
+    return core.renewalOwed === 0 && next.pathname === core.url.pathname && next.search === core.url.search &&
       next.hash !== core.url.hash && Object.is(nextState, core.state);
   }
 
@@ -143,7 +153,9 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     if (!result.changed) return;
 
     let ready = result.ready;
-    if (previousReady !== undefined && sameMatches(result.previousMatches, core.matches)) {
+    // Query/hash publication retains the route instance. Its unfinished
+    // first activation still matters even if no new atomic region is made.
+    if (previousReady !== undefined && !result.renewed && sameMatches(result.previousMatches, core.matches)) {
       ready = ready === undefined ? previousReady : Promise.all([previousReady, ready]).then(() => {});
     }
     pendingRenderReady = ready;
@@ -158,10 +170,10 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     if (core.connectionCount > 0 && type !== 'load' && nextPathname !== result.previousPathname) {
       if (pageAnnouncer !== null) {
         pageAnnouncer.announce(ready);
-      } else if (typeof document !== 'undefined') {
+      } else if (browser?.document !== undefined) {
         void import('./announce').then(({ createPageAnnouncer }) => {
           if (core.disposed) return;
-          pageAnnouncer ??= createPageAnnouncer(document);
+          pageAnnouncer ??= createPageAnnouncer(browser.document);
           if (core.connectionCount > 0) pageAnnouncer.announce(ready);
         });
       }
@@ -279,7 +291,7 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     let shouldLazyLoadScroll = false;
     if (scrollCoordinator !== NOOP_SCROLL_COORDINATOR) {
       disconnectScroll = scrollCoordinator.connect();
-    } else if (scrollEnabled && routeHistory === undefined && typeof window !== 'undefined') {
+    } else if (scrollEnabled && routeHistory === undefined && browser !== undefined) {
       shouldLazyLoadScroll = true;
     }
     if (routeHistory === undefined && browserHostMode !== false) {
@@ -306,14 +318,13 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     } else {
       core.releaseEarlyClick();
     }
-    if (
-      routeHistory === undefined &&
-      environment.location !== undefined &&
-      core.applicationPathname(new URL(environment.location.href).pathname) !== null
-    ) {
+    const shown = routeHistory === undefined && environment.location !== undefined ? new URL(environment.location.href) : null;
+    if (shown !== null && core.applicationPathname(shown.pathname) !== null) {
       const { userState, key } = unwrapHistoryState(environment.history?.state ?? null);
       if (key !== null) position.key = key;
-      setLocation(environment.location.href, 'replace', userState);
+      // Only where the browser has moved since the router began. A reload that was asked for meanwhile is still to be
+      // prepared: publishing the same address now would build the page anew with the data it has (`renewalOwed`).
+      if (shown.href !== core.url.href || !Object.is(userState, core.state)) setLocation(shown, 'replace', userState);
     }
     if (routeHistory === undefined && !supportsNavigationAPI(environment) && environment.history !== undefined) {
       environment.history.replaceState(
@@ -325,12 +336,7 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       const initialRevision = core.locationRevision;
       void import('./scroll').then(({ createScrollCoordinator }) => {
         if (core.disposed || gen !== connectGeneration || core.connectionCount === 0 || !scrollEnabled || scrollCoordinator !== NOOP_SCROLL_COORDINATOR) return;
-        scrollCoordinator = createScrollCoordinator({
-          window,
-          document: typeof document === 'undefined' ? undefined : document,
-          history: environment.history,
-          policy: () => readScrollPolicy(core.matches),
-        });
+        scrollCoordinator = createScrollCoordinator(scrollOptions());
         disconnectScroll = scrollCoordinator.connect();
         // Run the initial load restore once the coordinator arrives so `activeKey` and `#hash`
         // / reload restoration work; if a navigation already happened meanwhile, sync `activeKey`.
@@ -389,17 +395,24 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     prepared: PreparedRouteNavigation,
     publish: () => RouteNavigationResult,
   ): RouteNavigationResult {
-    const animate = readRouteTransition();
+    const animate = prepared.isSeen === true ? undefined : readRouteTransition();
     if (animate === undefined) return publish();
     const { navigation, redirects } = prepared;
     const before = core.locationRevision;
+    const index = position.index;
+    /** Where a step back leads. */
+    const previous = visited[index - 1];
+    visited[index] = navigation.from.href;
     const transition = animate(navigation.from, navigation.to, publish,
       () => !core.disposed && core.navigationId === navigation.id,
       motion => {
         if (core.locationRevision !== before && core.url.href === prepared.next.href) {
           scrollCoordinator.beforeTransitionCapture(motion.finished, () => motion.skipTransition());
         }
-      });
+      },
+      // A link to the page before this one reads as going back, whatever the history makes of it.
+      () => position.index < index || (position.index > index && previous === navigation.to.href) ? 'back'
+        : position.index === index ? 'replace' : 'forward');
     if (transition === undefined) return publish();
     const finished = transition.then(result => result.status === 'preparing' ? result.finished : result);
     void finished.catch(() => {});
@@ -512,17 +525,28 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       : executePreparedNavigation(prepared);
   }
 
+  /**
+   * After `reloadData()` (FINALIZE G1.23): prepare the page shown again and build every route region
+   * anew, at the same URL. The cookie now belongs to another person, so what `$routed` gave, and what
+   * a component made with it, belongs to the one before; a region reads its `$routed` value once, when
+   * built, and a layout that stays on screen would keep the previous person's. Preparation runs as
+   * a navigation's does: a route that now fails shows what matches without it, a redirect goes
+   * there, and `route.pending` holds meanwhile. History, scroll and blockers are left alone: the
+   * person stays where they are. A navigation that starts meanwhile takes its place, and builds every
+   * region anew instead (`renewalOwed`).
+   */
   function reloadPage(): RouteNavigationResult {
     core.assertMutable('Cannot reload a disposed route runtime');
     supersedePreparation();
     const options = { replace: true, state: core.state } as const;
     const navigation = navigationRecord(++core.navigationId, navigationLocation(core.url, core.state), core.url, options, 'replace');
+    core.renewalOwed = navigation.id;
     const prepared = { status: 'ready', next: core.url, options, navigation, redirects: 0 } as const;
+    // The preparation below may skip routes again; the earlier ones get another try.
     core.skipped = null;
     const renew = (): RouteNavigationResult => {
-      renewRouteRegions(runtime.route);
-      const next = core.resolver === null ? controls.prepareMatches([]) : core.runResolver(core.resolver);
-      core.renewMatches(Object.freeze([...next.matches]), next.params);
+      core.publishRenewed(core.resolver === null ? controls.prepareMatches([]) : core.runResolver(core.resolver));
+      core.emit();
       return finishNavigation(navigation, 0, preparation, true);
     };
     const preparation = new AbortController();
@@ -577,10 +601,10 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
     reportNavigationError,
     finishNavigation,
     commitNavigation,
-    installScrollCoordinator(create: (policy: () => import('./scroll-policy').ScrollPolicy | undefined) => ScrollCoordinator) {
+    installScrollCoordinator(create: (options: ScrollCoordinatorOptions) => ScrollCoordinator) {
       if (core.disposed || scrollCoordinator !== NOOP_SCROLL_COORDINATOR) return;
       scrollEnabled = true;
-      scrollCoordinator = create(() => readScrollPolicy(core.matches));
+      scrollCoordinator = create(scrollOptions());
       if (core.connectionCount > 0) {
         disconnectScroll = scrollCoordinator.connect();
         scrollCoordinator.retarget(position.key);
@@ -603,14 +627,17 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
         hostListening = true;
       }
     },
-    installPageAnnouncer(announcer: PageAnnouncer) {
+    installPageAnnouncer(create: (document: Document | undefined) => PageAnnouncer) {
       if (core.disposed) return;
       pageAnnouncer?.dispose();
-      pageAnnouncer = announcer;
+      pageAnnouncer = create(browser?.document);
     },
   });
 
-  return { setLocation, connect, disconnect, reloadPage, navigateToURL, dispose };
+  return {
+    get preparing() { return activePreparation !== null; },
+    setLocation, connect, disconnect, reloadPage, navigateToURL, dispose,
+  };
 }
 
 /** Synchronously attach the client navigation engine to `runtime` if not already attached. */

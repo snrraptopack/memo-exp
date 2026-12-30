@@ -112,17 +112,58 @@ function isModuleState(plan: ModulePlan, node: BindingNode): boolean {
   return plan.sharedOwners.some((owner) => owner.fn === null && owner.block === null && owner.state.includes(node));
 }
 
-/** Component and module bindings; source readiness and dynamic scope stay general. */
+/** Bindings that may carry a source handle, readiness cell, or waiting marker. */
+export function sourceCarriedBindings(plan: ModulePlan): ReadonlySet<Binding> {
+  const flow = plan.sourceFlow;
+  if (flow === undefined) return new Set();
+  const carried = new Set<Binding>();
+  const module = plan.module.module;
+  for (const node of flow.bindingBuilders.keys()) carried.add(node.binding);
+  for (const { declaration } of flow.moduleSources) {
+    for (const id of findAll(declaration.id, 'Identifier')) {
+      const b = module.bindingOf(id);
+      if (b !== null) carried.add(b);
+    }
+  }
+  for (const declaration of flow.patterns.keys()) {
+    for (const id of findAll(declaration.id, 'Identifier')) {
+      const b = module.bindingOf(id);
+      if (b !== null) carried.add(b);
+    }
+  }
+  for (const ref of flow.payloadReads) {
+    const b = module.referenceOf(ref)?.binding;
+    if (b != null) carried.add(b);
+  }
+  for (const component of plan.components.values()) {
+    for (const entry of component.sources?.bindings ?? []) carried.add(entry.binding.binding);
+  }
+  return carried;
+}
+
+/** Component and module bindings; dynamic scope stays general. */
 export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): ReadonlySet<Binding> {
   const module = plan.module.module;
 
-  if (plan.sourceFlow !== undefined || findAll(module.program, 'WithStatement').length > 0
+  if (findAll(module.program, 'WithStatement').length > 0
     || findAll(module.program, 'CallExpression').some((call) => {
       const callee = unwrap(call.callee);
       return is.Identifier(callee) && callee.name === 'eval';
     })) {
     return new Set();
   }
+
+  const flow = plan.sourceFlow;
+  const carried = sourceCarriedBindings(plan);
+  const guardedValue = (node: BindingNode): boolean => {
+    if (flow === undefined) return false;
+    if (carried.has(node.binding)) return true;
+    if (node.initial?.initializer != null && flow.guards.has(node.initial.initializer as Expression)) return true;
+    return node.writes.some(({ site }) => {
+      const op = site.node;
+      return is.AssignmentExpression(op) && flow.guards.has(op.right);
+    });
+  };
 
   const candidates: BindingNode[] = [];
 
@@ -133,6 +174,7 @@ export function primitiveBindings(plan: ModulePlan, graph: SemanticGraph): Reado
     // no other module can assign them. A lexical block's or factory's state has more than one
     // activation and stays general.
     const owned = node !== undefined
+      && !guardedValue(node)
       && (node.owner.runner === null
         ? (isModuleState(plan, node) || storageOwner(node) === null)
         : plan.components.has(node.owner.runner));
@@ -191,8 +233,9 @@ export const primitiveValues: Optimization = {
   match(general, graph) {
     const primitives = primitiveBindings(general, graph);
     const module = general.module.module;
-    const dynamicScope = general.sourceFlow !== undefined
-      || findAll(module.program, 'WithStatement').length > 0
+    const flow = general.sourceFlow;
+    const carried = sourceCarriedBindings(general);
+    const dynamicScope = findAll(module.program, 'WithStatement').length > 0
       || findAll(module.program, 'CallExpression').some((call) => {
         const callee = unwrap(call.callee);
         return is.Identifier(callee) && callee.name === 'eval';
@@ -201,7 +244,7 @@ export const primitiveValues: Optimization = {
     if (!dynamicScope) {
       for (const component of general.components.values()) {
         for (const root of component.mutationRoots) {
-          if (!primitives.has(root.binding) && identityOnlyReads(root)) identityOnly.add(root.binding);
+          if (!primitives.has(root.binding) && !carried.has(root.binding) && identityOnlyReads(root)) identityOnly.add(root.binding);
         }
       }
     }
@@ -367,6 +410,11 @@ export const primitiveValues: Optimization = {
       let settled = quiet;
       const next = sites.map((site): Site => {
         if (site.kind === 'text' && !site.spread) {
+          const sourceSite = flow !== undefined && (flow.presented.has(site.expression) || flow.guards.has(site.expression));
+          if (sourceSite) {
+            settled = false;
+            return site;
+          }
           const staticField = staticFieldRead(site.expression, module, graph);
           const staticEl = staticField === null ? staticPrimitiveElement(site.expression, module, graph) : null;
           const becamePrimitive = !site.primitive && (alwaysPrimitive(site.expression, proven)
@@ -433,12 +481,16 @@ export const primitiveValues: Optimization = {
       const sites = specialize(component.sites, quietMemos);
       const localState = new Set(component.state);
       let dynamicSites = component.dynamicSites;
-      if (dynamicSites.size > 0 && general.sourceFlow === undefined) {
+      if (dynamicSites.size > 0) {
         let pruned = false;
         const nextDynamic = new Set<Expression>();
         for (const expr of dynamicSites) {
           const inputs = component.siteInputs.get(expr) ?? [];
-          if (component.convertingSites?.has(expr) !== true
+          const sourceWrapped = flow !== undefined
+            && (flow.presented.has(expr) || flow.guards.has(expr)
+              || (is.JSXElement(expr) && (flow.elements.has(expr) || flow.suspends.has(expr) || flow.groups.includes(expr))));
+          if (!sourceWrapped
+            && component.convertingSites?.has(expr) !== true
             && inputs.every((binding) => localState.has(binding))
             && runsNoCode(expr)) {
             pruned = true;

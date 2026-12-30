@@ -75,12 +75,22 @@ export function createStorage<T>(name = 'default'): StorageShim<T> {
     }
     return resolved;
   };
+  // A page keeps the synchronous storage for good, and every tracked read asks for its
+  // application here. So that storage is this variable, without the calls to reach another.
+  let current: T | undefined;
   const storage: StorageShim<T> = {
     getStore() {
-      return resolve().getStore();
+      return registry.factory === createSynchronousStorage ? current : resolve().getStore();
     },
     run<R>(store: T, callback: () => R): R {
-      return resolve().run(store, callback);
+      if (registry.factory !== createSynchronousStorage) return resolve().run(store, callback);
+      const previous = current;
+      current = store;
+      try {
+        return callback();
+      } finally {
+        current = previous;
+      }
     },
   };
 

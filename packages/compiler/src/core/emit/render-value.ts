@@ -29,7 +29,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
   const slots = emitNodes(shape, plan.sites, { names, runtime, document, namespace });
 
   // A zero-site single-root browser template only clones itself: delegate to `staticProgram`.
-  if (!names.server && !sourceValues && notes === undefined && plan.sites.length === 0
+  if (!names.server && notes === undefined && plan.sites.length === 0
     && shape.roots.length === 1 && slots.template !== undefined) {
     const inherits = inheritedNodes(shape).size > 0;
     const declaration = !inherits && shape.namespace === 'svg'
@@ -46,7 +46,7 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
 
   // Plain multi-site browser programs share one `update` function for both mount and update so
   // every site's DOM write is emitted once instead of twice.
-  const unified = !names.server && !sourceValues && notes === undefined && canUnifyRenderValue(plan.sites);
+  const unified = !names.server && notes === undefined && canUnifyRenderValue(plan.sites);
   const unifiedInit = unified ? names.fresh('_init') : undefined;
   const sites = emitSites(
     { sites: plan.sites, siteInputs: new Map(), dynamicSites: new Set() },
@@ -117,6 +117,11 @@ export function emitRenderValue(plan: RenderValuePlan, names: Names, runtime: st
       ], [document, id, entity, batch, namespace, ...(names.server ? slots.navigation : [])]);
     })();
   const declaration = programDeclaration(program, values, owner, mountBody);
+  // A single-element browser program mounts one fixed element node that supplies its own boundaries,
+  // enabling direct row slots and automatic native list windowing (`FarRows`) without per-row wrappers.
+  if (!names.server && notes === undefined && shape.roots.length === 1 && shape.nodes[shape.roots[0]!]!.kind === 'element') {
+    addProperty(declaration, 'bounded', expression('true'));
+  }
   // A server program prints a stateless row from its values (`emitPrintedFill`).
   // Both `createPrintedList` and `printsFromValues` verify every checked site holds a
   // primitive before printing, so any waiting/presentation object falls back to `text`/`mount`.

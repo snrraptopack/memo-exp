@@ -18,8 +18,19 @@
  * nothing is copied: the render's winners are read once (`serverPageHead`) and written into the
  * page's head by `@auwla/server`, which keeps the template's overridden tags in a
  * `<template data-aw-head-original>` so the browser can bring them back.
+ *
+ * A renderer with no document head, such as a native desktop window, gives the application a
+ * head target (`setHeadTarget`). The winners go to it as plain data each time they are worked
+ * out, and the renderer shows what its host supports: a window shows the title.
+ *
+ * A block can also hold window menus: `<menu label="File">` holding `<menuitem label="New"
+ * onSelect={…}>` items and nested menus. They are not head tags: a browser's head and a server's
+ * page leave them out, and only a head target receives them (`HeadTarget.showMenus`). Menus of
+ * the same label combine, in the order the blocks' tags are worked out, so a layout's File menu
+ * and a page's File items show as one menu. The renderer reports a chosen item by its id
+ * (`selectHeadMenuItem`), which runs the item's `onSelect`.
  */
-import { getActiveApplicationRuntime, getExtensionStore } from './kernel';
+import { getActiveApplicationRuntime, getExtensionStore, type Entity } from './kernel';
 import { getActiveEnvironment } from './kernel';
 import { childSlot, createRenderValue, disposeSlot, type RenderOwner, type RenderProgram, type ValueSlot } from './render-value';
 import { isServerView, rendersViews, type ServerView } from './view';
@@ -30,9 +41,54 @@ type Tags = Pick<ServerView, 'elements'>;
 
 /** One mounted `<head>` block. */
 interface Block {
+  /** The entity it belongs to. */
+  readonly entity: RenderOwner['entity'];
   readonly holder: DocumentFragment | Tags;
   readonly depth: number;
   readonly order: number;
+}
+
+/** One tag the head shows, as plain data for a renderer with no document head (`HeadTarget`). */
+export interface HeadTag {
+  /** What it replaces for: `title`, `meta:name:description`. Null for a tag every block shows. */
+  readonly key: string | null;
+  /** The tag's name: `title`, `meta` or `link`. */
+  readonly tag: string;
+  /** Its attributes, in order. */
+  readonly attributes: readonly (readonly [string, string])[];
+  /** Its text: a title's words. */
+  readonly text: string;
+}
+
+/** One item of a window menu, as plain data for a head target (`HeadTarget.showMenus`). */
+export interface HeadMenuItem {
+  readonly kind: 'item';
+  /** What `selectHeadMenuItem` takes to run the item's `onSelect`. */
+  readonly id: number;
+  readonly label: string;
+  /** The keys that choose it, as written: `CmdOrCtrl+N`. Null when it has none. */
+  readonly shortcut: string | null;
+  readonly disabled: boolean;
+}
+
+/** A window menu, or a submenu inside one, as plain data for a head target. */
+export interface HeadMenu {
+  readonly kind: 'menu';
+  readonly label: string;
+  readonly entries: readonly (HeadMenu | HeadMenuItem)[];
+}
+
+/**
+ * Where a renderer with no document head shows the page's head. `show` receives the winning tags
+ * after each block mounts, updates or goes away, and an empty list once no block is left, when the
+ * renderer goes back to its own default (a window's original title).
+ *
+ * `showMenus`, when the renderer has window menus, receives the blocks' menus at the same times,
+ * and an empty list once none is left.
+ */
+export interface HeadTarget {
+  show(tags: readonly HeadTag[]): void;
+  showMenus?(menus: readonly HeadMenu[]): void;
 }
 
 interface HeadStore {
@@ -44,6 +100,13 @@ interface HeadStore {
   originals: Map<string, Element> | null;
   /** Browser: where each original was while a block covers it, so it comes back to its place. */
   readonly places: Map<string, Comment>;
+  /** A renderer with no document head: where the winners go instead (`setHeadTarget`). */
+  target: HeadTarget | null;
+  /** The menu items shown last, by the id the target was given for each. */
+  readonly menuItems: Map<number, Element>;
+  /** Each menu item element's id, kept while the element lives, so it keeps its id across updates. */
+  readonly itemIds: WeakMap<Element, number>;
+  nextItemId: number;
 }
 
 const MARK = 'data-aw-head';
@@ -51,8 +114,56 @@ const ORIGINAL = 'data-aw-head-original';
 
 function store(): HeadStore {
   return getExtensionStore('aw:head', () => ({
-    blocks: new Set(), order: 0, copies: new Map(), originals: null, places: new Map(),
+    blocks: new Set(),
+    order: 0,
+    copies: new Map(),
+    originals: null,
+    places: new Map(),
+    target: null,
+    menuItems: new Map(),
+    itemIds: new WeakMap(),
+    nextItemId: 0,
   }));
+}
+
+/**
+ * Show the active application's head through `target`, for a renderer whose document has no head.
+ * Call it inside the application's runtime (`runWithApplicationRuntime`), before mounting. The
+ * target is shown the current winners at once, so setting it later misses nothing. `null` removes it.
+ */
+export function setHeadTarget(target: HeadTarget | null): void {
+  const state = store();
+  state.target = target;
+  showTarget(state);
+}
+
+/** Give the head target, when there is one, the current winners and menus. */
+function showTarget(state: HeadStore): void {
+  const target = state.target;
+  if (target === null) {
+    return;
+  }
+
+  target.show(headTags(state));
+  target.showMenus?.(headMenus(state));
+}
+
+/**
+ * Run the `onSelect` of the menu item the head target was given `id` for, as a renderer does when
+ * its window's menu item is chosen. Call it inside the application's runtime. Returns whether an
+ * item ran: an id from menus shown before the last change, or a disabled item, runs nothing.
+ */
+export function selectHeadMenuItem(id: number): boolean {
+  const item = store().menuItems.get(id);
+  if (item === undefined || item.getAttribute('disabled') !== null) {
+    return false;
+  }
+
+  // The compiled `onSelect` listens for `select` on the item's element. A renderer whose
+  // document has no Event class (a native one) gets an object with the event's type.
+  const event = typeof Event === 'function' ? new Event('select') : ({ type: 'select' } as Event);
+  item.dispatchEvent(event);
+  return true;
 }
 
 const HEAD_PROGRAM: RenderProgram = {
@@ -98,9 +209,29 @@ const HEAD_PROGRAM: RenderProgram = {
   },
 };
 
+/**
+ * Take the blocks of a part of the application out of the head, while a renderer has that part wait behind another
+ * (`PageKeeper`): the title is that of the page shown. `isOf` tells the part's entities. Gives how to bring them back.
+ */
+export function setHeadAside(isOf: (entity: Entity) => boolean): () => void {
+  const state = store();
+  const aside = [...state.blocks].filter(({ entity }) => entity != null && isOf(entity));
+  aside.forEach((block) => state.blocks.delete(block));
+  if (aside.length > 0) {
+    reconcile(state);
+  }
+
+  return () => {
+    aside.forEach((block) => state.blocks.add(block));
+    if (aside.length > 0) {
+      reconcile(state);
+    }
+  };
+}
+
 function addBlock(holder: Block['holder'], owner: RenderOwner): () => void {
   const state = store();
-  const block: Block = { holder, depth: depthOf(owner), order: ++state.order };
+  const block: Block = { entity: owner.entity, holder, depth: depthOf(owner), order: ++state.order };
   state.blocks.add(block);
   return () => { state.blocks.delete(block); };
 }
@@ -129,13 +260,23 @@ function keyOf(element: Element): string | null {
   return null;
 }
 
-/** The tags to show, in order: winners by key, then every unkeyed tag. */
+/** The blocks in the order their tags are worked out: shallowest first, then the earlier one. */
+function orderedBlocks(state: HeadStore): Block[] {
+  return [...state.blocks].sort((left, right) => left.depth - right.depth || left.order - right.order);
+}
+
+/** A window menu, which is not a head tag (`HeadMenu`). */
+function isMenu(element: Element): boolean {
+  return element.tagName.toLowerCase() === 'menu';
+}
+
+/** The tags to show, in order: winners by key, then every unkeyed tag. Menus are not tags. */
 function chosen(state: HeadStore): { readonly keyed: Map<string, Element>; readonly unkeyed: Element[] } {
   const keyed = new Map<string, Element>();
   const unkeyed: Element[] = [];
-  const blocks = [...state.blocks].sort((left, right) => left.depth - right.depth || left.order - right.order);
-  for (const block of blocks) {
+  for (const block of orderedBlocks(state)) {
     for (const element of tagsOf(block.holder)) {
+      if (isMenu(element)) continue;
       const key = keyOf(element);
       if (key === null) unkeyed.push(element);
       else keyed.set(key, element);
@@ -150,7 +291,8 @@ function elementsOf(parent: Node): Element[] {
 
 /** A block's tags. On a server they are written in views, which give their elements to read. */
 function tagsOf(holder: Block['holder']): Element[] {
-  if ('elements' in holder) return holder.elements();
+  // Not by its `elements`: a native renderer's nodes have a form's fields under that name.
+  if (!('childNodes' in holder)) return holder.elements();
   const tags: Element[] = [];
   for (const node of Array.from(holder.childNodes)) {
     if (isServerView(node)) tags.push(...node.elements());
@@ -159,11 +301,116 @@ function tagsOf(holder: Block['holder']): Element[] {
   return tags;
 }
 
+/** The winners as plain data, in the order the head shows them (`HeadTag`). */
+function headTags(state: HeadStore): HeadTag[] {
+  const { keyed, unkeyed } = chosen(state);
+  const tags: HeadTag[] = [];
+
+  for (const [key, element] of keyed) {
+    tags.push(headTag(key, element));
+  }
+
+  for (const element of unkeyed) {
+    tags.push(headTag(null, element));
+  }
+
+  return tags;
+}
+
+/** A menu being built up from the blocks' menus of the same label. */
+interface MenuDraft {
+  readonly kind: 'menu';
+  readonly label: string;
+  readonly entries: (MenuDraft | HeadMenuItem)[];
+}
+
+/**
+ * The blocks' window menus as plain data (`HeadMenu`), with menus of the same label combined, and
+ * the ids of their items recorded for `selectHeadMenuItem`.
+ */
+function headMenus(state: HeadStore): HeadMenu[] {
+  state.menuItems.clear();
+  const menus: MenuDraft[] = [];
+
+  for (const block of orderedBlocks(state)) {
+    for (const element of tagsOf(block.holder)) {
+      if (isMenu(element)) {
+        addMenu(menus, readMenu(state, element));
+      }
+    }
+  }
+
+  return menus;
+}
+
+/** A `<menu>` element as data: its label, and its items and submenus in order. */
+function readMenu(state: HeadStore, element: Element): MenuDraft {
+  const entries: (MenuDraft | HeadMenuItem)[] = [];
+
+  for (const child of elementsOf(element)) {
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'menu') {
+      addMenu(entries, readMenu(state, child));
+    } else if (tag === 'menuitem') {
+      entries.push(readMenuItem(state, child));
+    }
+  }
+
+  return { kind: 'menu', label: element.getAttribute('label') ?? '', entries };
+}
+
+function readMenuItem(state: HeadStore, element: Element): HeadMenuItem {
+  let id = state.itemIds.get(element);
+  if (id === undefined) {
+    id = ++state.nextItemId;
+    state.itemIds.set(element, id);
+  }
+  state.menuItems.set(id, element);
+
+  return {
+    kind: 'item',
+    id,
+    label: element.getAttribute('label') ?? '',
+    shortcut: element.getAttribute('shortcut'),
+    disabled: element.getAttribute('disabled') !== null,
+  };
+}
+
+/** Add `menu` to `entries`, or its entries to the menu already there with the same label. */
+function addMenu(entries: (MenuDraft | HeadMenuItem)[], menu: MenuDraft): void {
+  const same = entries.find((entry): entry is MenuDraft => entry.kind === 'menu' && entry.label === menu.label);
+  if (same === undefined) {
+    entries.push(menu);
+    return;
+  }
+
+  for (const entry of menu.entries) {
+    if (entry.kind === 'menu') {
+      addMenu(same.entries, entry);
+    } else {
+      same.entries.push(entry);
+    }
+  }
+}
+
+function headTag(key: string | null, element: Element): HeadTag {
+  return {
+    key,
+    tag: element.tagName.toLowerCase(),
+    attributes: attributesOf(element),
+    text: element.textContent ?? '',
+  };
+}
+
 function reconcile(state: HeadStore): void {
   const document = getActiveEnvironment().document as Document;
-  // A server's document has no head: its render's tags are read at the end (`serverPageHead`).
   const head = (document as { head?: HTMLHeadElement | null }).head;
-  if (head == null) return;
+  if (head == null) {
+    // A renderer with no document head shows the winners and menus itself (`setHeadTarget`). A
+    // server's document has neither: its render's tags are read at the end (`serverPageHead`).
+    showTarget(state);
+    return;
+  }
   state.originals ??= readOriginals(head);
   const { keyed, unkeyed } = chosen(state);
 

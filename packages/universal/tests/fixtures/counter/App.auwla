@@ -1,0 +1,56 @@
+import { Counter } from './Counter.auwla';
+
+<style global>
+  /*
+    The page behind the app: <body> on the web, the page element on a native host. Its font
+    reaches every label. A native host knows fonts by name, so the system fonts of Windows
+    and macOS come before the generic names a browser understands.
+  */
+  body {
+    margin: 0px;
+    background-color: #eef1ec;
+    font-family: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  }
+</style>
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+  }
+
+  .toggle {
+    padding: 10px;
+    border-width: 0px;
+    border-radius: 6px;
+    background-color: #3b6b5a;
+  }
+
+  .toggle-label {
+    font-size: 15px;
+    color: #ffffff;
+  }
+</style>
+
+export function App() {
+  let firstVisible = true;
+
+  function toggleFirst() {
+    firstVisible = !firstVisible;
+  }
+
+  return (
+    <div class="app">
+      <div class="toggle" onClick={toggleFirst}>
+        <span class="toggle-label">"Toggle first counter"</span>
+      </div>
+      <div>
+        if (firstVisible) {
+          <Counter />
+        }
+      </div>
+      <Counter />
+    </div>
+  );
+}

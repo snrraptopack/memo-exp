@@ -358,6 +358,8 @@ export interface ComponentPlan {
    */
   readonly keyedComparisons?: ReadonlyMap<Node, BindingNode>;
   readonly dynamicSites: ReadonlySet<Expression>;
+  /** Optional (`features/sources/flow-plan.ts`): sites in a `sourceFlow` component that may read or present a source. */
+  readonly sourceSites?: ReadonlySet<Expression>;
   /**
    * Optional: sites, of `dynamicSites`, whose value may be an object converting itself with the
    * program's code (`core/resolve/conversions.ts`). The value is converted inside the site's
@@ -370,6 +372,13 @@ export interface ComponentPlan {
   /** True when setup, memos, and sites run no authored code and need no `BuildScope`. */
   readonly quietScope?: boolean;
   readonly mutationRoots: readonly BindingNode[];
+  /** Optional (`optimize/read-fields.ts`): the props of which only these fields are read, and what takes such a prop as it is. */
+  readonly readFields?: ReadonlyMap<BindingNode, ReadFields>;
+}
+
+/** The fields that are read of an object, each with those that are read of what it holds, or 1 for all of that. */
+export interface ReadFields {
+  readonly [name: string]: ReadFields | 1;
 }
 
 /** Component-local sources still use native bindings and the shared memo engine. */
@@ -580,17 +589,33 @@ export interface SourceFlowPlan {
   readonly bindingBuilders: ReadonlyMap<BindingNode, readonly Node[]>;
   readonly suspends: ReadonlyMap<Extract<Node, { type: 'JSXElement' }>, readonly Node[]>;
   readonly retained: ReadonlyMap<Expression, SourceInputPlan>;
+  /** The names and the paths (`props.user`) read where they stand, which give the data of a request. */
   readonly payloadReads: readonly Node[];
+  readonly pathReads: ReadonlySet<Node>;
   readonly memberObjects: readonly Expression[];
-  /** JSX children whose value may be a pending marker, presented through their boundary. */
-  readonly presented: ReadonlySet<Node>;
+  /**
+   * What the page shows and may be a pending marker, presented through its boundary: JSX children, what a component returns,
+   * and the values that a condition in one of these shows by itself.
+   */
+  readonly presented: ReadonlySet<Expression>;
   readonly guards: ReadonlyMap<Expression, SourceInputPlan>;
   /** Of those, what a callback of an array method returns inside the guard around the call. */
   readonly rows: ReadonlySet<Expression>;
   readonly patterns: ReadonlyMap<VariableDeclarator, SourceInputPlan>;
   readonly groups: readonly Extract<Node, { type: 'JSXElement' }>[];
-  readonly calls: readonly { readonly call: Extract<Node, { type: 'CallExpression' }>; readonly read: boolean }[];
-  readonly moduleSources: readonly { readonly declaration: VariableDeclarator; readonly call: Expression }[];
+  /** The calls that make a request. */
+  readonly calls: readonly {
+    readonly call: Extract<Node, { type: 'CallExpression' }>;
+    readonly read: boolean;
+    /** Made where a render uses it, or by a function for its caller, and not as a declaration's own (`askSource`). */
+    readonly asks: boolean;
+  }[];
+  readonly moduleSources: readonly {
+    readonly declaration: VariableDeclarator;
+    readonly call: Expression;
+    /** What making the request may have to wait for (`$fetch('/teams/' + me.teamId)`). Null when nothing can. */
+    readonly inputs: SourceInputPlan | null;
+  }[];
   /**
    * Whether a shown expression may be a pending marker, or holds an element whose attributes wait.
    * Any other child, unless it shows a component, which waits itself, is an ordinary value.
@@ -615,6 +640,8 @@ export interface SourceBuilderPlan {
    * values it only may change wait.
    */
   readonly definite: readonly BindingNode[];
+  /** The targets it may give another value, though not for sure (`BodyBuilder.reassigns`). */
+  readonly reassigned: readonly BindingNode[];
   readonly owner: Node | null;
 }
 

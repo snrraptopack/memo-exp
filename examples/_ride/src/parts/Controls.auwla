@@ -1,0 +1,174 @@
+import { bike } from '../bike';
+import { felt } from '../felt';
+import { Icon } from './Icon.auwla';
+
+/** Once around the dial, in the units of its drawing. */
+const AROUND = 2 * Math.PI * 22;
+
+/** Four round buttons: the lamp, how much the motor helps, where the bike is, and charging. */
+export function Controls() {
+  let sheet: HTMLDialogElement | undefined;
+
+  return (
+    <div class="card">
+      <button type="button" class="round lamp {bike.lights ? 'on' : ''}" aria-label="Lights" aria-pressed={bike.lights} @click.felt={bike.lights = !bike.lights}>
+        <Icon name="lamp" size={22} />
+      </button>
+
+      <button type="button" class="round dial" aria-label="Motor help: {bike.assist} of 5" @click.felt={sheet?.showModal()}>
+        <svg class="turn" viewBox="0 0 50 50" fill="none" stroke-width="5" stroke-linecap="round">
+          <circle class="rest" cx="25" cy="25" r="22" />
+          <circle class="full" cx="25" cy="25" r="22" transform="rotate(-90 25 25)" stroke-dasharray={AROUND} stroke-dashoffset={AROUND * (1 - bike.assist / 5)} />
+        </svg>
+        <span class="level">bike.assist</span>
+      </button>
+
+      <a class="round pin" route-to="/map" aria-label="Where is it?">
+        <Icon name="pin" size={21} />
+      </a>
+
+      <button type="button" class="round power {bike.charging ? 'on' : ''}" aria-label="Charge" aria-pressed={bike.charging} @click.felt={bike.charging = !bike.charging}>
+        <Icon name="plug" size={21} />
+      </button>
+
+      <dialog ref=sheet class="sheet" aria-label="How much the motor helps" closedby="any">
+        <form method="dialog" class="form">
+          <p class="question">"How much should the motor help?"</p>
+          <p class="answer">bike.assist === 0 ? 'Not at all' : bike.assist === 5 ? 'As much as it can' : `Level ${bike.assist}`</p>
+          <input class="slider" type="range" min="0" max="5" step="1" aria-label="Level" bind={bike.assist} />
+          <button class="done">"Done"</button>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+<style>
+  .card {
+    display: grid;
+    grid-template-columns: 56px 56px;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: 10px;
+    padding: 9px;
+    height: 136px;
+    border: 1px solid var(--line);
+    border-radius: 34px;
+    background-color: var(--glass);
+  }
+
+  .round {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 28px;
+    color: var(--ink);
+    background-color: var(--raised);
+    text-decoration: none;
+    transition: background-color 200ms ease, border-radius 260ms ease, transform 120ms ease;
+  }
+
+  .round:active { transform: scale(0.94); }
+
+  /* A round button takes corners as it goes on. */
+  .lamp.on {
+    border-radius: 17px;
+    color: #ffffff;
+    background-color: #131417;
+  }
+
+  .dial { background-color: transparent; }
+
+  .turn {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    width: 56px;
+  }
+
+  .rest { stroke: var(--glass); }
+
+  .full {
+    stroke: var(--raised);
+    transition: stroke-dashoffset 300ms ease-out;
+  }
+
+  .level {
+    font-size: 17px;
+    line-height: 22px;
+    color: var(--soft);
+  }
+
+  .power.on {
+    color: #ffffff;
+    background-color: var(--accent);
+  }
+
+  .sheet {
+    width: 100%;
+    max-width: 430px;
+    margin: auto auto 0px auto;
+    padding: 0px 12px;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+    border: 0px;
+    background: none;
+    animation: rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .sheet::backdrop {
+    background-color: rgba(12, 14, 22, 0.4);
+    animation: appear 180ms ease;
+  }
+
+  .form {
+    display: flex;
+    flex-direction: column;
+    padding: 24px 22px 20px 22px;
+    border-radius: 34px;
+    background-color: var(--sheet);
+  }
+
+  .question {
+    margin: 0px;
+    font-size: 15px;
+    line-height: 20px;
+    color: var(--soft);
+  }
+
+  .answer {
+    margin: 4px 0px 16px 0px;
+    font-size: 26px;
+    line-height: 32px;
+    color: var(--ink);
+  }
+
+  .slider {
+    width: 100%;
+    margin: 0px 0px 20px 0px;
+    accent-color: var(--accent);
+  }
+
+  .done {
+    height: 50px;
+    border-radius: 25px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--sheet);
+    background-color: var(--ink);
+  }
+</style>
+
+<style global>
+  @keyframes appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes rise {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0%); }
+  }
+</style>

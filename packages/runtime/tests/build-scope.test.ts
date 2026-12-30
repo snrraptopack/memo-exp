@@ -10,8 +10,9 @@ import {
   unregisterSubtree,
   type ApplicationRuntime,
 } from '../src/kernel';
-import { captureBuildScope, createBuildScope } from '../src/build-scope';
-import { observeMutation } from '../src/mutation';
+import { captureBuildScope, createBuildScope, tryBuildScope } from '../src/build-scope';
+import { createComputation, trackRead } from '../src/computation';
+import { mutationTarget, observeCompiled, observeMutation } from '../src/mutation';
 
 const runtimes: ApplicationRuntime[] = [];
 afterEach(() => {
@@ -123,6 +124,83 @@ it('restores abandoned setup and partial edits in the captured application', () 
     expect(getEntity('setup')).toBeUndefined();
   });
   expect(notified).toEqual([first]);
+});
+
+it('reports what a call edited whose throw a guard caught, and leaves the calls around the guard open', () => {
+  for (const observe of [observeMutation, observeCompiled]) {
+    runWithApplicationRuntime(create(), () => {
+      const around = { value: 0 };
+      const before = { value: 0 };
+      const inside = { value: 0 };
+      const told: string[] = [];
+      const call = observe([() => around], [() => told.push('around')]);
+      // One that has ended by the time the guard begins, and one that ends inside it.
+      observe([() => before], [() => told.push('before')]).finish(undefined);
+      const caught = tryBuildScope(() => {
+        observe([() => before], [() => told.push('before')]).finish(undefined);
+        observe([() => inside], [() => told.push('inside')]);
+        mutationTarget(inside, 'value', () => {}).value = 1;
+        throw new Error('refused');
+      }, (error, restore) => {
+        expect(told).toEqual([]);
+        restore();
+        return (error as Error).message;
+      });
+      expect(caught).toBe('refused');
+      expect(told).toEqual(['inside']);
+      mutationTarget(around, 'value', () => {}).value = 1;
+      call.finish(undefined);
+      expect(told).toEqual(['inside', 'around']);
+    });
+  }
+});
+
+it('goes back to the owner and the computation that ran before a guard that caught a throw', () => {
+  const runtime = create();
+  runWithApplicationRuntime(runtime, () => {
+    let outerVersion = 0;
+    let innerVersion = 0;
+    let abandoned = 0;
+    const parent = createBuildScope();
+    const child = createBuildScope();
+    const outer = createComputation();
+    const inner = createComputation();
+    const frame = parent.enter();
+    outer.begin();
+    const value = tryBuildScope(() => {
+      child.enter(() => { abandoned++; });
+      inner.begin();
+      trackRead(() => innerVersion, 0);
+      throw new Error('refused');
+    }, (_error, restore) => {
+      expect([parent.building(), child.building(), abandoned]).toEqual([false, true, 0]);
+      restore();
+      return 'caught';
+    });
+    expect([value, parent.building(), child.building(), abandoned]).toEqual(['caught', true, false, 1]);
+    trackRead(() => outerVersion, 0);
+    outer.end();
+    parent.leave(frame);
+    innerVersion++;
+    expect(outer.changed()).toBe(false);
+    outerVersion++;
+    expect(outer.changed()).toBe(true);
+  });
+});
+
+it('leaves what runs as it is when a guard that caught a throw is restored after its turn', async () => {
+  const runtime = create();
+  const owner = runWithApplicationRuntime(runtime, createBuildScope);
+  let restore = () => {};
+  runWithApplicationRuntime(runtime, () => {
+    owner.enter();
+    tryBuildScope(() => { throw new Error('refused'); }, (_error, back) => { restore = back; });
+  });
+  await Promise.resolve();
+  runWithApplicationRuntime(runtime, () => {
+    restore();
+    expect(owner.building()).toBe(false);
+  });
 });
 
 it('shares the invocation owner with a lexical block while tracking its own active frame', () => {

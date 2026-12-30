@@ -1,0 +1,243 @@
+import { navigate, route } from '@auwla/router';
+import { createRoom } from '#server-functions/canvas';
+import { normalizeRoomId } from '../shared/protocol';
+import { CanvasStudio } from './CanvasStudio.auwla';
+
+export function RoomPage() {
+  const roomId = normalizeRoomId(route.params.code);
+  let creating = false;
+  let failure = '';
+  let attempt = 0;
+
+  function retryRoom() {
+    attempt += 1;
+  }
+
+  const pageTitle =
+    roomId === null
+      ? 'Room not found · Pixel Plaza'
+      : roomId === 'lobby'
+        ? 'The Lobby · Pixel Plaza'
+        : `Room ${roomId} · Pixel Plaza`;
+
+  async function openNewRoom() {
+    if (creating) {
+      return;
+    }
+
+    creating = true;
+    failure = '';
+    try {
+      const created = await createRoom();
+      navigate('/room/:code', { params: { code: created.id } });
+    } catch {
+      failure = 'Could not create a room. Please try again.';
+    } finally {
+      creating = false;
+    }
+  }
+
+  return (
+    <>
+      <head>
+        <title>pageTitle</title>
+        <meta
+          name="description"
+          content="A shared pixel canvas. Draw together in real time."
+        />
+      </head>
+
+      if (roomId === null) {
+        <section class="room-invalid">
+          <p class="room-eyebrow">"Room not found"</p>
+          <h1>"That room code does not look right."</h1>
+          <p class="room-invalid-text">
+            "Room codes use 3 to 10 letters or numbers. Head back to the lobby or create a fresh room."
+          </p>
+          <div class="room-invalid-actions">
+            <a class="room-button solid" route-to="/">"Back to the lobby"</a>
+            <button type="button" class="room-button" onClick=openNewRoom disabled={creating}>
+              creating ? "Creating…" : "Create a room"
+            </button>
+          </div>
+          if (failure) {
+            <p class="room-error" role="alert">failure</p>
+          }
+        </section>
+      } else {
+        <section class="room-head">
+          <div>
+            <p class="room-eyebrow">
+              <span class="room-eyebrow-dot" aria-hidden="true"></span>
+              "Shared canvas"
+            </p>
+            <h1>
+              if (roomId === 'lobby') {
+                "The Lobby"
+              } else {
+                "Room {roomId}"
+              }
+            </h1>
+            <p class="room-lede">
+              if (roomId === 'lobby') {
+                "The public canvas. Everyone who opens Pixel Plaza can paint here."
+              } else {
+                "Anyone with this room's link can paint. Share it and draw together in real time."
+              }
+            </p>
+          </div>
+
+          <div class="room-head-actions">
+            <a class="room-button" route-to="/">"← All rooms"</a>
+            <button type="button" class="room-button solid" onClick=openNewRoom disabled={creating}>
+              creating ? "Creating…" : "New room"
+            </button>
+          </div>
+        </section>
+
+        if (failure) {
+          <p class="room-error" role="alert">failure</p>
+        }
+
+        <section class="room-canvas">
+          <CanvasStudio
+            key={roomId + ":" + attempt}
+            roomId=roomId
+            attempt=attempt
+            onRetry=retryRoom
+          />
+        </section>
+      }
+    </>
+  );
+}
+
+<style>
+  .room-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    padding: 18px 0 22px;
+  }
+
+  .room-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--coral);
+  }
+
+  .room-eyebrow-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--coral);
+  }
+
+  .room-head h1 {
+    margin: 0 0 8px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    font-size: clamp(2rem, 1.6rem + 2vw, 3.1rem);
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+
+  .room-lede {
+    margin: 0;
+    max-width: 56ch;
+    color: var(--muted);
+    font-size: 0.98rem;
+    line-height: 1.6;
+  }
+
+  .room-head-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .room-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 0.86rem;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      background 120ms ease;
+  }
+
+  .room-button:hover:not(:disabled) {
+    border-color: var(--ink);
+  }
+
+  .room-button.solid {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #ffffff;
+  }
+
+  .room-button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .room-canvas {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 26px;
+    padding: clamp(16px, 2.2vw, 28px);
+    box-shadow: var(--shadow);
+  }
+
+  .room-error {
+    margin: 0 0 16px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: #fdecef;
+    color: #b2253f;
+    font-size: 0.86rem;
+  }
+
+  .room-invalid {
+    max-width: 640px;
+    padding: 48px 0;
+  }
+
+  .room-invalid h1 {
+    margin: 0 0 14px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    font-size: clamp(2rem, 1.6rem + 2vw, 3rem);
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+  }
+
+  .room-invalid-text {
+    margin: 0 0 22px;
+    color: var(--muted);
+    line-height: 1.65;
+  }
+
+  .room-invalid-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+</style>

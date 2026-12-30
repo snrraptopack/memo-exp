@@ -3,31 +3,26 @@ import { walk, type Expression, type Node, type Statement, type VariableDeclarat
 import { is } from 'yuku/utils';
 import { findAll, referencesWithin } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
-import { dataExport } from '../../core/graph/data-calls';
+import { dataApi, dataExport, internalSourceCall } from '../../core/graph/data-calls';
 import type { InputQueries } from '../../core/graph/inputs';
-import type { SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
+import type { Site, SourceBranchInputs, SourceBuilderPlan, SourceFlowPlan, SourceInputPlan } from '../../core/plan/model';
 import type { BindingNode } from '../../core/graph';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
+import { containsJsx } from '../../core/plan/template';
 import { isParameter, runnerOf, type Module, type ResolvedModule } from '../../core/resolve';
 import { functionIn } from '../../core/resolve/functions';
-import { dataApi, internalSourceCall, SourceQueries } from './classify';
+import { SourceQueries, isComponentAttribute } from './classify';
+import { foldInputs, hasInputs, sameRead } from './fold-inputs';
 import { arrayCallbackRoot, sourceReach, type SourceReach } from './reach';
+import { outsideEveryRender } from './reach-helpers';
 
 const EMPTY_INPUTS: SourceInputPlan = { reads: [], branches: [] };
+const FUNCTIONS = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'] as const;
 
 export function hasSourceFlow(graph: SemanticGraph): boolean {
   return graph.resolved.modules.some(({ module }) => module.imports.some((imported) => {
     return !imported.typeOnly && imported.specifier.startsWith('@auwla/data');
   }));
-}
-
-/** Whether the module calls `$fetch`, `$read` or `$track`. */
-function usesDataApi(module: Module): boolean {
-  return findAll(module.program, 'CallExpression').some((call) => dataApi(module, call.callee) !== null);
-}
-
-function holdsMarkup(module: Module): boolean {
-  return findAll(module.program, ['JSXElement', 'JSXFragment']).length > 0;
 }
 
 export function planSourceFlow(
@@ -44,12 +39,10 @@ export function planSourceFlow(
   }
 
   const module = entry.module;
-  // Backend code (`serverOnly`) runs once per request or at start, outside any render: no value it
-  // computes waits for a source, unless it uses the data intrinsics itself or holds markup, which a
-  // render (a page function, a component declared there) may show while data loads.
-  if (graph.resolved.serverOnly(module) && !usesDataApi(module) && !holdsMarkup(module)) {
+  if (outsideEveryRender(graph, module)) {
     return undefined;
   }
+
   const reach = sourceReach(graph, components);
   if (reach.freeOfSources(module)) {
     return undefined;
@@ -57,7 +50,7 @@ export function planSourceFlow(
 
   const payloadReads: Node[] = [];
   const memberObjects: Expression[] = [];
-  const presented = new Set<Node>();
+  const presented = new Set<Expression>();
   const guards = new Map<Expression, SourceInputPlan>();
   const retained = new Map<Expression, SourceInputPlan>();
   const patterns = new Map<VariableDeclarator, SourceInputPlan>();
@@ -65,13 +58,7 @@ export function planSourceFlow(
     return dataExport(module, element.openingElement.name) === 'Group';
   });
 
-  const calls = findAll(module.program, 'CallExpression').flatMap((call) => {
-    const api = dataApi(module, call.callee);
-
-    return api === '$read' || api === '$fetch' ? [{ call, read: api === '$read' }] : [];
-  });
-
-  const moduleSources: { declaration: VariableDeclarator; call: Expression }[] = [];
+  const moduleSources: { declaration: VariableDeclarator; call: Expression; inputs: SourceInputPlan | null }[] = [];
   const suspends = new Map<Extract<Node, { type: 'JSXElement' }>, readonly Node[]>();
 
   for (const element of findAll(module.program, 'JSXElement')) {
@@ -145,7 +132,13 @@ export function planSourceFlow(
           definite.add(declaredNode);
         }
 
-        builders.set(step, { inputs, targets, definite: [...definite], owner });
+        const reassigned = new Set(previous?.reassigned ?? []);
+
+        if (builder.reassigns === true) {
+          reassigned.add(binding);
+        }
+
+        builders.set(step, { inputs, targets, definite: [...definite], reassigned: [...reassigned], owner });
 
         const owned = bindingBuilders.get(binding) ?? [];
 
@@ -179,7 +172,10 @@ export function planSourceFlow(
     const source = sources.sourceValue(module, declaration.init);
 
     if (source !== null && owner === null) {
-      moduleSources.push({ declaration, call: declaration.init });
+      // An alias is the other request itself, loading or not.
+      const waits = !is.Identifier(unwrap(declaration.init)) && !containsSuspension(declaration.init)
+        && reach.waits(module, declaration.init);
+      moduleSources.push({ declaration, call: declaration.init, inputs: waits ? inputPlan(declaration.init) : null });
     }
 
     if (source !== null && owner !== null && components.has(owner) && !is.Identifier(unwrap(declaration.init))) {
@@ -242,7 +238,7 @@ export function planSourceFlow(
     }
   }
 
-  for (const fn of findAll(module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])) {
+  for (const fn of findAll(module.program, FUNCTIONS)) {
     if (components.has(fn) || !is.BlockStatement(fn.body) || reach.outsideRender(fn)) {
       continue;
     }
@@ -276,7 +272,50 @@ export function planSourceFlow(
     }
   }
 
-  for (const container of findAll(module.program, 'JSXExpressionContainer')) {
+  const show = (value: Expression): void => {
+    if (!is.Function(value) && presents(module, value, reach, groups)) {
+      presented.add(value);
+    }
+
+    guard(value);
+  };
+
+  // Every part of a condition that a conditional evaluates by itself (`SelectionPlanner`, `conditionals/plan.ts`), as
+  // `user.name` of `{open ? <Form /> : user.name}`. A guard around the whole condition leaves these out (`flow-dom.ts`).
+  const choose = (expression: Expression): void => {
+    const value = unwrap(expression);
+
+    if (is.ConditionalExpression(value)) {
+      if (!guards.has(value.test)) guard(value.test);
+      choose(value.consequent);
+      choose(value.alternate);
+    } else if (is.LogicalExpression(value) && !containsJsx(value.left)) {
+      if (!guards.has(value.left)) guard(value.left);
+      choose(value.right);
+    } else if (!isMarkup(value)) {
+      show(expression);
+    }
+  };
+
+  const containers = findAll(module.program, 'JSXExpressionContainer');
+  for (const { expression } of containers.filter((container) => !is.JSXAttribute(module.parentOf(container)))) {
+    if (!is.JSXEmptyExpression(expression) && isCondition(expression) && containsJsx(expression)) {
+      choose(expression);
+    }
+  }
+
+  // What a component returns is shown like a child, and beside a return of markup it is one of the parts of a condition.
+  for (const fn of findAll(module.program, FUNCTIONS)) {
+    for (const value of components.has(fn) ? returnedBy(module, fn) : []) {
+      if (isCondition(value)) {
+        choose(value);
+      }
+
+      show(value);
+    }
+  }
+
+  for (const container of containers) {
     const parent = module.parentOf(container);
 
     if (is.JSXEmptyExpression(container.expression)) {
@@ -289,10 +328,7 @@ export function planSourceFlow(
     }
 
     if (is.JSXAttribute(parent)) {
-      const opening = module.parentOf(parent);
-      const element = opening === null ? null : module.parentOf(opening);
-      const forwarded = is.JSXElement(element) && intrinsicTag(element) === null
-        && !(is.JSXIdentifier(parent.name) && parent.name.name === 'key');
+      const forwarded = isComponentAttribute(module, parent);
 
       if (forwarded && is.Identifier(container.expression)) {
         continue;
@@ -304,11 +340,11 @@ export function planSourceFlow(
         }
         continue;
       }
-    } else if (!is.Function(container.expression) && presents(module, container.expression, reach, groups)) {
-      presented.add(container.expression);
-    }
 
-    guard(container.expression);
+      guard(container.expression);
+    } else {
+      show(container.expression);
+    }
   }
 
   for (const element of findAll(module.program, 'JSXElement')) {
@@ -333,10 +369,7 @@ export function planSourceFlow(
         }
       }
 
-      elements.set(element, {
-        reads: parts.flatMap((part) => part.reads),
-        branches: parts.flatMap((part) => part.branches),
-      });
+      elements.set(element, inputsInOrder(parts));
     }
   }
 
@@ -372,6 +405,23 @@ export function planSourceFlow(
     }
   }
 
+  // A request that a declaration names is the declaration's own, which moves it to another address when its inputs change.
+  const named = new Set([...retained.keys(), ...moduleSources.map(({ call }) => call)].flatMap(givenCalls));
+  // Every call that makes one is listed, a live or streamed server function's too: the component that asked for it has to
+  // end it when it leaves (`claimCreatedSource`).
+  const calls = findAll(module.program, 'CallExpression').flatMap((call) => {
+    const api = dataApi(module, call.callee);
+
+    if (api !== '$read' && api !== '$fetch' && !internalSourceCall(module, call.callee)) {
+      return [];
+    }
+
+    const owner = runnerOf(module, call);
+    const rendered = owner === null || !is.Function(owner) || !reach.outsideRender(owner);
+
+    return [{ call, read: api === '$read', asks: rendered && !named.has(call) }];
+  });
+
   // A row's guard inside the one around its `map`, with nothing in it that waits by itself.
   const rows = new Set([...guards.keys()].filter((root) => {
     const fn = is.ReturnStatement(module.parentOf(root)) ? runnerOf(module, root) : module.parentOf(root);
@@ -392,9 +442,47 @@ export function planSourceFlow(
   };
 
   return {
-    payloadReads, memberObjects, presented, guards, rows, patterns, groups, calls, moduleSources, retained, suspends, builders,
-    bindingBuilders, callbackStatements, elements, shownWaits, elementWaits, markup: planMarkup(module, elements, suspends, guards, reach, isCall),
+    payloadReads, pathReads: reach.requestPaths(module), memberObjects, presented, guards, rows, patterns, groups, calls, moduleSources,
+    retained, suspends, builders, bindingBuilders, callbackStatements, elements, shownWaits, elementWaits,
+    markup: planMarkup(module, elements, suspends, guards, reach, isCall),
   };
+}
+
+/** What the component `fn` returns that is not markup. */
+function returnedBy(module: Module, fn: Extract<Node, { type: (typeof FUNCTIONS)[number] }>): Expression[] {
+  const values = !is.BlockStatement(fn.body) ? [fn.body] : findAll(fn.body, 'ReturnStatement').map((returned) => {
+    return runnerOf(module, returned) === fn ? returned.argument : null;
+  });
+
+  return values.filter((value): value is Expression => value !== null && !isMarkup(value));
+}
+
+function isCondition(expression: Expression): boolean {
+  const value = unwrap(expression);
+  return is.ConditionalExpression(value) || is.LogicalExpression(value);
+}
+
+function isMarkup(expression: Node): boolean {
+  const value = unwrap(expression as Expression);
+  return is.JSXElement(value) || is.JSXFragment(value);
+}
+
+/** The calls whose result `expression` can give as its own value, as `SourceQueries` follows it. */
+function givenCalls(expression: Node): Node[] {
+  const value = unwrap(expression as Expression);
+
+  if (is.ConditionalExpression(value)) {
+    return [...givenCalls(value.consequent), ...givenCalls(value.alternate)];
+  }
+  if (is.LogicalExpression(value)) {
+    return [...givenCalls(value.left), ...givenCalls(value.right)];
+  }
+  if (is.SequenceExpression(value)) {
+    const last = value.expressions.at(-1);
+    return last === undefined ? [] : givenCalls(last);
+  }
+
+  return is.CallExpression(value) ? [value] : [];
 }
 
 /**
@@ -453,11 +541,60 @@ function planMarkup(
   return markup;
 }
 
-function sameRead(module: Module, left: SourceInputPlan['reads'][number], right: SourceInputPlan['reads'][number]): boolean {
-  const binding = is.Identifier(left.value) && is.Identifier(right.value) ? module.referenceOf(left.value)?.binding : null;
-  return binding != null && binding === module.referenceOf(right.value as Extract<Node, { type: 'Identifier' }>)?.binding
-    && left.status === right.status && left.handed === right.handed
-    && left.path.length === right.path.length && left.path.every((key, index) => key === right.path[index]);
+/**
+ * The subset of a component's sites that may read, wait on, or present a source.
+ * Non-source sites in a `sourceFlow` component (static icons, local event handlers, plain local
+ * state) skip `_siteComputation`, `readPreparationScope`, and eager value slots.
+ */
+export function planSourceSites(
+  sites: readonly Site[],
+  module: Module,
+  flow: SourceFlowPlan,
+  graph: SemanticGraph,
+  components: ReadonlySet<Node>,
+): Set<Expression> {
+  const reach = sourceReach(graph, components);
+  const flowNodes: Node[] = [
+    ...flow.payloadReads,
+    ...flow.pathReads,
+    ...flow.memberObjects,
+    ...flow.presented,
+    ...flow.guards.keys(),
+    ...flow.retained.keys(),
+    ...flow.suspends.keys(),
+    ...flow.elements.keys(),
+    ...flow.groups,
+    ...flow.calls.map((entry) => entry.call),
+  ];
+  const flowSet = new Set<Node>(flowNodes);
+  const touchesFlow = (root: Node): boolean => {
+    if (flowSet.has(root)) return true;
+    for (const node of flowNodes) {
+      if (node.start >= root.start && node.end <= root.end) return true;
+    }
+    return false;
+  };
+  const touches = (root: Node): boolean => {
+    if (root.end === 0) return false;
+    return reach.guards(module, root) || reach.waits(module, root) || reach.value(module, root) || touchesFlow(root);
+  };
+
+  const result = new Set<Expression>();
+  for (const site of sites) {
+    let needed = false;
+    if (site.kind === 'conditional') {
+      needed = site.selectorInputs.some(touches);
+      if (!needed && site.selection.kind === 'program') {
+        needed = site.selection.steps.some((step) => step.kind === 'native' && touches(step.statement));
+      }
+    } else {
+      needed = touches(site.expression);
+    }
+    if (needed) {
+      result.add(site.expression);
+    }
+  }
+  return result;
 }
 
 function suspensionInputs(module: Module, root: Node, queries: InputQueries): Node[] {
@@ -521,14 +658,8 @@ function forwardsValue(module: Module, value: Node, components: ReadonlySet<Node
     return !is.Identifier(parent.id) || sources.sourceValue(module, value) !== null;
   }
 
-  if (is.JSXExpressionContainer(parent) && is.JSXAttribute(module.parentOf(parent))) {
-    const attribute = module.parentOf(parent)!;
-    const opening = module.parentOf(attribute);
-    const element = opening === null ? null : module.parentOf(opening);
-
-    return is.JSXElement(element) && intrinsicTag(element) === null
-      && !(is.JSXAttribute(attribute) && is.JSXIdentifier(attribute.name) && attribute.name.name === 'key')
-      && (is.Identifier(value) || is.MemberExpression(value));
+  if (is.JSXExpressionContainer(parent)) {
+    return is.Identifier(value) && isComponentAttribute(module, module.parentOf(parent));
   }
 
   if (is.ReturnStatement(parent) && parent.argument === value) {
@@ -556,17 +687,26 @@ function containsSuspension(root: Node): boolean {
 }
 
 /**
- * Inputs a guard lists. With `reach`, a value that can never wait is not one;
- * without it, every read is listed. `boundary` is the outermost node where the
- * guard runs: no branch test or read may reference a binding declared inside it.
+ * Inputs a guard lists. With `reach`, a value that can never wait is not one, and nothing is asked
+ * for twice (`foldInputs`); without it, every read is listed.
  */
-function planInputs(
+function planInputs(module: Module, root: Node, queries: InputQueries, sources: SourceQueries, reach: SourceReach | null): SourceInputPlan {
+  const plan = collectInputs(module, root, queries, sources, reach, root);
+
+  return reach === null ? plan : foldInputs(module, root, plan);
+}
+
+/**
+ * Everything `root` reads that may wait, by the condition it depends on. `boundary` is the outermost
+ * node where the guard runs: no branch test or read may reference a binding declared inside it.
+ */
+function collectInputs(
   module: Module,
   root: Node,
   queries: InputQueries,
   sources: SourceQueries,
   reach: SourceReach | null,
-  boundary: Node = root,
+  boundary: Node,
 ): SourceInputPlan {
   const branches: Node[] = [];
   const views: Node[] = [];
@@ -617,36 +757,40 @@ function planInputs(
     const declaredWithin = binding.declarations.some((node) => node.start >= boundary.start && node.end <= boundary.end);
     const insideExcluded = excluded.some((node) => position.start >= node.start && position.end <= node.end);
 
-    if (!inScope || declaredWithin || insideExcluded || (reach !== null && !reach.reaches(binding))) {
+    if (!inScope || declaredWithin || insideExcluded) {
       continue;
     }
 
-    const use = sources.readUse(read);
     // Up to the first key it cannot name: `box[i].name` is a path into `box` only.
-    const known = read.path?.indexOf(null) ?? -1;
-    const path = (known === -1 ? read.path ?? [] : read.path!.slice(0, known)) as readonly string[];
+    const unnamed = read.path?.indexOf(null) ?? -1;
+    const named = (unnamed === -1 ? read.path ?? [] : read.path!.slice(0, unnamed)) as readonly string[];
 
-    // Parameter paths can contain a resource even when the parameter itself
-    // is a plain props object, and so can an alias of props or a helper's
-    // parameter given props (`reach.ts`). Data descriptors avoid speculative getters.
-    const needsPath = path.length > 0 && (isParameter(binding) || (reach !== null && reach.contains(binding)));
+    // A part of a name can be a resource where the name itself is a plain object: of a component's props, of an alias
+    // of them, or of a helper's parameter given them. Data descriptors avoid speculative getters.
+    const path = reach !== null ? reach.pathToSource(binding, named) : isParameter(binding) ? named : [];
+
+    if (reach !== null && path.length === 0 && !reach.holds(binding)) {
+      continue;
+    }
+
+    // `$track(props.user)`, `const user = props.user`: where the path ends says what it is read for.
+    const use = path.length === 0 ? sources.readUse(read) : sources.pathUse(module, endOfPath(module, position, path.length));
     const handed = use.handed === true;
-    const signature = JSON.stringify([!use.payload, handed, needsPath ? path : []]);
+    const signature = JSON.stringify([!use.payload, handed, path]);
     const uses = seen.get(binding) ?? new Set<string>();
 
     if (uses.has(signature)) {
       continue;
     }
 
-    reads.push({ value: reference.node, status: !use.payload, ...(handed ? { handed } : {}), path: needsPath ? path : [] });
+    reads.push({ value: reference.node, status: !use.payload, ...(handed ? { handed } : {}), path });
     uses.add(signature);
     seen.set(binding, uses);
   }
 
-  const inputs = (part: Node): SourceInputPlan => planInputs(module, part, queries, sources, reach, boundary);
+  const inputs = (part: Node): SourceInputPlan => collectInputs(module, part, queries, sources, reach, boundary);
 
-  // A branch without inputs on either side selects nothing; its test stays native.
-  const selections = branches.map((branch): SourceBranchInputs => {
+  return { reads, branches: branches.map((branch): SourceBranchInputs => {
     if (is.SwitchStatement(branch)) {
       return {
         kind: 'switch',
@@ -655,7 +799,8 @@ function planInputs(
         cases: branch.cases.map((entry) => ({
           test: entry.test,
           testInputs: entry.test === null ? EMPTY_INPUTS : inputs(entry.test),
-          body: inputs(entry),
+          // Without its test, which is not run when the case before it falls through to this one.
+          body: inputsInOrder(entry.consequent.map(inputs)),
           ends: endsCase(entry.consequent),
         })),
       };
@@ -674,96 +819,22 @@ function planInputs(
       consequent: inputs(consequent),
       alternate: alternate === null ? EMPTY_INPUTS : inputs(alternate),
     };
-  });
-
-  if (reach === null) {
-    return { reads, branches: selections };
-  }
-
-  const folded = selections.map((branch) => foldBranch(module, branch, reads.filter((read) => !writtenWithin(module, read.value, root)), root));
-
-  // A branch whose arms have no inputs selects nothing: lift its `testInputs` directly into the
-  // enclosing input list so we skip `sourceBranchInputs`, `sourceChoice`, and the `_sourceChoices` IIFE.
-  const keptBranches: SourceBranchInputs[] = [];
-  for (const branch of folded) {
-    if (!selects(branch)) {
-      continue;
-    }
-    if (branchHasArmInputs(branch)) {
-      keptBranches.push(branch);
-      continue;
-    }
-    for (const read of branch.testInputs.reads) {
-      reads.push(read);
-    }
-    for (const lifted of branch.testInputs.branches) {
-      keptBranches.push(lifted);
-    }
-  }
-
-  return { reads, branches: keptBranches };
+  }) };
 }
 
-/**
- * A branch without what is settled before it is chosen. An arm need not ask again for what its test
- * reads (`row.id === edit.id ? edit.name : row.name`), and where the test waits for nothing, what
- * both arms read is waited for whichever is taken. An arm left with nothing to wait for then needs
- * no choice made ahead of the code.
- */
-function foldBranch(module: Module, branch: SourceBranchInputs, known: SourceInputPlan['reads'], root: Node): SourceBranchInputs {
-  const steady = (reads: SourceInputPlan['reads']) => reads.filter((read) => !writtenWithin(module, read.value, root));
-  const without = (plan: SourceInputPlan, settled: SourceInputPlan['reads']): SourceInputPlan => {
-    if (!hasInputs(plan)) return plan;
-    const reads = plan.reads.filter((read) => !settled.some((other) => sameRead(module, read, other)));
-    const all = [...settled, ...steady(reads)];
-    return { reads, branches: plan.branches.map((inner) => foldBranch(module, inner, all, root)).filter(selects) };
-  };
-  const testInputs = without(branch.testInputs, known);
-  const settled = [...known, ...steady(testInputs.reads)];
+/** The member expression that reads `length` keys from the name at `name`: `props.user` in `props.user.name`. */
+function endOfPath(module: Module, name: Node, length: number): Node {
+  let end = name;
 
-  if (branch.kind === 'switch') {
-    return {
-      ...branch,
-      testInputs,
-      cases: branch.cases.map((entry) => ({ ...entry, testInputs: without(entry.testInputs, settled), body: without(entry.body, settled) })),
-    };
+  for (let index = 0; index < length; index++) {
+    end = module.parentOf(end)!;
   }
 
-  const consequent = without(branch.consequent, settled);
-  const alternate = without(branch.alternate, settled);
-  // A test that waits keeps its order: a failure only the arms can meet is not shown before it.
-  const both = hasInputs(testInputs) ? []
-    : steady(consequent.reads).filter((read) => alternate.reads.some((other) => sameRead(module, read, other)));
-  if (both.length === 0) {
-    return { ...branch, testInputs, consequent, alternate };
-  }
-
-  return {
-    ...branch,
-    testInputs: { ...testInputs, reads: [...testInputs.reads, ...both] },
-    consequent: without(consequent, both),
-    alternate: without(alternate, both),
-  };
+  return end;
 }
 
-/** Whether evaluating `root` gives the name `value` reads another value, outside its functions too. */
-function writtenWithin(module: Module, value: Node, root: Node): boolean {
-  const binding = module.referenceOf(value as never)?.binding ?? null;
-  return binding === null || binding.references.some((reference) => {
-    return reference.isWrite && reference.file === module && reference.node.start >= root.start && reference.node.end <= root.end;
-  });
-}
-
-function hasInputs(plan: SourceInputPlan): boolean {
-  return plan.reads.length > 0 || plan.branches.length > 0;
-}
-
-function branchHasArmInputs(branch: SourceBranchInputs): boolean {
-  if (branch.kind === 'switch') {
-    return branch.cases.some((entry) => hasInputs(entry.testInputs) || hasInputs(entry.body));
-  }
-
-  return hasInputs(branch.consequent) || hasInputs(branch.alternate);
+function inputsInOrder(plans: readonly SourceInputPlan[]): SourceInputPlan {
+  return { reads: plans.flatMap((plan) => plan.reads), branches: plans.flatMap((plan) => plan.branches) };
 }
 
 function openingElementWaits(
@@ -808,8 +879,11 @@ function openingElementWaits(
     // need a second outer `whenSourceInputs(() => [], () => createSourceComponentValue(...))`.
     // Intrinsic elements (`intrinsic !== null`) stay in `elements` so dynamic waiting attributes
     // go through `createSourceComponentValue` rather than a static template setter.
-    if (intrinsic === null && guards.has(expr)) {
-      continue;
+    if (guards.has(expr)) {
+      if (intrinsic === null) {
+        continue;
+      }
+      return true;
     }
 
     if (reach.waits(module, expr)) {
@@ -818,14 +892,6 @@ function openingElementWaits(
   }
 
   return false;
-}
-
-function selects(branch: SourceBranchInputs): boolean {
-  if (branch.kind === 'switch') {
-    return hasInputs(branch.testInputs) || branch.cases.some((entry) => hasInputs(entry.testInputs) || hasInputs(entry.body));
-  }
-
-  return hasInputs(branch.testInputs) || hasInputs(branch.consequent) || hasInputs(branch.alternate);
 }
 
 /**

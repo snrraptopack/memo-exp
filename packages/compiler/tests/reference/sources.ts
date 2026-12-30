@@ -299,7 +299,8 @@ export function $when(readInputs: () => unknown[], compute: () => unknown): unkn
 /**
  * The inputs of `a ? b : c`, `a && b`, `a || b` and `a ?? b`, as JavaScript would
  * read them: the test's inputs, then those of the branch that runs. An unchosen
- * branch never makes the expression wait.
+ * branch never makes the expression wait. The test is authored code too, so it
+ * waits for a source its inputs could not name as well (`$when`).
  *
  * Limit of the reference: the test is evaluated here and again by the authored
  * expression, so a test with side effects runs twice.
@@ -314,7 +315,8 @@ export function $branch(
   const testInputs = readTest();
   if ($waiting(testInputs)) return testInputs;
 
-  const value = test();
+  const value = $when(() => [], test);
+  if (value instanceof Waiting) return [...testInputs, value];
   let first: boolean;
   if (operator === '?' || operator === '&&') {
     first = Boolean(value);
@@ -343,7 +345,8 @@ interface SwitchCase {
 export function $switch(readDiscriminant: () => unknown[], discriminant: () => unknown, cases: SwitchCase[]): unknown[] {
   const inputs = readDiscriminant();
   if ($waiting(inputs)) return inputs;
-  const value = discriminant();
+  const value = $when(() => [], discriminant);
+  if (value instanceof Waiting) return [...inputs, value];
 
   let start = -1;
   for (let index = 0; index < cases.length; index++) {
@@ -352,7 +355,9 @@ export function $switch(readDiscriminant: () => unknown[], discriminant: () => u
     const testInputs = readTest();
     inputs.push(...testInputs);
     if ($waiting(testInputs)) return inputs;
-    if (test() === value) {
+    const tested = $when(() => [], test);
+    if (tested instanceof Waiting) return [...inputs, tested];
+    if (tested === value) {
       start = index;
       break;
     }

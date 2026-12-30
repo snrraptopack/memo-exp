@@ -1,0 +1,203 @@
+import type { ErrorPolicyComponentProps } from '@auwla/data';
+import { Icon } from './Icon.auwla';
+
+/** The first paint while the signed-in person loads. */
+export function Splash() {
+  return (
+    <div class="splash" role="status" aria-label="Loading Kasa">
+      <span class="mark"><Icon name="chat" size={30} stroke={2.2} /></span>
+    </div>
+  );
+}
+
+/** Loading dots, centred in whatever space the loading part fills. */
+export function Pending() {
+  return (
+    <div class="pending" role="status" aria-label="Loading">
+      <span class="dots"><span /><span /><span /></span>
+    </div>
+  );
+}
+
+/** What an opening chat looks like before its messages arrive: a header and message shapes. */
+export function ChatSkeleton() {
+  return (
+    <div class="skeleton" role="status" aria-label="Loading chat">
+      <div class="bar">
+        <span class="circle" />
+        <span class="lines">
+          <span class="line w40" />
+          <span class="line w24" />
+        </span>
+      </div>
+      <div class="body">
+        <span class="bubble left w55" />
+        <span class="bubble left w35" />
+        <span class="bubble right w45" />
+        <span class="bubble left w60" />
+        <span class="bubble right w30" />
+        <span class="bubble right w50" />
+      </div>
+      <div class="composer"><span class="input" /></div>
+    </div>
+  );
+}
+
+export function LoadError({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <div class="load-error" role="alert">
+      <p>error.message || "Something went wrong."</p>
+      <button class="button secondary" onClick=retry>"Try again"</button>
+    </div>
+  );
+}
+
+<style>
+  .splash {
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 20px;
+    color: white;
+    background: linear-gradient(135deg, #4f86ff, #2148d8);
+    box-shadow: 0 12px 30px rgb(47 107 255 / 0.35);
+    animation: pop-in 0.4s ease-out;
+  }
+
+  .pending {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    min-height: 96px;
+  }
+
+  .dots {
+    display: inline-flex;
+    gap: 5px;
+
+    span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ink-3);
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    span:nth-child(2) { animation-delay: 0.15s; }
+    span:nth-child(3) { animation-delay: 0.3s; }
+  }
+
+  .skeleton {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--chat-bg);
+  }
+
+  .skeleton .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+    padding: 8px 18px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .circle {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+  }
+
+  .lines {
+    flex: 1;
+    display: grid;
+    gap: 7px;
+  }
+
+  .line {
+    height: 11px;
+    border-radius: 6px;
+  }
+
+  .skeleton .body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 10px;
+    width: 100%;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 20px 16px @760:20px 28px;
+  }
+
+  .bubble {
+    height: 38px;
+    border-radius: 18px;
+  }
+
+  .left {
+    align-self: flex-start;
+  }
+
+  .right {
+    align-self: flex-end;
+  }
+
+  .skeleton .composer {
+    padding: 10px 12px;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  .input {
+    display: block;
+    height: 44px;
+    max-width: 920px;
+    margin: 0 auto;
+    border-radius: 22px;
+  }
+
+  .circle,
+  .line,
+  .bubble,
+  .input {
+    background: linear-gradient(90deg, var(--surface-3) 25%, var(--hover) 45%, var(--surface-3) 65%);
+    background-size: 300% 100%;
+    animation: shimmer 1.3s infinite linear;
+  }
+
+  .right {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, var(--surface-3)) 25%, color-mix(in srgb, var(--accent) 18%, var(--surface-3)) 45%, color-mix(in srgb, var(--accent) 30%, var(--surface-3)) 65%);
+    background-size: 300% 100%;
+  }
+
+  .w24 { width: 24%; }
+  .w30 { width: 30%; }
+  .w35 { width: 35%; }
+  .w40 { width: 40%; }
+  .w45 { width: 45%; }
+  .w50 { width: 50%; }
+  .w55 { width: 55%; }
+  .w60 { width: 60%; }
+
+  .load-error {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 24px;
+    margin: auto;
+    text-align: center;
+    color: var(--ink-2);
+  }
+</style>

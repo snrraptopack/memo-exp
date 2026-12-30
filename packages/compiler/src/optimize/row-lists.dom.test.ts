@@ -1,5 +1,5 @@
 /** Row lists show what the general path shows, with the same row DOM identity. */
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,7 +11,13 @@ import { compileModules } from '../pipeline';
 const hosts: HTMLElement[] = [];
 let sequence = 0;
 let rowSpy: ReturnType<typeof spyOn> | undefined;
+/** What a test before this one left of a development build, where each row has two more markers. */
+let developmentHooks: ReturnType<typeof runtime.installComponentHooks> = null;
+beforeEach(() => {
+  developmentHooks = runtime.installComponentHooks(null);
+});
 afterEach(() => {
+  runtime.installComponentHooks(developmentHooks);
   rowSpy?.mockRestore();
   rowSpy = undefined;
   clearCompiledApps();

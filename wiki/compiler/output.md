@@ -1,5 +1,8 @@
 # Compiled output
 
+The [native target](../../wiki7/lynx.md) runs this same client output on Lynx. It has
+its own runtime module, which makes native elements of the templates.
+
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no
 signals. The user: "adopting means doing normal mutation stuff will require proxy
 which the old one didnt have any issue with". Details of the emitted shape are the
@@ -392,7 +395,7 @@ until the parent sends a different one (`state-and-derived.md`, `Prop`).
 
 A value passed again may have been edited in place (`item.label += '!'` in the
 parent). Every compiled edit stamps the object it changed with a time from the
-runtime's mutation clock (`mutation.ts`). The receiver keeps the time it last
+runtime's mutation clock (`mutation-clock.ts`). The receiver keeps the time it last
 received props and bumps a binding passed again only if `mutatedSince(value,
 seen)`: an edit since then reached the value or data below it. When no edit
 happened anywhere the check is one comparison. A JSX call's props object is new
@@ -405,6 +408,10 @@ and a reorder updates none.
 native spread/rest. It also compares array length. These checks apply to the
 compiler's props containers and newly built rest values, not arbitrary authored
 object identity. An unchanged object prop still follows `mutatedSince`.
+
+A child that reads some fields of its props is asked about those only: `sameFields(next, props, fields)`
+and `mutatedSince(props, seen, fields)` (`optimize.md`, "Read fields"). It takes the new object of props
+either way, for its handlers.
 
 `features/components/dom.ts` builds ordered props; `features/props/dom.ts` emits
 native pattern setup/reception. Runtime `components.ts` keeps compiled callable
@@ -454,6 +461,9 @@ Browser components and shared state use compact runtime helpers so even general
   or `sourceFlow`) initialize `_mask = -1` and share one `_sync()` function
   across mount and update (`_mask < 0` gates mount-only work and initial
   comparisons; conditional branches and row lists clear `unifiedMask`).
+  Neighbouring sites with the same mask share one block, but never across
+  mount-only work in between: a second list over the same items is created
+  before the block that shows its rows.
   Multi-site conditional branches inside bitmask components (`>= 2` updating
   sites), multi-site `RenderProgram`s, and inline `rowList` rows (`>= 4` plain
   sites) likewise unify mount and update via a boolean `_init` guard, while

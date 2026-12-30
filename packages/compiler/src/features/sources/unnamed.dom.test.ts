@@ -1,5 +1,5 @@
 /**
- * The one runtime `catch` (`wiki/decisions.md`, 2026-11-11; `computeOrWait` in
+ * The one runtime `catch` (`wiki/decisions.md`, 2026-11-11; `onUnresolvedRead` in
  * `packages/data/src/source-readiness.ts`) turns only a read of a source that has not loaded, or
  * that failed, into waiting. Any other error inside the same guarded read is the program's own and
  * still throws. The behaviour cases are in `tests/cases/sources.unnamed.test.ts`; the harness there

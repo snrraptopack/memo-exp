@@ -40,7 +40,7 @@ import {
 import { writeCreations } from '../src/creation-numbers';
 import { renderToString } from '../src/render';
 import { RegionTracker, type StreamNode } from '../src/stream-regions';
-import { stringTier, type ServerNode } from '../src/view';
+import { buildAttrTagPlan, HTML_NAMESPACE, stringTier, SVG_NAMESPACE, writeAttrTag, type ServerNode } from '../src/view';
 import { route } from '@auwla/router';
 import { getActiveDataRuntime } from '@auwla/data';
 
@@ -1533,6 +1533,19 @@ describe('server views', () => {
       expect(mounted.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
       expect(text.html.replace(/<!--.*?-->/g, '')).toBe(expectedVisible);
     }
+  });
+
+  it('writes true and false in an opening tag as the browser does: a word where HTML has one', () => {
+    const written = (attribute: string, value: boolean, namespace = HTML_NAMESPACE) =>
+      writeAttrTag(buildAttrTagPlan('p', namespace, [], attribute, ''), value);
+
+    expect(written('spellcheck', false)).toBe('<p spellcheck="false">');
+    expect(written('translate', false)).toBe('<p translate="no">');
+    expect(written('translate', true)).toBe('<p translate="yes">');
+    expect(written('aria-hidden', false)).toBe('<p aria-hidden="false">');
+    expect(written('hidden', true)).toBe('<p hidden>');
+    expect(written('hidden', false)).toBe('<p>');
+    expect(written('hidden', true, SVG_NAMESPACE)).toBe('<p hidden="true">');
   });
 
   it('renders self-recursive leaf row components identically across mounted and text SSR tiers', async () => {

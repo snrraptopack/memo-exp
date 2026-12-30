@@ -7,7 +7,7 @@
  * program writes (`globals.ts`). Later stages ask `Resolved`
  * about bindings and never look names up themselves.
  */
-import { BindingFlags, Project, type Binding, type Export } from 'yuku';
+import { BindingFlags, Project, type Binding, type Export, type Node } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, type Module } from '../syntax';
 import type { CompileModulesOptions } from '../../options';
@@ -20,6 +20,7 @@ import { findGlobalWrites, type GlobalWrites } from './globals';
 import { importResolver, withRequireImports } from './imports';
 import { capturedExport, importedBinding, namespaceModule } from './exports';
 import { neverChanges } from './members';
+import { isRouteModuleLoad } from './route-loads';
 import { findWrites, type WriteSite } from './writes';
 
 export type { GlobalWrites } from './globals';
@@ -54,8 +55,15 @@ export interface Resolved {
   writesOf(binding: Binding): readonly WriteSite[];
   /** Whether code outside this graph can reach this binding through an entry's exports. */
   usedOutside(module: Module, binding: Binding | null): boolean;
+  /**
+   * The same, for code that can give it something. A page that loads with its route (`route-loads.ts`) is reached from
+   * outside, by the router, which gives it only what the elements that show it in this graph say.
+   */
+  givenOutside(module: Module, binding: Binding | null): boolean;
   /** Whether the module is declared server-only code (the `serverOnly` option): backend code. */
   serverOnly(module: Module): boolean;
+  /** The runtime import specifier for this compilation (`@auwla/runtime`, or custom e.g. `auwla-native-runtime`). */
+  readonly runtimePath: string;
   /** Whether an import from outside the graph brings in no requests of its own (`makesNoSources`). */
   makesNoSources(module: Module, specifier: string): boolean;
 }
@@ -130,8 +138,10 @@ export function resolve(parsed: readonly ParsedModule[], options: CompileModules
   const writesOf = (binding: Binding) => byModule.get(binding.file)?.writes.get(binding) ?? [];
   return {
     modules, globals, writesOf,
-    usedOutside: outsideUses(modules, options.entries),
+    usedOutside: outsideUses(modules, options.entries, dynamicallyImported(modules)),
+    givenOutside: outsideUses(modules, options.entries, dynamicallyImported(modules, (module, load) => !isRouteModuleLoad(module, load))),
     serverOnly: declaredServerOnly(modules, options.serverOnly ?? []),
+    runtimePath: options.runtimePath ?? '@auwla/runtime',
     makesNoSources: (module, specifier) => {
       return options.makesNoSources?.(specifier, byModule.get(module)?.path ?? '') === true;
     },
@@ -158,8 +168,11 @@ export function hasComputedImport(module: Module): boolean {
   return findAll(module.program, 'ImportExpression').some((node) => !is.Literal(node.source));
 }
 
-/** Every module an `import()` can reach. A specifier worked out at run time could name any of them. */
-export function dynamicallyImported(modules: readonly ResolvedModule[]): ReadonlySet<Module> {
+/** Every module an `import()` can reach, or one that `counts`. A specifier worked out at run time could name any of them. */
+export function dynamicallyImported(
+  modules: readonly ResolvedModule[],
+  counts: (module: Module, load: Node) => boolean = () => true,
+): ReadonlySet<Module> {
   if (modules.some(({ module }) => hasComputedImport(module))) {
     return new Set(modules.map(({ module }) => module));
   }
@@ -170,7 +183,9 @@ export function dynamicallyImported(modules: readonly ResolvedModule[]): Readonl
   for (const { module } of modules) {
     for (const imported of module.imports) {
       const target = imported.resolvedFile;
-      if (imported.kind === 'dynamic' && !imported.typeOnly && target !== null && compiled.has(target)) reached.add(target);
+      if (imported.kind === 'dynamic' && !imported.typeOnly && target !== null && compiled.has(target) && counts(module, imported.node)) {
+        reached.add(target);
+      }
     }
   }
 
@@ -208,11 +223,12 @@ function isConstantDefault(exported: Export): boolean {
 /**
  * An entry's own exports, and what it forwards from other modules. A module that is
  * not an entry is reached only through imports, which the graph can see by name. A
- * namespace or a dynamic import is not followed by name, so its module counts as an entry.
+ * namespace or a dynamic import (`loaded`) is not followed by name, so its module counts as an entry.
  */
 function outsideUses(
   modules: readonly ResolvedModule[],
   entries: readonly string[] | undefined,
+  loaded: ReadonlySet<Module>,
 ): Resolved['usedOutside'] {
   if (entries === undefined) return () => true;
 
@@ -225,7 +241,7 @@ function outsideUses(
       if (namespace !== null) open.add(namespace);
     }
   }
-  for (const module of dynamicallyImported(modules)) open.add(module);
+  for (const module of loaded) open.add(module);
 
   const forwarded = new Set<Binding>();
   for (const module of open) {

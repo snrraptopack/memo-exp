@@ -672,7 +672,7 @@ describe('lean emission', () => {
 
     // `journal.page`, `journal.write`, `journal.logCount`, and `WEATHERS.map(... days.filter(...))`
     // must NOT wrap in `observeMutation`; `journal.pushLog` calls `this.logs.push` so it keeps observation.
-    expect(code).not.toContain('observeMutation([() => days]');
+    expect(code).not.toMatch(/observeMutation\(\[\(\) => days|observeAliases\(\[days/);
     expect(code).not.toContain(".finish(_importedRead().page('d1'))");
     expect(code).not.toContain('.finish(_importedRead().logCount())');
     expect(code).toContain("() => journal.write('d1', 2)");
@@ -726,6 +726,39 @@ describe('lean emission', () => {
     // Passing an object literal containing program state (`{ target: state }`) MUST still hand it.
     expect(code).toContain('_MD.callHanded(');
   });
+
+  for (const [where, open, close] of [['of a component', '<div class="lists">', '</div>'], ['of a branch', '{shown ? <div class="lists">', '</div> : null}']]) {
+    it(`makes each of two lists ${where} over the same items before it shows them`, async () => {
+      // The update of the second list once joined the block of the first, which runs before the second one is made.
+      const { root } = await mountApp(`
+        export function App() {
+          let tags = ['a', 'b'];
+          let shown = true;
+          let count = 0;
+          return (
+            <section>
+              <output>{count}</output>
+              <button class="add" onClick={() => { tags = ['c', ...tags]; count = count + 1; }}>{count + 1}</button>
+              <button class="hide" onClick={() => shown = !shown}>{shown ? 'hide' : 'show'}</button>
+              ${open}
+                <p>{tags.map((tag) => <i key={tag}>{tag}</i>)}</p>
+                <p>tags: {tags.map((tag) => <b key={tag}>{tag}</b>)}</p>
+              ${close}
+            </section>
+          );
+        }
+      `);
+      const shown = () => [...root.querySelectorAll('.lists p')].map((list) => list.textContent);
+      const press = (name: string) => (root.querySelector(name) as HTMLButtonElement).click();
+
+      expect(shown()).toEqual(['ab', 'tags: ab']);
+      press('.add');
+      expect(shown()).toEqual(['cab', 'tags: cab']);
+      press('.hide');
+      press('.hide');
+      expect(shown()).toEqual(['cab', 'tags: cab']);
+    });
+  }
 
   it('reuses parent _slotOwner in same-namespace branches, keeps Array.from().map() mount-only, and unwraps 1-component fragments', async () => {
     const { code, root, app } = await mountApp(`

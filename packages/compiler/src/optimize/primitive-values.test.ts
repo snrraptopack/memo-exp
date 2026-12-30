@@ -84,13 +84,21 @@ it('uses binding identity in branches and stored views, retaining props and shad
   expect(child.sites.some((site) => site.kind === 'text' && site.primitive)).toBe(false);
 });
 
-it.each([
-  "export function App() { let value = 0; eval('value = []'); return <p>{value}</p>; }",
-  "import { $read } from '@auwla/data'; export function App() { const input = $read(load()); let value = 0; return <p>{value}{input}</p>; }",
-])('keeps dynamic scope and source presentation on the general path: %s', (source) => {
-  const { plan, graph } = inspect(source);
+it('keeps dynamic scope on the general path', () => {
+  const { plan, graph } = inspect("export function App() { let value = 0; eval('value = []'); return <p>{value}</p>; }");
   expect(primitiveBindings(plan, graph).size).toBe(0);
   expect(primitiveValues.match(plan, graph)).toBeNull();
+});
+
+it('proves non-source primitives while keeping source reads and presentation on the general path', () => {
+  const { plan, graph } = inspect(
+    "import { $read } from '@auwla/data'; export function App() { const input = $read(load()); let value = 0; return <p>{value}{input}</p>; }",
+  );
+  expect([...primitiveBindings(plan, graph)].map((binding) => binding.name)).toEqual(['value']);
+  const optimized = primitiveValues.match(plan, graph);
+  expect(optimized).not.toBeNull();
+  const component = [...optimized!.components.values()][0]!;
+  expect(component.sites.map((site) => site.kind === 'text' ? site.primitive : null)).toEqual([true, false]);
 });
 
 it('drops mutation roots for bindings only read by identity or truthiness while keeping dereferenced roots', () => {

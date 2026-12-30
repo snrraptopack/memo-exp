@@ -63,6 +63,12 @@ and code fixes for a custom rule are not part of it.
   `serverFS.useOS` to let the process read the disk itself (as for `lib.*.d.ts`).
 - **Each `API` owns a process.** Call `close()`, or keep one for the whole process as
   `tests/reference/typescript.ts` does.
+- **`typescript/sync` does not start on Linux or macOS under Bun.** It takes the numbers of the
+  process's pipes from Node's internals (`child.stdout._handle.fd`), and Bun has none there, so
+  every call fails. `tests/reference/native-typescript.ts` makes the two pipes itself; start the
+  `API` with its `startTypeScript()`. Drop it when TypeScript or Bun changes this. (The checks on
+  GitHub that use the reference failed for this reason from the upgrade to 7.1.2, on 2026-12-20,
+  until 2026-12-30.)
 - **No plugins.** `compilerOptions.plugins` is "parsed only so tools can report that native
   TypeScript does not support them".
 

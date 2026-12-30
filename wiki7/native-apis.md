@@ -1,0 +1,172 @@
+# Native APIs
+
+What a phone or a PC can do besides drawing the page, and what an Auwla app will write to use it.
+The first table is built; the rest is a plan.
+
+## The rule
+
+**Where the web has an API, that is the API.** An app calls `navigator.share()`, and the native target
+makes it work. Code written for the browser then runs as it is, there is nothing new to learn, and
+the browser's own documentation applies.
+
+**Where the web has none, or a poor one, it is a small module of `@auwla/universal`**, as `unlock`
+is. It works on every target, and says so where a target can't do it.
+
+**Every one can be asked whether it is there.** A desktop has no vibration and a browser may refuse
+the clipboard, so an app checks (`'share' in navigator`) before it shows a button.
+
+## What works now
+
+| What | What the app writes |
+| --- | --- |
+| Requests and live data | `fetch`, `WebSocket`, server functions |
+| Saved values | `localStorage` |
+| Navigation and the phone's back button | the router |
+| Screen edges | `env(safe-area-inset-top)` |
+| Scrolling and focus | a `ref`: `scrollTo()`, `focus()`, `blur()` |
+| The desktop's title and menus | `<head>` |
+| Copy and paste | `navigator.clipboard.writeText()`, `readText()` |
+| Share, on a phone | `navigator.share({ title, text, url })` |
+| Vibration, on a phone | `navigator.vibrate(10)` |
+| Links out of the app | `<a href="https://…">`, `tel:`, `mailto:`, `location.assign()` |
+| Pick files, on a phone or a PC | `pickFiles()`, from `@auwla/universal/files` |
+| Keep a file: a phone's downloads, a save dialog on a PC | `<a href="…" download="drawing.png">`, and `document.createElement('a')` with `click()` |
+| Pictures in code, and on a canvas | `new Image()`, `createImageBitmap()`, `drawImage()`, `createPattern()` |
+| Take a photo, on a phone | `takePhoto()`, from the same |
+| Notifications from the app | `new Notification()`, `Notification.requestPermission()` |
+| Where the phone is | `navigator.geolocation` |
+| What the person allows | `navigator.permissions.query()`, and `openSettings()` from `@auwla/universal/permissions` |
+| Sign-in cookies | nothing: `Set-Cookie` works |
+| Online or not | `navigator.onLine`, `online`, `offline` |
+| The app in front or behind | `document.visibilityState`, `visibilitychange` |
+| Dark mode, on a phone | `@media (prefers-color-scheme: dark)`, `matchMedia` |
+| The window's size | `@media`, `matchMedia`, `innerWidth`, `resize` |
+| Language | `navigator.language`, `navigator.languages` |
+
+## How it works
+
+```text
+main thread            background thread         host
+navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCalls.java, or desktop/host-calls.js
+                  ◀─ host-answer ─
+```
+
+- **Each API has a folder** in [apis/](../packages/universal/apis), with all that belongs to it:
+
+  | | |
+  | --- | --- |
+  | `about.ts` | How the build finds that an app uses it, and what Android needs for it |
+  | `page.ts` | The web's API, made of numbered calls ([host-calls.ts](../packages/universal/lynx/host/host-calls.ts)) |
+  | `android/` | The class that answers them on a phone, with its resources and its part of the manifest |
+  | `desktop.js` | The desktop's answers, where a PC can do it |
+  | `app.ts` | The module an app imports, where the web has no name for it: `pickFiles`, `unlock`, `openSettings` |
+
+  To add one, make its folder and name it in [index.ts](../packages/universal/apis/index.ts), and in
+  [host-calls.js](../packages/universal/desktop/host-calls.js) if it has a `desktop.js`. A test tells of one left out.
+- **Some of it takes a while.** Android tells the app's screen, not whoever asked, when the person has
+  answered a permission or come back from the camera.
+  [AppScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppScreen.java) hands
+  each answer to the API that asked, and sends the page what an API tells by itself (`host-event`), such
+  as a new place or the press of a notification.
+- **The host names what it has** in the page's start data, and the page adds only that to `navigator`.
+  So `'share' in navigator` is true on a phone and false on the desktop.
+
+**An app has only what it uses.** The build bundles the app, then looks in the finished code, its
+libraries' included, for each API: a member of `navigator`, a global, or a text that only a module's code
+holds ([native-apis.ts](../packages/universal/src/build/native-apis.ts)). If it
+finds any, it bundles once more with those. `auwla android` then copies only their Java into the app's
+project, with their resources and permissions. `leaveOut` in `native.config.ts` drops
+one that a library mentions and the app does not want.
+
+## Permissions
+
+**An app writes none down.** Each API's `about.ts` names the Android permissions it needs, and the build puts in those of the APIs it
+found. A person is asked at the first use, by the API itself.
+
+- **Some uses need more.** `permissionsWhen` names a permission with the pattern of the code that needs it: `ACCESS_FINE_LOCATION`
+  only goes in with an `enableHighAccuracy` that is not a plain `false`. It errs towards having it.
+- **The build says where each comes from** (`neededPermissions`, `permissionLines`): the app's files whose code uses the API, or a
+  library. A save under `--watch` that needs one more installs the app again, as Android reads them from the app's manifest.
+- **`asks: true`** marks an API whose permission the person is asked for. `reasons` in `native.config.ts` may have a sentence for each.
+  It is in the app as Java (`NativeApis.reasonFor`), and shown before a second question.
+- **What the person said** is `AppScreen.stateOf`. Android tells only whether it is allowed, and whether a second question should be
+  explained, which is true after the first no and false again after the second. So the app keeps that there was a first no. A question
+  put away without an answer is none, and stays `prompt`.
+- **It can change while the app is open.** `navigator.permissions` and `Notification.permission` ask the host again as the app comes
+  back to the front, which is when the person may come from the phone's settings.
+- **A permission that shows people something they would not expect**, such as contacts, the microphone or the place in the background, is not to go in
+  by itself, since a library could bring it. No API here needs one. A plugin's will take a line in `native.config.ts`.
+
+Links out of the app are not looked for: an address often comes from data, and opening one takes a few
+lines and no permission.
+
+## The device's state and cookies
+
+These need no call to the host, so every app has them.
+
+- **The state** is `{ online, visible, dark, languages }`. The host puts it in the page's start data, and
+  sends all of it again when any part changes. [host-news.ts](../packages/universal/lynx/window/host-news.ts)
+  sends the web's events for what changed, and [navigator.ts](../packages/universal/lynx/window/navigator.ts) and its
+  neighbors make the web's names of it. On Android it comes from
+  [Device.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Device.java), on the
+  desktop from [device.js](../packages/universal/desktop/device.js).
+- **[`window` and `document`](window.md) are real**, so `@auwla/data`'s live connections hear `visibilitychange`
+  as in a browser, and reconnect as the app comes back.
+- **`@media`** is read by Lynx's engine, with the option `enableCSSRule` (Lynx 4.0). Android tells the
+  engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so the desktop is
+  always light, and its `matchMedia` says so too.
+- **The page's size** comes from the page itself: its `layoutchange` event (`page.ts`). Lynx applies
+  `@media` for a new width only when an element's classes are set again, so the page does that for the
+  whole tree when its width changes (`NativeNode.restyle`).
+- **Cookies** are the host's: [Cookies.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Cookies.java)
+  for OkHttp, and [cookies.js](../packages/universal/desktop/cookies.js), which also follows redirects one
+  at a time, as Node's `fetch` hides the cookies set on them. Each request says which it may use
+  (`cookies` in its message, from `credentials`). Only cookies with a lifetime are written to a file, on
+  Android one that the phone's backups leave out.
+- **`document.cookie`** answers at once, so the page has a copy of the cookies it may read
+  ([document-cookie.ts](../packages/universal/lynx/saved/document-cookie.ts)): from its start data, and from the host again when a
+  server sets or removes one. What it writes counts in its copy at once and goes to the host, which has the last word.
+  The host never gives it a cookie marked `HttpOnly`, and takes no such one from it. On the desktop both sides use
+  [cookie-rules.js](../packages/universal/desktop/cookie-rules.js); on Android the host has OkHttp's rules. Only an app
+  that names `document.cookie` gets the page's part.
+
+## First: what almost every app needs
+
+| What | What the app writes | On Android | On the desktop |
+| --- | --- | --- | --- |
+| Links that open the app | the router: `https://yourapp.com/r/…` opens `/r/…` | app links | a protocol of its own |
+
+## Next: what makes an app feel native
+
+| What | What the app writes | Notes |
+| --- | --- | --- |
+| Notifications from the server | `push.subscribe()` | The largest one here: Android's go through Google's Firebase, which needs an account and a key per app. |
+| Keep a secret | `secrets.get()`, `secrets.set()` | A module. The phone's keystore; a browser has nothing as safe, so it says it can't. |
+| Dates and times to pick | `<DateInput>` | A component: each system has its own picker. |
+
+## Later
+
+Recording and playing sound, a camera inside the page, a local database, contacts, calendars, Bluetooth, NFC, sensors, maps, payments, work in the background, and
+home screen widgets.
+
+These are many, and few apps need any one of them. So they should be plugins, which need a way to
+write one first:
+
+## Plugins
+
+A package, or a folder of the app, holds the Android and desktop code with its TypeScript side, and
+`native.config.ts` turns it on. It needs:
+
+1. The calls and answers above, open to names of its own.
+2. A place for a plugin's Java, its Android libraries and its permissions in the project
+   `auwla android` builds.
+3. Asking the person for a permission, once, when it is first needed.
+
+The app's own APIs are built on the same three, so that they are tried before anyone else depends on
+them.
+
+## Order
+
+1. Links that open the app.
+2. Notifications from the server.
+3. Plugins for other people to write.

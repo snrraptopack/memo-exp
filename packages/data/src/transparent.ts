@@ -4,13 +4,17 @@ import { formAdapter, moduleSourceAdapter, readAdapter } from './resource-adapte
 import {
   getActiveApplicationRuntime,
   getExtensionStore,
+  mutatedSince,
+  mutationTime,
   publishVersions,
   runSyncInApplicationRuntime,
   runWithApplicationRuntime,
   tracking,
   trackRead,
+  type Fields,
 } from '@auwla/runtime';
-import { getActiveDataRuntime, hasExternalDataSources } from './active-runtime';
+import { getActiveDataRuntime } from './active-runtime';
+import { knownSourceObjects, sourceOrigins } from './global-controllers';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
 import {
   disposeFetchResource,
@@ -19,6 +23,7 @@ import {
   fetchResourcePayloadSnapshot,
   fetchResourceIsFiniteStream,
   fetchResourceIsLive,
+  fetchResourceWritten,
   isExplicitResource,
   isFetchResource,
   retryFetchResourceIfLive,
@@ -92,7 +97,9 @@ function source<T>(value: ResolvedValue<T> | ModuleSourceRef): FetchResource<T> 
  * Plain data is already committed: it reads as itself and never changes here.
  */
 export function isResolvedSource(value: unknown): boolean {
+  // Every read that may be a source is asked this, and most values are text and numbers.
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
+  if (!knownSourceObjects.has(value)) return false;
   return (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value))
     || (isFetchResource(value) && !isExplicitResource(value));
 }
@@ -101,63 +108,92 @@ const isSource = isResolvedSource;
 
 interface SourceReadDependency {
   /** Any transition: what `$track(source)` readers see. */
-  status: number;
+  readonly status: SourceVersion;
+  /** Other data, an error, or readiness: what a guard asks about. A write inside the data is none of those. */
+  readonly ready: SourceVersion;
   /** A transition payload readers can see: data, error, readiness or a write. */
-  payload: number;
-  readonly statusKey: object;
-  readonly payloadKey: object;
-  readonly currentStatus: () => number;
-  readonly currentPayload: () => number;
+  readonly payload: SourceVersion;
+  /** The same for readers that name the fields they read. Each set of fields is one constant of the compiled code. */
+  readonly byFields: Map<Fields, FieldsVersion>;
   disconnect(): void;
 }
 
-/** `$track` getters read the status; everything else reads the payload. */
-type SourceRead = 'status' | 'payload';
+/** What a computation that read the source follows. */
+interface SourceVersion {
+  count: number;
+  readonly key: object;
+  readonly current: () => number;
+}
+
+interface FieldsVersion extends SourceVersion {
+  /** Until when the edits below these fields are counted (`mutationTime`). */
+  time: number;
+}
+
+function sourceVersion(): SourceVersion {
+  const version: SourceVersion = { count: 0, key: {}, current: () => version.count };
+  return version;
+}
+
+/**
+ * `$track` getters read the status, and a guard whether the data is there; everything else reads the payload, or only
+ * some fields of it (`compiler/src/optimize/read-fields.ts`).
+ */
+type SourceRead = 'status' | 'ready' | 'payload' | Fields;
 
 interface SourceView {
   readonly data: unknown;
   readonly error: unknown;
   readonly status: string;
-  readonly pending: boolean;
-  readonly refreshing: boolean;
-  readonly streaming: boolean;
+  /** Another value after a write to the data in place (`fetchResourceWritten`). */
+  readonly written: unknown;
+  /** Whether the request is still to give its value, or another one. */
+  readonly waits: boolean;
 }
 
-function viewFromSnapshot(snapshot: ResourceSnapshot<unknown>): SourceView {
+function viewFromSnapshot(resource: FetchResource<unknown>, snapshot: ResourceSnapshot<unknown>): SourceView {
   return {
     data: snapshot.data,
     error: snapshot.error,
     status: snapshot.status,
-    pending: snapshot.pending,
-    refreshing: snapshot.refreshing,
-    streaming: snapshot.streaming === true,
+    written: fetchResourceWritten(resource),
+    waits: snapshotWaits(snapshot),
   };
 }
 
 function sourceView(resource: FetchResource<unknown>): SourceView {
-  return viewFromSnapshot(fetchResourcePayloadSnapshot(resource));
+  return viewFromSnapshot(resource, fetchResourcePayloadSnapshot(resource));
 }
 
 /**
- * A status-only transition changes the request's progress (a refresh starting,
- * a stream opening) and nothing a payload reader sees. A notification that
- * changes nothing visible is a write to the payload in place, so it counts.
+ * A status-only transition changes the request's progress (a refresh starting, a stream opening) or nothing at all (a
+ * stream that says again that it is open), and nothing a payload reader sees. A write to the payload in place leaves
+ * the same object, and says so itself (`written`).
  */
 function statusOnly(before: SourceView, after: SourceView): boolean {
-  const samePayload = Object.is(before.data, after.data) && before.error === after.error
-    && (before.status === 'success') === (after.status === 'success');
-  const progressed = before.status !== after.status || before.pending !== after.pending
-    || before.refreshing !== after.refreshing || before.streaming !== after.streaming;
+  return sameAnswer(before, after) && before.written === after.written;
+}
 
-  return samePayload && progressed;
+/** Whether the data is the same object, which may have been written to, and is as ready as it was. */
+function sameAnswer(before: SourceView, after: SourceView): boolean {
+  return Object.is(before.data, after.data) && before.error === after.error
+    && (before.status === 'success') === (after.status === 'success');
+}
+
+/**
+ * Set while a source is told of an edit the program made (`notifyResolvedValueMutation`): the runtime noted which object
+ * it changed, and which field. Of any other write only the source knows.
+ */
+let tellingOfEdit = false;
+
+/** Whether a reader of `fields` alone sees this transition. */
+function seenInFields(before: SourceView, after: SourceView, fields: Fields, time: number): boolean {
+  // With no edit noted since, this one is not known either.
+  if (!tellingOfEdit || !sameAnswer(before, after) || mutationTime() === time) return true;
+  return mutatedSince(after.data, time, fields);
 }
 
 /** Whether a request is still to give its value, or another one. */
-function waits(view: SourceView): boolean {
-  return view.pending || view.refreshing || view.streaming || view.status === 'idle';
-}
-
-/** Same check directly on a payload snapshot without allocating a `SourceView` copy. */
 function snapshotWaits(snapshot: ResourceSnapshot<unknown>): boolean {
   return snapshot.pending || snapshot.refreshing || snapshot.streaming === true || snapshot.status === 'idle';
 }
@@ -215,15 +251,13 @@ function trackResourceReadWithSnapshot(
   if (dependency === undefined) {
     const runtime = getActiveApplicationRuntime();
     const created: SourceReadDependency = {
-      status: 0,
-      payload: 0,
-      statusKey: {},
-      payloadKey: {},
-      currentStatus: () => created.status,
-      currentPayload: () => created.payload,
+      status: sourceVersion(),
+      ready: sourceVersion(),
+      payload: sourceVersion(),
+      byFields: new Map(),
       disconnect: () => {},
     };
-    let seen = viewFromSnapshot(snapshot);
+    let seen = viewFromSnapshot(resource, snapshot);
 
     reads.set(resource, created);
 
@@ -231,18 +265,26 @@ function trackResourceReadWithSnapshot(
     created.disconnect = observeResource(resource, () => {
       const notify = () => {
         const next = sourceView(resource as FetchResource<unknown>);
-        const keys = [created.statusKey];
+        const keys: object[] = [];
+        const move = (version: SourceVersion): void => {
+          version.count++;
+          keys.push(version.key);
+        };
 
-        created.status++;
+        move(created.status);
+        if (!sameAnswer(seen, next)) move(created.ready);
 
         // `const view = { name: user.name }` must not be derived again
         // because a refresh started.
         if (!statusOnly(seen, next)) {
-          created.payload++;
-          keys.push(created.payloadKey);
+          move(created.payload);
+          for (const [fields, version] of created.byFields) {
+            if (seenInFields(seen, next, fields, version.time)) move(version);
+            version.time = mutationTime();
+          }
         }
 
-        const settling = waits(seen);
+        const settling = seen.waits;
         seen = next;
         publishVersions(keys);
         // A page written as text evaluates what read this again anyway (above).
@@ -259,18 +301,24 @@ function trackResourceReadWithSnapshot(
     // and its dependency can be collected before the application itself leaves.
     // On a request-scoped text render with no module/external sources, the resource
     // belongs to this request's DataRuntime and dies with the render.
-    if (text === undefined || (moduleSourceAdapter !== null && moduleSourceAdapter.hasModuleSources()) || hasExternalDataSources()) {
+    if (text === undefined || sourceOrigins.module || sourceOrigins.external) {
       const reference = new WeakRef(created);
       registerDataRuntimeDisposer(getActiveDataRuntime(), () => reference.deref()?.disconnect());
     }
     dependency = created;
   }
 
-  if (read === 'status') {
-    trackRead(dependency.currentStatus, undefined, dependency.statusKey);
-  } else {
-    trackRead(dependency.currentPayload, undefined, dependency.payloadKey);
+  const version = typeof read === 'string' ? dependency[read] : fieldsVersion(dependency, read);
+  trackRead(version.current, undefined, version.key);
+}
+
+function fieldsVersion(dependency: SourceReadDependency, fields: Fields): FieldsVersion {
+  let version = dependency.byFields.get(fields);
+  if (version === undefined) {
+    version = Object.assign(sourceVersion(), { time: mutationTime() });
+    dependency.byFields.set(fields, version);
   }
+  return version;
 }
 
 function snapshotOf<T>(value: ResolvedValue<T> | ModuleSourceRef): ResourceSnapshot<T> {
@@ -450,7 +498,7 @@ export function tryResolvedValueSnapshot(
   value: unknown,
   read: SourceRead = 'payload',
 ): ResourceSnapshot<unknown> | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
+  if (typeof value !== 'object' || value === null || !knownSourceObjects.has(value)) return undefined;
   if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
     const resource = moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);
@@ -463,13 +511,16 @@ export function tryResolvedValueSnapshot(
   return snapshot;
 }
 
-/** Single-pass lookup for `readSourceValue`: unwraps resolved sources and tracks explicit resources. */
-export function readOrTrackSourceValue<T>(value: T): T {
+/**
+ * Single-pass lookup for `readSourceValue`: unwraps resolved sources and tracks explicit resources. `fields`: those the
+ * component around the read reads of the data, where that is not all of it.
+ */
+export function readOrTrackSourceValue<T>(value: T, fields?: Fields): T {
   if (typeof value !== 'object' || value === null) return value;
   if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
     const resource = moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);
-    trackResourceReadWithSnapshot(resource, snapshot, 'payload');
+    trackResourceReadWithSnapshot(resource, snapshot, fields ?? 'payload');
     return unwrapSnapshot(value as unknown as ResolvedValue<T>, snapshot);
   }
   const snapshot = tryFetchResourcePayloadSnapshot(value);
@@ -479,7 +530,7 @@ export function readOrTrackSourceValue<T>(value: T): T {
     trackResourceReadWithSnapshot(resource, snapshot, 'status');
     return value;
   }
-  trackResourceReadWithSnapshot(resource, snapshot, 'payload');
+  trackResourceReadWithSnapshot(resource, snapshot, fields ?? 'payload');
   return unwrapSnapshot(value as unknown as ResolvedValue<T>, snapshot);
 }
 
@@ -633,12 +684,15 @@ export function notifyResolvedValueMutation<T>(
   // Plain data from another caller has no source to notify.
   if (!isSource(value)) return;
   const target = source(value);
-  if (formAdapter !== null && formAdapter.isFormSource(target)) {
-    formAdapter.notifyFormSource(target);
-    return;
+  const before = tellingOfEdit;
+  tellingOfEdit = true;
+  try {
+    if (formAdapter !== null && formAdapter.isFormSource(target)) formAdapter.notifyFormSource(target);
+    else if (readAdapter !== null && readAdapter.isReadResource(target)) target.mutate(() => {});
+    else writeFetchResource(target, () => {}, true);
+  } finally {
+    tellingOfEdit = before;
   }
-  if (readAdapter !== null && readAdapter.isReadResource(target)) target.mutate(() => {});
-  else writeFetchResource(target, () => {}, true);
 }
 
 /** Subscribe to transitions without delivering the notifier's initial value. */

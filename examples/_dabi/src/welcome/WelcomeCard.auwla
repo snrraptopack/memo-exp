@@ -1,0 +1,89 @@
+// A card of the first pile. It goes whichever way it is thrown.
+import type { Tone } from '../model/ideas';
+import { drag, type Pull } from '../motion/drag';
+import { Mover } from '../motion/mover';
+
+export type Leave = () => void;
+
+interface WelcomeCardProps {
+  tone: Tone;
+  depth: number;
+  onGone: () => void;
+  onReady: (leave: Leave) => void;
+}
+
+const FAR = 100;
+const FAST = 550;
+
+export function WelcomeCard({ tone, depth, onGone, onReady }: WelcomeCardProps) {
+  let paper: HTMLDivElement | undefined;
+
+  const mover = new Mover((x, y) => {
+    if (paper !== undefined) {
+      paper.style.transform = `translate(${x}px, ${y}px) rotate(${x / 20}deg)`;
+    }
+  });
+
+  async function leave(way: 1 | -1 = 1, vx = 0, vy = 0) {
+    if (await mover.fling(way, window.innerWidth + 80, { vx, vy })) {
+      onGone();
+    }
+  }
+
+  function letGo({ dx, vx, vy }: Pull, isCancelled: boolean) {
+    const isThrown = Math.abs(dx) > FAR || (Math.abs(vx) > FAST && Math.sign(vx) === Math.sign(dx));
+    if (!isCancelled && isThrown) {
+      void leave(dx > 0 ? 1 : -1, vx, vy);
+    } else {
+      void mover.spring(0, 0, { vx, vy });
+    }
+  }
+
+  const follow = drag({
+    onStart: () => mover.stop(),
+    onMove: ({ dx, dy }) => mover.place(dx, dy),
+    onEnd: letGo,
+  });
+
+  onReady(() => void leave());
+
+  return (
+    <article class="slot depth-{depth}" aria-hidden={depth > 0} style="z-index: {3 - depth};">
+      <div class="dealt">
+        <div class="paper tone-{tone}" ref={[paper, follow]}><slot /></div>
+      </div>
+    </article>
+  );
+}
+
+<style>
+  .slot {
+    position: absolute;
+    inset: 0;
+    transition: transform 460ms var(--bounce);
+  }
+
+  .depth-1 { transform: translateY(18px) scale(0.95) rotate(-3deg); pointer-events: none; }
+  .depth-2 { transform: translateY(34px) scale(0.9) rotate(3.5deg); pointer-events: none; }
+
+  .dealt {
+    height: 100%;
+  }
+
+  .depth-2 .dealt {
+    animation: deal 420ms var(--settle) backwards;
+  }
+
+  .paper {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 28px;
+    border-radius: 40px;
+    overflow: hidden;
+    box-shadow: 0 12px 34px rgba(22, 20, 15, 0.14);
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+</style>

@@ -1,0 +1,149 @@
+import { bike, reach } from '../bike';
+import { Switch } from '../parts/Switch.auwla';
+
+/** The bike's own settings. Each field is tied to the bike by `bind`, so the first page has the change too. */
+export function BikePage() {
+  /** The name as it is typed. The bike takes it when the typing rests. */
+  let name = bike.name;
+
+  return (
+    <div class="page">
+      <h1 class="heading">bike.name</h1>
+      <p class="under">"Goes {reach(bike)} km more, with {bike.battery}% in the battery"</p>
+
+      <section class="card">
+        <label class="row">
+          <span class="label">"Name"</span>
+          <input
+            class="name"
+            maxlength="16"
+            enterkeyhint="done"
+            autocomplete="off"
+            bind=name
+            @input.debounce(350)={bike.name = name.trim() || bike.name}
+            @keydown.enter={$event.currentTarget.blur()}
+            @blur={name = bike.name}
+          />
+        </label>
+      </section>
+
+      <section class="card">
+        <label class="column">
+          <span class="line">
+            <span class="label">"Motor helps up to"</span>
+            <span class="value">"{bike.limit} km/h"</span>
+          </span>
+          <input class="slider" type="range" min="15" max="45" step="1" bind={bike.limit} />
+        </label>
+        <label class="column">
+          <span class="line">
+            <span class="label">"How much it helps"</span>
+            <span class="value">bike.assist === 0 ? 'Off' : `${bike.assist} of 5`</span>
+          </span>
+          <input class="slider" type="range" min="0" max="5" step="1" bind={bike.assist} />
+        </label>
+      </section>
+
+      <section class="card">
+        <Switch title="Lights" text="The lamp in front, and the light behind.">
+          <input type="checkbox" class="box" bind={bike.lights} />
+        </Switch>
+        <Switch title="Lock by itself" text="Two minutes after you walk away.">
+          <input type="checkbox" class="box" bind={bike.autoLock} />
+        </Switch>
+        <Switch title="Sounds" text="A short one as it locks and unlocks.">
+          <input type="checkbox" class="box" bind={bike.sounds} />
+        </Switch>
+      </section>
+    </div>
+  );
+}
+
+<style>
+  .heading {
+    margin: 8px 6px 0px 6px;
+    font-size: 34px;
+    line-height: 42px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--ink);
+  }
+
+  .under {
+    margin: 4px 6px 20px 6px;
+    font-size: 15px;
+    line-height: 21px;
+    color: var(--soft);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    margin-bottom: 10px;
+    padding: 6px 20px;
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    background-color: var(--glass);
+  }
+
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 48px;
+  }
+
+  .label {
+    font-size: 16px;
+    line-height: 22px;
+    color: var(--ink);
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0px;
+    height: 48px;
+    margin-left: 16px;
+    border: 0px;
+    outline: none;
+    text-align: right;
+    font-size: 16px;
+    color: var(--ink);
+    background: none;
+    caret-color: var(--accent);
+  }
+
+  .column {
+    display: flex;
+    flex-direction: column;
+    padding: 12px 0px;
+  }
+
+  .line {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .value {
+    font-size: 16px;
+    line-height: 22px;
+    color: var(--soft);
+  }
+
+  .slider {
+    width: 100%;
+    margin: 0px;
+    accent-color: var(--accent);
+  }
+
+  .box {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0px;
+    opacity: 0;
+  }
+</style>

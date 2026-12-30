@@ -27,17 +27,29 @@ export const RESERVED_ATTRIBUTES = new Set(['key', 'children', 'suspend']);
  */
 const HTML_BOOLEAN_ATTRIBUTES = new Set([
   'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls', 'default', 'defer',
-  'disabled', 'formnovalidate', 'hidden', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
+  'disabled', 'download', 'formnovalidate', 'hidden', 'inert', 'ismap', 'itemscope', 'loop', 'multiple', 'muted',
   'nomodule', 'novalidate', 'open', 'playsinline', 'readonly', 'required', 'reversed', 'selected',
 ]);
 
+/** HTML's attributes with a word for no and one for yes, the runtime's list too. Left out, they mean neither. */
+const WORDS = new Map([
+  ['autocorrect', ['off', 'on']],
+  ['contenteditable', ['false', 'true']],
+  ['draggable', ['false', 'true']],
+  ['spellcheck', ['false', 'true']],
+  ['translate', ['no', 'yes']],
+  ['writingsuggestions', ['false', 'true']],
+]);
+
 /**
- * The text an attribute shows for a boolean, as the runtime's setters write it: `true` is empty on
- * an HTML boolean attribute and `"true"` elsewhere; `false` is `"false"` on `aria-*` and left out
- * (null) elsewhere.
+ * The text an attribute shows for a boolean, as the runtime's setters write it (`booleanText`): its own word where HTML has
+ * one. Else `true` is empty on an HTML boolean attribute and `"true"` elsewhere; `false` is `"false"` on `aria-*` and left
+ * out (null) elsewhere.
  */
 export function booleanAttributeText(name: string, value: boolean, namespace: 'html' | 'svg'): string | null {
   const lower = name.toLowerCase();
+  const words = WORDS.get(lower);
+  if (words !== undefined) return words[+value]!;
   if (value) return namespace === 'html' && HTML_BOOLEAN_ATTRIBUTES.has(lower) ? '' : 'true';
   return lower.startsWith('aria-') ? 'false' : null;
 }

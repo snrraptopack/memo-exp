@@ -1313,6 +1313,15 @@ describe('route runtime', () => {
     runtime.dispose();
   });
 
+  it('takes up a state that the history was given before it connects', () => {
+    const runtime = createRouteRuntime(browserEnvironment());
+    window.history.replaceState({ tab: 'all' }, '');
+    const disconnect = runtime.connect();
+    expect(runtime.route.state).toEqual({ tab: 'all' });
+    disconnect();
+    runtime.dispose();
+  });
+
   it('removes installed listeners if initial connection resolution fails', () => {
     const add = vi.fn((type: 'popstate' | 'hashchange' | 'click', listener: EventListener) =>
       window.addEventListener(type, listener));

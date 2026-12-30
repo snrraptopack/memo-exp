@@ -1,0 +1,215 @@
+import { Group } from '@auwla/data';
+import { navigate } from '@auwla/router';
+import { getPeople, openDirect } from '#server-functions';
+import { Avatar } from '../components/Avatar.auwla';
+import { Icon } from '../components/Icon.auwla';
+import { Pending, LoadError } from '../components/States.auwla';
+import { isOnline, lastSeenOf } from '../lib/presence';
+import { lastSeenText } from '../lib/time';
+import { clock } from '../lib/clock';
+import { placeCall } from '../lib/calls';
+import type { Me, Person } from '../lib/types';
+
+/** Everyone on Kasa: find someone and start a chat or a call. */
+export function PeoplePage({ me }: { me: Me }) {
+  const people = getPeople();
+  let query = '';
+  let opening: string | null = null;
+  let error = '';
+
+  const needle = query.trim().toLowerCase().replace(/^@/, '');
+  const matching = people.filter((person) => needle === '' || person.name.toLowerCase().includes(needle) || person.handle.includes(needle));
+  const online = matching.filter((person) => isOnline(person.id));
+  const offline = matching.filter((person) => !isOnline(person.id));
+
+  async function chatWith(person: { id: string }) {
+    opening = person.id;
+    error = '';
+    try {
+      const { chatId } = await openDirect(person.id);
+      navigate('/chat/:id', { params: { id: chatId } });
+    } catch (failure) {
+      error = failure instanceof Error ? failure.message : 'Couldn’t open the chat.';
+    } finally {
+      opening = null;
+    }
+  }
+
+  async function callPerson(person: Person, video: boolean) {
+    const { chatId } = await openDirect(person.id);
+    void placeCall(chatId, person, video);
+  }
+
+  return (
+    <div class="people-page">
+      <header class="top">
+        <h1>"People"</h1>
+        <p class="muted-text">"Find anyone on Kasa by name or @username."</p>
+        <label class="search-field">
+          <Icon name="search" size={18} />
+          <input value=query onInput=((event: InputEvent) => (query = (event.currentTarget as HTMLInputElement).value)) placeholder="Search people" aria-label="Search people" />
+        </label>
+      </header>
+
+      <div class="scroll">
+        <Group pending=Pending error=LoadError>
+          <div class="column" suspend>
+            if (error !== '') {
+              <p class="error-text">error</p>
+            }
+
+            <button class="row self" onClick=(() => chatWith(me))>
+              <Avatar name={me.name} color={me.color} src={me.avatar} size={48} />
+              <span class="text">
+                <strong>"Message yourself"</strong>
+                <span>"Notes, links and reminders, synced everywhere"</span>
+              </span>
+            </button>
+
+            for (const section of [{ title: 'Online now', list: online }, { title: 'Everyone else', list: offline }]) {
+              if (section.list.length > 0) {
+                <h2 key={section.title}>"{section.title} · {section.list.length}"</h2>
+                <ul class="list" key={`${section.title}-list`}>
+                  for (const person of section.list) {
+                    <li key={person.id} class="row">
+                      <button class="open" onClick=(() => chatWith(person)) disabled=(opening === person.id)>
+                        <Avatar name={person.name} color={person.color} src={person.avatar} size={48} online={isOnline(person.id)} />
+                        <span class="text">
+                          <strong>person.name</strong>
+                          <span>
+                            "@{person.handle} · "
+                            isOnline(person.id) ? "online" : lastSeenText(lastSeenOf(person.id, person.lastSeen), clock.now)
+                          </span>
+                          if (person.about !== '') {
+                            <em>person.about</em>
+                          }
+                        </span>
+                      </button>
+                      <button class="icon-button" onClick=(() => callPerson(person, false)) aria-label="Voice call {person.name}"><Icon name="phone" /></button>
+                      <button class="icon-button" onClick=(() => callPerson(person, true)) aria-label="Video call {person.name}"><Icon name="video" size={21} /></button>
+                    </li>
+                  }
+                </ul>
+              }
+            }
+
+            if (matching.length === 0) {
+              <p class="empty">people.length === 0 ? "You’re the first one here. Share Kasa with a friend!" : "No one matches “{query}”."</p>
+            }
+          </div>
+        </Group>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  .people-page {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+
+  .top {
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 18px 20px 12px;
+
+    h1 {
+      margin: 0;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+
+    p {
+      margin: 2px 0 12px;
+    }
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .column {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 8px 24px;
+
+    h2 {
+      margin: 16px 12px 6px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+    }
+  }
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px 4px 4px;
+    border-radius: 16px;
+    text-align: left;
+  }
+
+  .row:hover {
+    background: var(--hover);
+  }
+
+  .self {
+    gap: 14px;
+    padding: 10px 12px;
+  }
+
+  .open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 6px 8px;
+    text-align: left;
+  }
+
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+
+    span,
+    em {
+      font-size: 13.5px;
+      color: var(--ink-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    em {
+      font-style: normal;
+      color: var(--ink-2);
+    }
+  }
+
+  .icon-button {
+    color: var(--accent);
+  }
+
+  .empty {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--ink-3);
+  }
+</style>

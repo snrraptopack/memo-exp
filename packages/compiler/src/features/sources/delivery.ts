@@ -13,7 +13,7 @@ import { staticPropertyName } from '../../core/graph/data-calls';
 import type { Module } from '../../core/resolve';
 import type { CompileModulesOptions } from '../../options';
 import { unwrap } from '../../core/plan/jsx';
-import { fetchMethod } from './classify';
+import { fetchMethod, fetchesExplicitly } from './classify';
 
 const PUBLIC_DATA = '@auwla/data';
 const INTERNAL_DATA = '@auwla/data/internal';
@@ -53,6 +53,20 @@ function everyUseLoads(module: Module, local: string): boolean {
 }
 
 /**
+ * `data.$fetch(url)` as it is emitted: as it was written, or made by the runtime, which has to know what a call hands to
+ * code it cannot see (`callHanded(methodOf(data, "$fetch", true), …)`, `handlers/foreign-crossings.ts`).
+ */
+function emitsExplicitFetch(call: Call): boolean {
+  if (fetchesExplicitly(call)) return true;
+
+  const method = call.arguments[0];
+  const name = is.CallExpression(method) ? method.arguments[1] : undefined;
+  return is.MemberExpression(call.callee) && isNamed(call.callee.property, 'callHanded')
+    && is.CallExpression(method) && is.MemberExpression(method.callee) && isNamed(method.callee.property, 'methodOf')
+    && is.StringLiteral(name) && name.value === '$fetch';
+}
+
+/**
  * `data.$fetch(url)` on a runtime the author holds gives them the resource to inspect: `.status`,
  * `.pending` and `.data` are its own. Only an ambient `$fetch` is read through, and a value can come
  * from either by any route, so the call says which it made.
@@ -60,8 +74,7 @@ function everyUseLoads(module: Module, local: string): boolean {
 export function markExplicitFetches(program: Extract<Node, { type: 'Program' }>): void {
   let found = false;
   for (const call of findAll(program, 'CallExpression')) {
-    const callee = call.callee;
-    if (!is.MemberExpression(callee) || callee.computed || !isNamed(callee.property, '$fetch')) continue;
+    if (!emitsExplicitFetch(call)) continue;
     found = true;
     const original = { ...call };
     Object.assign(call, expression(`${EXPLICIT}($$call)`, { call: original }));

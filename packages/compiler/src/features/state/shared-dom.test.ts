@@ -37,18 +37,16 @@ it('declares the readiness a module waits on when no module state owns it', () =
 });
 
 it.each([true, false])('completes a shared frame that ends in return only through the return (optimize %p)', (optimize) => {
-  // An effect reading a source, whose local its cleanup reads again, gets a shared frame (found in
-  // the JSX+ team example's Person page). Its last statement returns, so nothing may follow it:
-  // browsers warn "unreachable code after return statement".
+  // A shared frame whose last statement returns must wrap the return in `_completeShared` so no
+  // unreachable statement follows `return` (browsers warn "unreachable code after return statement").
   const code = compileModules({ './App.tsx': `
-    export function App() {
+    function makeReader() {
       const member = $fetch('/api/member');
-      $effect(() => {
-        const previous = document.title;
-        document.title = member.name;
-        return () => { document.title = previous; };
-      });
-      return <p>{member.name}</p>;
+      return () => member.name;
+    }
+    export function App() {
+      const read = makeReader();
+      return <p>{read()}</p>;
     }
   ` }, { runtimePath: '@auwla/runtime/testing', optimize })['./App.tsx']!;
   expect(code).toContain('_completeShared');

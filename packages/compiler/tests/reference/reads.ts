@@ -30,11 +30,11 @@ export class Reads {
 
   /**
    * Static member paths read from a binding inside `root`: `props.user.name` gives
-   * `{ binding: props, path: ['user', 'name'] }`. A loading value can sit inside an
-   * object (a prop the parent is still waiting for); the path finds it.
+   * `{ binding: props, path: ['user', 'name'] }`, with `end` the expression that reads it.
+   * A loading value can sit inside an object (a prop the parent is still waiting for); the path finds it.
    */
-  paths(root: Node, skip: Node[] = []): Array<{ binding: Binding; path: string[] }> {
-    const found: Array<{ binding: Binding; path: string[] }> = [];
+  paths(root: Node, skip: Node[] = []): Array<{ binding: Binding; path: string[]; end: Node }> {
+    const found: Array<{ binding: Binding; path: string[]; end: Node }> = [];
 
     const visit = (reference: Reference | null) => {
       const binding = reference?.binding;
@@ -58,7 +58,7 @@ export class Reads {
         node = parent;
         parent = this.module.parentOf(node);
       }
-      if (path.length > 0) found.push({ binding, path });
+      if (path.length > 0) found.push({ binding, path, end: node });
     };
 
     walk(root, { Identifier: (node) => visit(this.module.referenceOf(node)) });
@@ -207,6 +207,12 @@ function definesMethod(module: Module, name: string): boolean {
 
 /** Array methods that change their receiver and nothing else. */
 const ARRAY_EDITS = new Set(['push', 'pop', 'shift', 'unshift', 'reverse', 'splice', 'fill', 'sort']);
+/** The language's functions that change what they are given first. */
+const ARGUMENT_EDITS: Record<string, readonly string[]> = {
+  Object: ['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf'],
+  Reflect: ['set', 'defineProperty', 'deleteProperty', 'setPrototypeOf'],
+};
+
 /** What changes a collection, by the global constructor that made it. */
 const COLLECTION_EDITS: Record<string, readonly string[]> = {
   Map: ['set', 'delete', 'clear'], Set: ['add', 'delete', 'clear'], WeakMap: ['set', 'delete'], WeakSet: ['add', 'delete'],
@@ -215,7 +221,8 @@ const COLLECTION_EDITS: Record<string, readonly string[]> = {
 /**
  * Whether `node` (a binding's name) is only the root of an edit, which reads nothing the object
  * holds (`wiki/compiler/handlers.md`, "Edits are not reads"): `x.a = v`, `delete x.a`,
- * `x.items.push(v)` with no callback, or `x.set(k, v)` where `x` is declared `const x = new Map()`.
+ * `x.items.push(v)` with no callback, `x.set(k, v)` where `x` is declared `const x = new Map()`, or
+ * `Object.assign(x, v)` and its like as a statement of its own.
  * The oracle's own statement of the rule, written apart from the compiler's.
  */
 function onlyEdits(module: Module, node: Node): boolean {
@@ -224,6 +231,12 @@ function onlyEdits(module: Module, node: Node): boolean {
   while (is.MemberExpression(parent) && parent.object === target) {
     target = parent;
     parent = module.parentOf(target);
+  }
+  if (is.CallExpression(parent) && parent.arguments[0] === target) {
+    const { callee } = parent;
+    return is.ExpressionStatement(module.parentOf(parent)) && is.MemberExpression(callee) && !callee.computed
+      && is.Identifier(callee.object) && module.referenceOf(callee.object)?.binding === null && is.Identifier(callee.property)
+      && ARGUMENT_EDITS[callee.object.name]?.includes(callee.property.name) === true;
   }
   if (target === node) return false;
   if (is.AssignmentExpression(parent) && parent.left === target && parent.operator === '=') return true;

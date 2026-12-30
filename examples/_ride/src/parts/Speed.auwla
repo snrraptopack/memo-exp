@@ -1,0 +1,109 @@
+import { EVERY, FASTEST, ride } from '../ride';
+
+/** The dial, in the units of its drawing: a circle that the card's lower edge cuts, from there around to there. */
+const MIDDLE = { x: 120, y: 92 };
+const RADIUS = 94;
+const EDGE = 132;
+
+/** How far below the middle the card cuts it, as an angle, and what that leaves of the circle. */
+const BELOW = Math.asin((EDGE - MIDDLE.y) / RADIUS);
+const AROUND = RADIUS * (Math.PI + 2 * BELOW);
+const HALF_CUT = RADIUS * Math.cos(BELOW);
+const ARC = `M${(MIDDLE.x - HALF_CUT).toFixed(1)} ${EDGE}A${RADIUS} ${RADIUS} 0 1 1 ${(MIDDLE.x + HALF_CUT).toFixed(1)} ${EDGE}`;
+
+/** A short line for each five km/h, as one path. */
+function marks(): string {
+  const lines: string[] = [];
+  for (let at = 0; at <= 10; at++) {
+    // From the lower left, over the top, to the lower right.
+    const angle = Math.PI - BELOW + (at / 10) * (Math.PI + 2 * BELOW);
+    const [x, y] = [Math.cos(angle), Math.sin(angle)];
+    lines.push(`M${(MIDDLE.x + 84 * x).toFixed(1)} ${(MIDDLE.y + 84 * y).toFixed(1)}L${(MIDDLE.x + 79 * x).toFixed(1)} ${(MIDDLE.y + 79 * y).toFixed(1)}`);
+  }
+  return lines.join('');
+}
+
+/** How fast the bike goes. */
+export function Speed() {
+  return (
+    <section class="card" role="meter" aria-label="Speed" aria-valuemin="0" aria-valuemax={FASTEST} aria-valuenow={Math.round(ride.speed)}>
+      <svg class="dial" viewBox="0 0 240 132" fill="none">
+        <path class="rest" d={ARC} stroke-width="8" />
+        <path class="marks" d={marks()} stroke-width="1.500" />
+        <path class="full" d={ARC} stroke-width="8" stroke-dasharray={AROUND} stroke-dashoffset={AROUND * (1 - ride.speed / FASTEST)} style="transition: stroke-dashoffset {EVERY}ms linear;" />
+      </svg>
+      <div class="number">
+        <span class="speed">Math.round(ride.speed)</span>
+        <span class="unit">"km/h"</span>
+      </div>
+      <span class="end least">"0"</span>
+      <span class="end most">FASTEST</span>
+    </section>
+  );
+}
+
+<style>
+  .card {
+    position: relative;
+    flex-shrink: 0;
+    height: 132px;
+    margin-top: -46px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 32px;
+    background-color: var(--glass);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+
+  /* It fades towards the card's lower edge. */
+  .dial {
+    position: absolute;
+    left: 50%;
+    top: 0px;
+    width: 240px;
+    margin-left: -120px;
+    -webkit-mask-image: linear-gradient(180deg, #000000 45%, rgba(0, 0, 0, 0.15) 100%);
+    mask-image: linear-gradient(180deg, #000000 45%, rgba(0, 0, 0, 0.15) 100%);
+  }
+
+  .rest { stroke: var(--accent); stroke-opacity: 0.14; }
+  .full { stroke: var(--accent); }
+  .marks { stroke: var(--soft); stroke-opacity: 0.4; }
+
+  .number {
+    position: absolute;
+    left: 0px;
+    right: 0px;
+    top: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .speed {
+    font-size: 56px;
+    line-height: 58px;
+    letter-spacing: -2px;
+    color: var(--ink);
+  }
+
+  .unit {
+    font-size: 16px;
+    line-height: 22px;
+    color: var(--soft);
+  }
+
+  .end {
+    position: absolute;
+    top: 82px;
+    width: 40px;
+    font-size: 14px;
+    line-height: 18px;
+    text-align: center;
+    color: var(--soft);
+  }
+
+  .least { left: calc(50% - 88px); }
+  .most { right: calc(50% - 88px); }
+</style>

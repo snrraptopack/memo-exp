@@ -15,6 +15,7 @@ import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Module } from '../syntax';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
+import { onlyEdited } from './editing-functions';
 
 /** The methods that edit a `Map`, `Set`, `WeakMap` or `WeakSet`, by the constructor that made it. */
 const COLLECTION_EDITS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -34,6 +35,8 @@ export function isEditRoot(module: Module, identifier: Node): boolean {
     target = parent;
     parent = module.parentOf(target);
   }
+  // `Object.assign(root, …)`, `Object.assign(root.a, …)`: a function of the language that edits what it is given first.
+  if (is.CallExpression(parent) && parent.callee !== target) return onlyEdited(module, parent) === target;
   if (target === identifier) return false;
 
   // `root.a = value`: a plain store reads nothing it replaces.

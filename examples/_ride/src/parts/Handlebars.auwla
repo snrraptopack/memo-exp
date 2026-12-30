@@ -1,0 +1,139 @@
+import { ride } from '../ride';
+
+/** The left half of the bars: cables, the white bar, the brake and the grip. The right half is the same one, turned over. */
+function Half() {
+  return (
+    <g fill="none" stroke-linecap="round">
+      <path d="M152 150C116 160 112 214 158 232" stroke="#f0512d" stroke-width="5" />
+      <path d="M160 160C132 172 134 220 164 236" stroke="#17181b" stroke-width="6" />
+      <path d="M104 88C122 58 146 60 166 84" stroke="#17181b" stroke-width="3.500" />
+      <path d="M100 92C124 72 142 76 164 104" stroke="#26282d" stroke-width="3" />
+
+      // The brake: its lever, and what holds it.
+      <path d="M100 82C76 66 48 62 14 68" stroke="#17181b" stroke-width="8" />
+      <path d="M98 79C76 64 48 60 18 65" stroke="#4a4d55" stroke-width="2" />
+      <rect x="86" y="72" width="34" height="26" rx="8" fill="#1f2125" transform="rotate(14 103 85)" />
+      <circle cx="104" cy="85" r="5" fill="#4a4d55" />
+
+      // The bar.
+      <path d="M96 134C124 122 146 118 186 124" stroke="url(#bar)" stroke-width="32" />
+      <path d="M100 122C126 110 146 107 176 111" stroke="#ffffff" stroke-width="5" />
+
+      // The grip, with its ribs, between two rings.
+      <path d="M88 136L-24 172" stroke="#17181b" stroke-width="38" />
+      <path d="M78 139L-24 172" stroke="#34373d" stroke-width="32" stroke-linecap="butt" stroke-dasharray="2.500 4.500" />
+      <path d="M78 128L-24 161" stroke="#5a5e67" stroke-opacity="0.45" stroke-width="5" />
+      <path d="M88 118L99 151" stroke="#f0512d" stroke-width="13" stroke-linecap="butt" />
+      <path d="M75 122L86 155" stroke="#c23a18" stroke-width="5" stroke-linecap="butt" />
+      <circle cx="98" cy="158" r="7" fill="#1f2125" />
+    </g>
+  );
+}
+
+/**
+ * What the rider sees of the bike: its bars, and the screen between them with the speed. They come with a turn, after the
+ * bike's own (`turn-away`, in Hero), and stay for as long as the ride lasts, whichever page is shown.
+ */
+export function Handlebars() {
+  return (
+    <div class="bars {ride.leaving || ride.shown ? 'here' : ''}" aria-hidden={!ride.shown}>
+      <svg class="drawn" viewBox="0 0 400 236" role="img" aria-label="The bars of the bike">
+        <defs>
+          <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff" />
+            <stop offset="0.5" stop-color="#eceef1" />
+            <stop offset="1" stop-color="#b3b8c1" />
+          </linearGradient>
+          <linearGradient id="head" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#c3c8d0" />
+            <stop offset="0.25" stop-color="#ffffff" />
+            <stop offset="0.75" stop-color="#f6f7f9" />
+            <stop offset="1" stop-color="#bcc1ca" />
+          </linearGradient>
+          <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#3a3e47" />
+            <stop offset="1" stop-color="#15161a" />
+          </linearGradient>
+        </defs>
+
+        <g transform="rotate(-3 200 120)">
+          <Half />
+          <g transform="translate(400 0) scale(-1 1)"><Half /></g>
+
+          // The head of the frame, with its lamp and the button that starts the bike.
+          <path d="M150 116L250 116Q244 160 240 250L160 250Q156 160 150 116z" fill="url(#head)" />
+          <path d="M182 178L218 178" fill="none" stroke="#f0512d" stroke-width="7" stroke-linecap="round" />
+          <circle cx="200" cy="212" r="18" fill="#f0512d" />
+          <circle cx="200" cy="212" r="18" fill="none" stroke="#c23a18" stroke-width="2" />
+
+          // The screen.
+          <rect x="146" y="26" width="108" height="132" rx="26" fill="#0c0d0f" />
+          <rect x="152" y="32" width="96" height="120" rx="21" fill="url(#screen)" />
+          <path d="M218 120A34 34 0 1 1 232 92" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="5" stroke-linecap="round" />
+          <path d="M184 122A34 34 0 0 1 184 62" fill="none" stroke="#f0512d" stroke-width="5" stroke-linecap="round" />
+          <path d="M182 140L218 140" fill="none" stroke="#f0512d" stroke-width="4" stroke-linecap="round" />
+        </g>
+      </svg>
+      <div class="tells">
+        <span class="speed">Math.round(ride.speed)</span>
+        <span class="unit">"km/h"</span>
+      </div>
+    </div>
+  );
+}
+
+<style>
+  /* From one side of the screen to the other under the top of the page, and gone before the cards below it begin. */
+  .bars {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 68px);
+    left: 0px;
+    right: 0px;
+    opacity: 0;
+    transform-origin: 50% 45%;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(180deg, #000000 74%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000000 74%, transparent 100%);
+  }
+
+  /* From its edge on, as the bike is out of sight, until it stands. */
+  .bars.here {
+    animation: turn-to 620ms cubic-bezier(0.1, 0.5, 0.3, 1) 700ms forwards;
+  }
+
+  .drawn {
+    display: block;
+    width: 100%;
+  }
+
+  .tells {
+    position: absolute;
+    left: 0px;
+    right: 0px;
+    top: 30%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transform: rotate(-3deg);
+  }
+
+  .speed {
+    font-size: 24px;
+    line-height: 26px;
+    font-weight: 500;
+    color: #ffffff;
+  }
+
+  .unit {
+    font-size: 9px;
+    line-height: 11px;
+    color: rgba(255, 255, 255, 0.7);
+  }
+</style>
+
+<style global>
+  @keyframes turn-to {
+    0% { opacity: 1; transform: scale(0.8) rotateY(-90deg); }
+    100% { opacity: 1; transform: scale(1) rotateY(0deg); }
+  }
+</style>

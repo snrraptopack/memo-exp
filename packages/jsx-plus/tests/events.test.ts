@@ -108,6 +108,13 @@ describe('@event normalization and mappings', () => {
     expect(withDataRef.code).toContain('ref={_$aw_ev_on<"input", "input">("input"');
   });
 
+  it('keeps an authored ref beside events and a bind that need nothing at runtime', () => {
+    expect(normalize('<button ref=el @click={save()} />').code).toContain('ref={el} onClick={');
+    expect(normalize('<button @click.prevent={save()} ref=(el) />').code).toContain('ref={(el)}');
+    expect(normalize('<input ref=el bind={name} />').code).toContain('ref={el} value={');
+    expect(normalize('<input ref=el bind={name} @input={go()} />').code).toContain('ref={el} ');
+  });
+
   it('reports actionable diagnostics JPX1016 through JPX1019 at exact authored spans', () => {
     const errors = [
       ['<button @={save()} />', 'JPX1016', '@'],
@@ -861,5 +868,24 @@ describe('@event execution through @auwla/compiler', () => {
     expect(scopeOf('click')).toContain('entity.other.attribute-name.event.auwla');
     expect(scopeOf('prevent')).toContain('support.type.modifier.auwla');
     expect(scopeOf('debounce')).toContain('entity.name.function.modifier.auwla');
+  });
+});
+
+describe('a change given to onClick', () => {
+  const page = (button: string) => `export function App() {
+  let open = false;
+  return <main>${button}<p>open</p></main>;
+}`;
+
+  it('is refused at its place, with the @event that takes it', () => {
+    expect(() => compile(page('<button onClick={open = !open}>"Menu"</button>'))).toThrow('(./App.auwla:3:33)');
+    expect(() => compile(page('<button onClick={open = !open}>"Menu"</button>')))
+      .toThrow('Fix: Write it as `@click={open = !open}`, or put it in a function.');
+    expect(() => compile(page('<button onClick=(open = !open)>"Menu"</button>'))).toThrow('[AW-C004]');
+  });
+
+  it('is what @click takes', () => {
+    expect(() => compile(page('<button @click={open = !open}>"Menu"</button>'))).not.toThrow();
+    expect(() => compile(page('<button onClick={() => { open = !open; }}>"Menu"</button>'))).not.toThrow();
   });
 });

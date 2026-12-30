@@ -1,0 +1,264 @@
+import { reloadData } from '@auwla/data';
+import { navigate } from '@auwla/router';
+import { signIn, signUp } from '#server-functions';
+import { Icon } from '../components/Icon.auwla';
+
+/** Sign in, or create an account. */
+export function AuthScreen() {
+  let mode: 'signin' | 'signup' = 'signin';
+  let showPassword = false;
+
+  const form = $forms(async (fields: FormData) => {
+    const handle = String(fields.get('handle') ?? '');
+    const password = String(fields.get('password') ?? '');
+    if (mode === 'signup') {
+      await signUp({ handle, password, name: String(fields.get('name') ?? '') });
+    } else {
+      await signIn({ handle, password });
+    }
+    // Data on the page belonged to nobody; load it again as the signed-in person.
+    reloadData();
+    navigate('/', { replace: true });
+    return true;
+  });
+
+  function switchMode() {
+    mode = mode === 'signin' ? 'signup' : 'signin';
+  }
+
+  function togglePassword() {
+    showPassword = !showPassword;
+  }
+
+  return (
+    <main class="auth">
+      <section class="brand">
+        <div class="logo"><Icon name="chat" size={28} stroke={2.2} /></div>
+        <h1>"Kasa"</h1>
+        <p class="tagline">"Talk freely. Messages, voice & video calls, groups and stories — live on every device."</p>
+        <ul class="perks">
+          <li><span class="perk-icon"><Icon name="sparkle" size={18} /></span>"Real-time chat with typing, read receipts and reactions"</li>
+          <li><span class="perk-icon"><Icon name="video" size={18} /></span>"Free HD voice and video calls, browser to browser"</li>
+          <li><span class="perk-icon"><Icon name="status" size={18} /></span>"Stories that disappear after 24 hours"</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>mode === 'signin' ? "Welcome back" : "Create your account"</h2>
+        <p class="muted-text">mode === 'signin' ? "Sign in with your username." : "Pick a username people can find you by."</p>
+
+        <form onSubmit=(form.submit) novalidate>
+          if (mode === 'signup') {
+            <label class="label">
+              <span>"Your name"</span>
+              <input class="field" name="name" autocomplete="name" placeholder="Ama Mensah" maxlength={40} required />
+            </label>
+          }
+
+          <label class="label">
+            <span>"Username"</span>
+            <span class="with-prefix">
+              <span class="prefix">"@"</span>
+              <input
+                class="field"
+                name="handle"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck={false}
+                placeholder="ama"
+                maxlength={21}
+                required
+              />
+            </span>
+          </label>
+
+          <label class="label">
+            <span>"Password"</span>
+            <span class="with-action">
+              <input
+                class="field"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                placeholder={mode === 'signin' ? 'Your password' : 'At least 6 characters'}
+                required
+              />
+              <button type="button" class="icon-button" onClick=togglePassword aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                <Icon name={showPassword ? 'lock' : 'eye'} size={18} />
+              </button>
+            </span>
+          </label>
+
+          for (const failure of form.errors) {
+            <p class="error-text" role="alert">failure.message</p>
+          }
+
+          <button class="button submit" type="submit" disabled={form.pending}>
+            if (form.pending) {
+              "One moment…"
+            } else if (mode === 'signin') {
+              "Sign in"
+            } else {
+              "Create account"
+            }
+          </button>
+        </form>
+
+        <p class="switch">
+          mode === 'signin' ? "New to Kasa? " : "Already have an account? "
+          <button type="button" onClick=switchMode>mode === 'signin' ? "Create an account" : "Sign in"</button>
+        </p>
+      </section>
+    </main>
+  );
+}
+
+<style>
+  .auth {
+    min-height: 100%;
+    height: 100%;
+    overflow: auto;
+    display: grid;
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 28px;
+    padding: 28px 18px;
+    background:
+      radial-gradient(1200px 600px at 10% -10%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 60%),
+      radial-gradient(900px 500px at 110% 110%, color-mix(in srgb, #a855f7 22%, transparent), transparent 60%),
+      var(--bg);
+
+    @900 {
+      grid-template-columns: minmax(0, 460px) 420px;
+      justify-content: center;
+      align-items: center;
+      gap: 72px;
+    }
+  }
+
+  .brand {
+    max-width: 460px;
+  }
+
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 18px;
+    color: white;
+    background: linear-gradient(135deg, #4f86ff, #2148d8);
+    box-shadow: 0 12px 30px rgb(47 107 255 / 0.35);
+  }
+
+  h1 {
+    margin: 18px 0 6px;
+    font-size: 40px @900:56px;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+
+  .tagline {
+    margin: 0;
+    font-size: 17px @900:19px;
+    color: var(--ink-2);
+  }
+
+  .perks {
+    display: none @900:grid;
+    gap: 12px;
+    margin: 28px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ink-2);
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .perk-icon {
+      color: var(--accent);
+    }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 28px 24px;
+    box-shadow: var(--shadow);
+    animation: slide-up 0.3s ease-out;
+    width: 100%;
+    max-width: 420px;
+    justify-self: center;
+
+    h2 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
+
+    p {
+      margin: 6px 0 0;
+    }
+  }
+
+  form {
+    display: grid;
+    gap: 14px;
+    margin-top: 22px;
+  }
+
+  .label {
+    display: grid;
+    gap: 6px;
+    font-size: 0.9em;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+
+  .with-prefix,
+  .with-action {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .with-prefix .field {
+    padding-left: 32px;
+  }
+
+  .prefix {
+    position: absolute;
+    left: 14px;
+    color: var(--ink-3);
+    font-weight: 600;
+  }
+
+  .with-action .field {
+    padding-right: 48px;
+  }
+
+  .with-action .icon-button {
+    position: absolute;
+    right: 3px;
+  }
+
+  .submit {
+    height: 48px;
+    margin-top: 6px;
+    font-size: 1.02em;
+  }
+
+  .switch {
+    text-align: center;
+    color: var(--ink-3);
+
+    button {
+      color: var(--accent);
+      font-weight: 650;
+    }
+  }
+</style>

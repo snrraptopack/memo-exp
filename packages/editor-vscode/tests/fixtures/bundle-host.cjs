@@ -185,7 +185,7 @@ async function run() {
     for (const listener of changeListeners) listener({ document });
     await complete(source.indexOf('"absent"') + 1);
     const problem = problems.find(problem => problem.code === 'CSS3001');
-    assert.ok(problem.message.includes('No named style "absent"'));
+    assert.ok(problem.message.includes('has no named style "absent"'));
     assert.deepEqual(problem.range.start, document.positionAt(source.indexOf('absent')));
     source = source.replace('"absent"', '"card-look"');
     document.version++;

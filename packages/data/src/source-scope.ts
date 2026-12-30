@@ -1,5 +1,8 @@
 /** Source creation borrows the compiler's existing execution and cleanup owners. */
-import { cleanupSites, createComputation, currentBuildFrame, getExtensionStore, type BuildFrame } from '@auwla/runtime';
+import {
+  cleanupSites, createComputation, currentBuildFrame, getExtensionStore, isEffectInvocation, type BuildFrame,
+} from '@auwla/runtime';
+import { askingFor } from './asking';
 import { moduleSourceAdapter } from './resource-adapters';
 import { isResolvedSource, rebindResolvedValueFromFactory, tryResolvedValueSnapshot } from './transparent';
 import { disposeFetchResource, isFetchResource } from './resource';
@@ -13,13 +16,22 @@ interface SourceOwner {
   firstSite: string | null;
   firstBinding: RetainedSource | null;
   bindings: Map<string, RetainedSource> | null;
+  /** The declaration whose value is being made now, if one is (`declaredValue`). */
+  declaring: Declaration | null;
 }
 
 const EMPTY_INPUTS: readonly unknown[] = [];
 
-interface RetainedSource {
+/** A declaration that names a request. */
+export interface Declaration {
+  /** Who asks for the requests that its value needs, until it has the value (`askSource`). */
+  asker: object | undefined;
+}
+
+interface RetainedSource extends Declaration {
   value: unknown;
-  inputs: readonly unknown[];
+  /** Null until it has a value. */
+  inputs: readonly unknown[] | null;
   readonly computation: ReturnType<typeof createComputation>;
 }
 
@@ -30,10 +42,35 @@ function ownerOf(frameOwner: object): SourceOwner | undefined {
   return (frameOwner as OwnedFrameOwner)[SOURCE_OWNER];
 }
 
-export function setSourceOwner(frameOwner: object, owner: SourceOwner): void {
+function setOwner(frameOwner: object, owner: SourceOwner): void {
   (frameOwner as OwnedFrameOwner)[SOURCE_OWNER] = owner;
 }
-const setOwner = setSourceOwner;
+
+function createOwner(id: string | null, isText: boolean): SourceOwner {
+  return {
+    id,
+    isText,
+    firstSource: null,
+    sources: null,
+    firstSite: null,
+    firstBinding: null,
+    bindings: null,
+    declaring: null,
+  };
+}
+
+/** The owner of the innermost frame that has one: the component whose setup or update runs, or the module. */
+function currentOwner(): SourceOwner | undefined {
+  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
+    const owner = ownerOf(frame.owner);
+
+    if (owner !== undefined) {
+      return owner;
+    }
+  }
+
+  return undefined;
+}
 
 function entityOwners(): Map<string, SourceOwner> {
   return getExtensionStore('aw:source-owners', () => new Map());
@@ -44,15 +81,7 @@ export function ownSourceFrame(frame: BuildFrame, owner: string | null): void {
   frame.sourceOwned = true;
   if (ownerOf(frame.owner) === undefined) {
     const isText = frame.store.runtime?.state.text !== undefined;
-    const created: SourceOwner = {
-      id: owner,
-      isText,
-      firstSource: null,
-      sources: null,
-      firstSite: null,
-      firstBinding: null,
-      bindings: null,
-    };
+    const created = createOwner(owner, isText);
 
     setOwner(frame.owner, created);
 
@@ -93,17 +122,36 @@ export function currentSourceFrame(): BuildFrame | null {
   return null;
 }
 
+/**
+ * The value a declaration gives its name. Making it can stop at a request it needs and that has no data yet
+ * (`$fetch('/user/' + me().id)`), which throws or gives a waiting marker, and is tried again after the answer. Until it has
+ * its request, what it asked for on the way is kept for the next try. From then on the request is its own: it moves it to
+ * another address when its inputs change.
+ */
+function declaredValue(owner: SourceOwner, declaration: Declaration, create: () => unknown): unknown {
+  const outer = owner.declaring;
+  owner.declaring = declaration;
+  try {
+    const value = create();
+    if (isResolvedSource(value)) declaration.asker = undefined;
+    return value;
+  } finally {
+    owner.declaring = outer;
+  }
+}
+
+/** `declaredValue` for a module's declaration, made in `frame`: no component owns it (`describeSourceValue`). */
+export function moduleDeclaredValue(frame: BuildFrame, declaration: Declaration, create: () => unknown): unknown {
+  const owner = createOwner(null, false);
+
+  setOwner(frame.owner, owner);
+
+  return declaredValue(owner, declaration, create);
+}
+
 /** A declaration retains its holder while its request inputs change. */
 export function retainSourceValue(site: string, readInputs: () => readonly unknown[], create: () => unknown): unknown {
-  let owner: SourceOwner | undefined;
-
-  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    owner = ownerOf(frame.owner);
-
-    if (owner !== undefined) {
-      break;
-    }
-  }
+  const owner = currentOwner();
 
   if (owner === undefined) {
     return create();
@@ -128,45 +176,55 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
     inputs = copied;
   }
 
-  const previous = owner.bindings !== null
+  const known = owner.bindings !== null
     ? owner.bindings.get(site)
     : (owner.firstSite === site ? owner.firstBinding ?? undefined : undefined);
-  let same = previous !== undefined && len === previous.inputs.length;
+  let same = known !== undefined && known.inputs !== null && len === known.inputs.length;
   if (same) {
     for (let i = 0; i < len; i++) {
-      if (!Object.is(inputs[i], previous!.inputs[i])) {
+      if (!Object.is(inputs[i], known!.inputs![i])) {
         same = false;
         break;
       }
     }
   }
 
-  if (same && !previous!.computation.changed()) {
-    previous!.computation.share();
+  if (same && !known!.computation.changed()) {
+    known!.computation.share();
 
-    return previous!.value;
+    return known!.value;
   }
 
-  const retained = previous ?? { value: undefined, inputs: EMPTY_INPUTS, computation: createComputation() };
+  // Kept before it has a value, for the next try if this one stops (`declaredValue`). What it had before is not its value
+  // any more either.
+  const retained = known ?? addRetained(owner, site);
 
+  retained.inputs = null;
   retained.computation.begin();
 
-  const value = create();
+  const value = declaredValue(owner, retained, create);
 
   retained.computation.end();
   retained.computation.share();
 
-  if (previous !== undefined && isResolvedSource(previous.value) && isResolvedSource(value)
-    && !(moduleSourceAdapter?.isModuleSourceRef(previous.value)) && !(moduleSourceAdapter?.isModuleSourceRef(value))) {
-    rebindResolvedValueFromFactory(previous.value as ResolvedValue<unknown>, () => value as ResolvedValue<unknown>);
+  if (isResolvedSource(retained.value) && isResolvedSource(value)
+    && !(moduleSourceAdapter?.isModuleSourceRef(retained.value)) && !(moduleSourceAdapter?.isModuleSourceRef(value))) {
+    rebindResolvedValueFromFactory(retained.value as ResolvedValue<unknown>, () => value as ResolvedValue<unknown>);
   } else {
     retained.value = value;
   }
 
   retained.inputs = inputs;
+
+  return retained.value;
+}
+
+function addRetained(owner: SourceOwner, site: string): RetainedSource {
+  const retained: RetainedSource = { value: undefined, inputs: null, computation: createComputation(), asker: undefined };
+
   if (owner.bindings !== null) {
     owner.bindings.set(site, retained);
-  } else if (owner.firstSite === null || owner.firstSite === site) {
+  } else if (owner.firstSite === null) {
     owner.firstSite = site;
     owner.firstBinding = retained;
   } else {
@@ -175,11 +233,11 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
     owner.firstBinding = null;
   }
 
-  if (previous === undefined && owner.id !== null && !owner.isText) {
+  if (owner.id !== null && !owner.isText) {
     cleanupSites(owner.id, () => retained.computation.dispose());
   }
 
-  return retained.value;
+  return retained;
 }
 
 function attachOwnedSource(owner: SourceOwner, value: object): void {
@@ -209,23 +267,32 @@ export function captureCreatedSource<T>(create: () => T, owner?: string): T {
   return value;
 }
 
+/**
+ * A request made where it is used (`{$fetch('/me').name}`, `{$read(promise).name}`), or by a function for whoever calls it
+ * (`load(id)`). A component that runs this again gets the request it has already, its failure too (`askingFor`): the reader
+ * asks for no new try. What does is a handler, an effect or another component, and `retry`.
+ *
+ * A function called for a declaration makes that declaration's own request, which nothing else may hold (`declaredValue`).
+ */
+export function askSource<T>(create: () => T): T {
+  const owner = isEffectInvocation() ? undefined : currentOwner();
+
+  if (owner === undefined) {
+    return captureCreatedSource(create);
+  }
+
+  const { declaring } = owner;
+  const who = declaring === null ? owner : declaring.asker ??= {};
+
+  return captureCreatedSource(() => askingFor(who, create));
+}
+
 export function claimCreatedSource(value: unknown, fallback?: string): void {
   if (!isResolvedSource(value)) {
     return;
   }
 
-  for (let frame = currentBuildFrame(); frame !== null; frame = frame.previous) {
-    const owner = ownerOf(frame.owner);
-
-    if (owner === undefined) {
-      continue;
-    }
-
-    attachOwnedSource(owner, value as object);
-    return;
-  }
-
-  const owner = fallback === undefined ? undefined : entityOwners().get(fallback);
+  const owner = currentOwner() ?? (fallback === undefined ? undefined : entityOwners().get(fallback));
 
   if (owner !== undefined) {
     attachOwnedSource(owner, value as object);
