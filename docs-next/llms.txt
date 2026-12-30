@@ -57,6 +57,16 @@ Important for code generation:
 - [Cloudflare Workers](targets/cloudflare.md): `cloudflare.config.ts`, typed D1/R2/KV bindings, services, media streaming, WebSocket rooms and Wrangler migration.
 - [Vercel](targets/vercel.md): `vercel-bun` and `vercel-node`, `.vercel/output`, `waitUntil`, live stream rotation and Fluid compute WebSockets.
 
+## Native
+
+- [Native overview](native/README.md): write once for web, desktop and Android with `universal: true` and compile with one command (`auwla desktop`, `auwla android`, `auwla phone`).
+- [HTML, styling, forms, media and motion](native/ui-and-styling.md): standard HTML & modern CSS on native, forms/keyboards, `<dialog>` sheets, `@click.outside` & `@pointer*` swipe gestures, scrolling & `onRefresh`, `<canvas>`/`<svg>`, safe areas, fonts, `<Transition>` and accessibility.
+- [Routing, data, server and storage](native/routing-and-data.md): routes, kept-alive pages, server URL resolution, `$routed` vs `<Group>`, `keepData`, live WebSockets, persistent cookies, `localStorage` and `Intl`.
+- [Device and native APIs](native/device-apis.md): standard Web device APIs (`share`, `clipboard`, `geolocation`, `vibrate`, `Notification`, `permissions`), `@auwla/universal/files`, `@auwla/universal/unlock`, `@auwla/universal/permissions`, auto-permissions and `.native.ts` files.
+- [Web APIs, DOM and npm packages](native/web-apis-and-packages.md): the few unavailable Web APIs, DOM measurement & `ResizeObserver` nuances, npm packages and mobile performance tips.
+- [Running and publishing](native/running-and-publishing.md): desktop windows and `<head>` menus, Android USB setup, `--watch` live reload, emulator, Lynx Explorer and Play Store signing.
+- [Configuration, CLI and troubleshooting](native/config-and-cli.md): `native.config.ts` (`defineNative`), native CLI flags, current limits and debugging.
+
 ## Reference
 
 - [Runtime](reference/runtime.md): `@auwla/runtime`, `mount` and what compiled code runs on.

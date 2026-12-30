@@ -14,9 +14,12 @@ auwla [command] [--config path] [--root path] [--port number]
 | Command | What it does |
 | --- | --- |
 | `dev` | Starts the development server with hot updates. The default when no command is given |
-| `build` | Builds the app into `dist/`: the browser files, plus the server if there is one |
+| `build` | Builds the app into `dist/`: the browser files, plus the server if there is one (and `dist/native/app.bundle` when `universal: true`) |
 | `types` | Writes the generated type files into `.auwla/` without building |
 | `package` | Packages an Auwla library for publishing. See [Publishing packages](../packages.md) |
+| `desktop` | Builds and opens the native app in a desktop window. See [Running & publishing](../native/running-and-publishing.md) |
+| `android` | Builds, installs, and launches the Android app (`--watch`, `--release`, `--server`, `--log-network`). See [Native CLI](../native/config-and-cli.md#native-cli-commands) |
+| `phone` | Serves the native bundle over Wi-Fi with a QR code for Lynx Explorer (`--ip`, `--log-network`). See [Lynx Explorer](../native/running-and-publishing.md#quick-phone-preview-with-lynx-explorer-npx-auwla-phone) |
 
 `dev` runs on the runtime set in the Vite plugin's `runtime` option: Bun, Node, or
 Cloudflare's local runtime. Apps without a server run on Node.

@@ -26,6 +26,7 @@ The plugin is also exported by name: `import { auwla } from '@auwla/vite'`.
 | `languages` | `SourceLanguage[]` | | Extra source languages besides `.auwla`, which is built in |
 | `runtimePath` | `string` | `'@auwla/runtime'` | Where compiled code imports the runtime from |
 | `budget` | `{ initial?, route?, routes? }` | | The most JavaScript, gzipped, the first page or a route may load. A build that loads more fails. See [Build report](#build-report) |
+| `universal` | `boolean` | `false` | Enables the native build (`@auwla/universal`), writing `dist/native/app.bundle` alongside your web build. See [Native apps](../native/README.md) |
 
 Apps with a server should also set Vite's `appType: 'custom'`.
 
