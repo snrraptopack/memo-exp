@@ -75,6 +75,7 @@ import { clipStyle, keepClip, type Clip } from '../layout/clips';
 import { keepContainer } from '../layout/containers';
 import { isApart, liftsOver, placesDiffer, type ApartBox } from '../layout/apart';
 import { ratioStyle, type FilledGrid, type RatioBox } from '../layout/measured';
+import { letIn } from '../layout/out-of-sight';
 import { addPageScroller, HOLDS_LAYERS } from '../layout/page-scroll';
 import { levelMayDiffer, levelsArrived, mayBeLayer } from '../layout/piles';
 import type { Room } from '../layout/rooms';
@@ -489,6 +490,8 @@ export class NativeNode extends TagMembers {
   declare stood: Stood | undefined;
   /** The room of the rows before this one that are not made, or before the text that ends a list (`far-rows.ts`). */
   declare gap: FarGap | undefined;
+  /** Its Lynx element, where Lynx passes over that as it looks for what the mouse is over: it is out of sight (`out-of-sight.ts`). */
+  declare leftOut: ElementRef | undefined;
   /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing. */
   declare sticky: StickyBox | undefined;
   /** For one that is `position: absolute` and stands by more than the box it is in (`apart.ts`). */
@@ -589,6 +592,7 @@ export class NativeNode extends TagMembers {
     every.stood = undefined;
     every.wasEmpty = undefined;
     every.gap = undefined;
+    every.leftOut = undefined;
     every.isPage = false;
     every.isShape = false;
     every.inert = false;
@@ -1436,6 +1440,9 @@ export class NativeNode extends TagMembers {
     pageChanged();
     if (this.holdsShapes) {
       redraw(this);
+    }
+    if (node.leftOut !== undefined) {
+      letIn(node);
     }
     // It may stand in a line of its own (`flow.ts`). And a new one nowhere, but for one straight on the page.
     const holder = node.outerElement === undefined ? undefined : this.isPage ? this.scroller : node.bare === 0 ? this.flow?.holderOf(node.outerElement) : undefined;

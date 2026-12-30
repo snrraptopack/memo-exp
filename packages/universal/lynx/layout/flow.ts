@@ -33,6 +33,7 @@ import { isPulled, pullAround } from '../../elements/refresh/refresh';
 import type { RowShares } from '../../src/css/css-rows';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
+import { isPhone } from '../platform';
 import { classesForThoseAfter, countsForThoseAfter, generatesByPlace, hasRooms, hintsOf, notesSides, selectedPlaces, selectsSiblings, styleNotesVersion, type Hints } from '../styles/style-notes';
 import { beforeFlush, layOutBeforeFlush, takeOut } from '../tree/flush';
 import { noteTaken, putIn } from '../tree/moved-elements';
@@ -42,6 +43,7 @@ import { countForFirstLook, isGrowing, isWhole, placeRestOf, type GrowingBox } f
 import { boxChangedLayer, keepOver } from './fixed';
 import { overAll } from '../styles/over-all';
 import { fillColumns, keepRatio } from './measured';
+import { MANY_TO_SEARCH, OutOfSight } from './out-of-sight';
 import { keepParts, keepTracks } from './rooms';
 import { rowClasses } from './row-shares';
 import { scrollerPads, type ScrollerPads } from './scroller-pads';
@@ -79,7 +81,7 @@ interface Placed {
 
 /** How a child stands in the box it is in: it shows nothing, or it is out of the line, or a part of that, or a box by itself. */
 const OFF = 0;
-const OUT = 1;
+export const OUT = 1;
 const IN_LINE = 2;
 const ALONE = 3;
 
@@ -228,6 +230,8 @@ export class Flow implements GrowingBox {
   declare private apart: readonly NativeNode[];
   /** Whether the children get their places right now, which may well change what the next one gets (`markPlaces`). */
   declare private marking: boolean;
+  /** Which of many children are out of sight, on the desktop. */
+  declare private outOfSight: OutOfSight | undefined;
 
   static startAlike(): void {
     const every = Flow.prototype;
@@ -253,6 +257,7 @@ export class Flow implements GrowingBox {
     every.pads = undefined;
     every.apart = NOBODY;
     every.marking = false;
+    every.outOfSight = undefined;
   }
 
   constructor(private readonly node: NativeNode, initialWords = false) {
@@ -418,10 +423,12 @@ export class Flow implements GrowingBox {
     isWhole(this);
     dirtyFlows.delete(this);
     this.changed = false;
+    this.outOfSight?.rest();
   }
 
   /** It is back in the page: do what was still to be done as it left, such as the rest of a list. */
   comeBack(): void {
+    this.outOfSight?.comeBack();
     if (this.unfinished) {
       this.unfinished = false;
       this.update();
@@ -541,7 +548,18 @@ export class Flow implements GrowingBox {
     if (shown.length >= MANY && !hasApart && rows === undefined) {
       this.notePlain(childNodes, shown, flex);
     }
+    this.noteOutOfSight(shown.length);
     this.lookedAtAll();
+  }
+
+  /** Have the children that are out of sight not searched for what the mouse is over, where there are `count` and that is many. */
+  private noteOutOfSight(count: number): void {
+    if (count >= MANY_TO_SEARCH && this.holdsGaps && !isPhone()) {
+      (this.outOfSight ??= new OutOfSight(this.node)).follow(count);
+    } else if (this.outOfSight !== undefined) {
+      this.outOfSight.end();
+      this.outOfSight = undefined;
+    }
   }
 
   /** What was heard of single children while all of them were looked at is worked in already. */
@@ -798,6 +816,7 @@ export class Flow implements GrowingBox {
     }
     this.wanted = placed;
     this.placeAll();
+    this.noteOutOfSight(count);
     this.lookedAtAll();
     return true;
   }

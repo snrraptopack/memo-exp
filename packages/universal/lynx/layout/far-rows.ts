@@ -27,14 +27,13 @@ import {
 } from '@auwla/runtime/client';
 import { whenStill } from '../pages/still';
 import { afterDrawing } from '../tree/after-drawing';
-import { ancestorsOf } from '../tree/ancestors';
 import { afterFlush, flushPage, pageChanged } from '../tree/flush';
 import { placeNow, type Place } from '../tree/measure';
 import { offMoves, onMoves } from '../tree/moves';
 import type { NativeNode } from '../tree/native-tree';
 import { scrollingOf } from '../tree/scrolling';
-import { windowSize } from '../window/device';
 import { pageScrollTop, scrollPageTo } from './page-scroll';
+import { scrollerOf, seenIn, type Seen } from './seen';
 
 /** A node as the runtime knows it: here it is a `NativeNode`. */
 type PageNode = NonNullable<RowGap['before']>;
@@ -483,16 +482,13 @@ export class FarRows implements ListWindow {
 
   /** What scrolls it, unless that is the page. */
   private scroller(): NativeNode | undefined {
-    return ancestorsOf(this.place).find((node) => node.flow?.scrolls === 'y');
+    return scrollerOf(this.place.parentNode!);
   }
 
   /** The part of the window where it can be seen. Undefined where there is none. */
   private seen(ahead: number): Seen | undefined {
-    const scroller = this.scroller();
-    const at = scroller?.outerElement === undefined ? undefined : placeNow(scroller.outerElement);
-    const { height } = windowSize();
-    const seen = at === undefined ? { top: 0, bottom: height } : { top: Math.max(0, at.top), bottom: Math.min(height, at.top + at.height) };
-    return seen.bottom > seen.top ? { top: seen.top + ahead, bottom: seen.bottom + ahead } : undefined;
+    const seen = seenIn(this.scroller());
+    return seen === undefined ? undefined : { top: seen.top + ahead, bottom: seen.bottom + ahead };
   }
 
   /** Whether one of the rows holds what would be lost if it were made again, or would be seen leaving (`leave`). */
@@ -513,12 +509,6 @@ export class FarRows implements ListWindow {
       }
     }), REST_AFTER);
   }
-}
-
-/** The part of the window that a list is seen in. */
-interface Seen {
-  readonly top: number;
-  readonly bottom: number;
 }
 
 /** An edge of a row that is to be `at` this height of the window. Without a `node`, of the first or the last row there is. */

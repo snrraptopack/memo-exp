@@ -35,6 +35,7 @@ On Google's emulator a chat of 1,500 messages opens at its last one after 0.9 s,
 | Rows with state, and stored JSX | [render-value.ts](../packages/runtime/src/render-value.ts): a row that was made stays, so there may be several runs |
 | Which rows are near, and the room of the others | [far-rows.ts](../packages/universal/lynx/layout/far-rows.ts) |
 | Putting a new row among hundreds | `settleTouched` in [flow.ts](../packages/universal/lynx/layout/flow.ts) |
+| Which rows Lynx searches for what the mouse is over | [out-of-sight.ts](../packages/universal/lynx/layout/out-of-sight.ts) |
 
 ## How it goes
 
@@ -78,10 +79,32 @@ at everything.
 This goes by the children the list has, not by what the app's CSS asks for elsewhere. All of them are looked at where a child gives something
 to those after it (`.day + .row`), and where they are of several tags and a rule goes by the place among one tag (`:first-of-type`).
 
+### What is out of sight is not searched for the mouse
+
+The desktop's Lynx looks for what the mouse is over about three times at each turn of the wheel, and once more in each frame. It goes into
+every element of the page, wherever that is, as the content of an HTML element may stand out past its edge (`overflow: visible`). A chat
+with 120 messages has 4,200 elements, and each turn of the wheel took 35 ms. The next frame waits until every turn so far has had its
+answer: the chat stood still for one to two seconds, and then it was at its end. No profile of the page's own code shows any of this.
+
+Lynx passes over an element with `user-interaction-enabled: false`, and over all that is in it. So a box with 24 children or more, one below
+the other, says that of the children that are more than half a window away from what is seen, and takes it back before the reader comes to
+them. Only the mouse asks for it, so an app cannot tell. On the PC above, with all 120 messages made and 60 turns of the wheel:
+
+| | Before | Now |
+| --- | --- | --- |
+| The longest frame, down | 2,275 ms | 43 ms |
+| The longest frame, up | 1,488 ms | 50 ms |
+| A frame on average | 43 to 226 ms | 21 ms |
+
+Where the children turn out to stand in no order, as in a wall of pictures that the app puts in place itself, all of them are searched as
+before. A phone looks once, as the finger comes down, so it has none of this.
+
 ## To look at when you change it
 
 - `packages/runtime/tests/list-window.test.ts`: both kinds of rows, with random edits and windows.
 - `packages/universal/tests/lynx/far-rows.test.ts`: scrolling, jumps, chats, grids, forms.
+- `packages/universal/tests/lynx/out-of-sight.test.ts`: searches the page as Lynx does, and compares what the mouse finds with a search of all.
+  Both are on the page of `laid-out-page.ts`, which lays its boxes out one below the other.
 - On a real screen: a chat that opens at its end, older messages added above, scrolling back up fast, a grid of pictures. An empty box that
   is seen for a frame shows in no test.
 

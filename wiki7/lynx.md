@@ -806,6 +806,11 @@ go 32 ms later. Kasa's list of people showed after 0.95 s in place of 1.75, and 
 as long as before or a little longer. Many small steps were tried and were worse: Lynx lays out the whole page again for each. A list
 whose scrolling the app listens to gets all its rows at once, as a chat opens at its end.
 
+**On the desktop, each element of the page costs 2.4 µs at each move of the mouse, and three times that at each turn of the wheel**, wherever it
+is: Lynx looks through all of them for the one under the mouse, before it draws the next frame. This is C++ on the page's own thread, so a
+timer around our functions shows nothing, and a page that freezes while none of our code runs is likely to be this. A long box has the
+children that are out of sight passed over ([long-lists.md](long-lists.md#what-is-out-of-sight-is-not-searched-for-the-mouse)).
+
 **A touch made while the page is still busy with the one before is left out** (`MainActivity.dispatchTouchEvent`). Android keeps them and gives them all
 afterwards, so an emoji button pressed three times opened, closed and opened its panel, with a stop of seconds each time. In a report of
 22 December 2026 the screen stood still for 18 s this way.
