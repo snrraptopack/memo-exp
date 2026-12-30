@@ -13,7 +13,7 @@
  * The framework writes attributes, never classes: `class` is the author's, and their components
  * write it again whenever its value changes.
  */
-import { sameOrigin } from './path';
+import { sameOrigin } from './path-core';
 import type { RouteNavigationLocation } from './types';
 
 export interface WaitingOptions {

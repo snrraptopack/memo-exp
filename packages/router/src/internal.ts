@@ -4,7 +4,7 @@ import { enableGeneralNavigation } from './general-navigation';
 import { enableRouteSnapshots } from './snapshot-controls';
 import { readRouteRegion, readRouteSwitch, trackRouteRead } from './route-reads';
 import { createPreparedRouteMatcher, type PreparedRouteEntry } from './prepared-matcher';
-import { ownParamNames } from './path';
+import { ownParamNames } from './path-core';
 import {
   activeRoute,
   connect as activeConnect,
@@ -101,7 +101,7 @@ export { redirectRoute } from './types';
 export { scrollRoute } from './scroll-restoration';
 export type { RouteRuntime } from './runtime';
 export { createMemoryRouteHistory } from './history';
-export { buildRoutePath } from './path';
+export { buildRoutePath } from './path-build';
 
 /** Compiler-runtime boundary. Application code should not need these calls. */
 export const connectRouter = (): (() => void) => activeConnect();

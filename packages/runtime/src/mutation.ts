@@ -1,22 +1,40 @@
 /** Native member targets and observation for opaque calls. */
 import {
   getActiveApplicationRuntime,
-  getExtensionStore,
-  onEntityDispose,
   onRuntimeCreated,
   onRuntimeDisposed,
   peekExtensionStore,
   runInApplicationRuntime,
   type ApplicationRuntime,
-  type Entity,
   type KernelState,
 } from './kernel';
 import { advanceWriteEpoch } from './write-epoch';
+import { currentClock, editedAfter, mutatedSince, mutationTime, mutationTimeOf, reuseRow, rowNeedsEvaluation, stamp } from './mutation-clock';
+import {
+  checkMutationRoots,
+  checkSharedMutationRoots,
+  detach,
+  ENTRY,
+  reaches,
+  readRoot,
+  registerSharedMutationRoots,
+  rootsOfShared,
+  sharedRoots,
+  watchMutationRoots,
+  watchSharedRoots,
+  type LinkKey,
+  type Reach,
+  type Root,
+  type RootStore,
+  type Slot,
+} from './mutation-roots';
 import { recoveryHooks } from './recovery-hooks';
-import { isRefNode } from './refs';
+import { isRefNode } from './ref-queue';
 import { isHandle } from './handles';
 import { isBuilding, isEffectInvocation } from './build-scope';
 import { tracking, untracked } from './computation';
+
+export { checkMutationRoots, checkSharedMutationRoots, registerSharedMutationRoots, watchMutationRoots, watchSharedRoots };
 
 const arrayIsArray = Array.isArray;
 const objectProto = Object.prototype;
@@ -25,131 +43,6 @@ const arrayProto = Array.prototype;
 let foreignCheckEpoch = 0;
 /** True once any touchable object has a non-plain prototype, accessor property, or Proxy target. */
 let hasForeignAccessors = false;
-
-interface Root {
-  readonly read: () => unknown;
-  readonly notify: () => void;
-  /** The notifier compiled edits through this binding call; such an edit has already notified it. */
-  readonly direct?: () => void;
-}
-
-/**
- * A root's current value, for the index: which root holds an edited object. The index is the
- * runtime's bookkeeping, not a read by the code that edits, so whatever computation is running
- * records nothing. Otherwise an effect that pushes to one array came to depend on every root the
- * walk read, such as a page's loading data source, and ran again when that data arrived.
- */
-function readRoot(root: Root): unknown {
-  return untracked(root.read);
-}
-const sharedRoots = new Set<WeakRef<object>>();
-const rootsOfShared = new WeakMap<object, readonly Root[]>();
-export function registerSharedMutationRoots(owner: object, bindings: readonly Root[]): void {
-  if (!rootsOfShared.has(owner)) sharedRoots.add(new WeakRef(owner));
-  rootsOfShared.set(owner, bindings);
-}
-/**
- * A component root, through which the index refers to it. Disposal clears
- * `root`, so an object that outlives the component does not retain its closure.
- */
-interface Slot {
-  root: Root | null;
-  readonly store: RootStore;
-  /** Reverse memberships let disposal and reindexing remove old records exactly. */
-  buckets: Set<Slot>[] | null;
-}
-
-/**
- * Component roots, indexed by the objects they reach, so a store notifies the
- * roots that hold the edited object without visiting every mounted component.
- * A component can mount one root per instance (10k rows: 10k roots).
- *
- * The index is complete for every root walked since its value last changed.
- * It may hold extras (objects a root no longer reaches), which the reach check
- * rejects. A root whose binding was reassigned has already marked its own
- * component, so it is re-checked when that component updates
- * (`checkMutationRoots`), not on every store.
- */
-interface RootStore {
-  readonly entities: Map<string, readonly Slot[]>;
-  readonly holders: WeakMap<object, Set<Slot>>;
-  /** Roots to walk before the next lookup: new, moved, or after an unknown edit. */
-  readonly unwalked: Set<Slot>;
-}
-function roots(): RootStore {
-  return getExtensionStore('aw:mutation-roots', () => ({
-    entities: new Map(), holders: new WeakMap(), unwalked: new Set(),
-  }));
-}
-function release(store: RootStore, id: string): void {
-  const slots = store.entities.get(id);
-  if (slots === undefined) return;
-  for (const slot of slots) {
-    if (slot.root !== null) {
-      reaches.delete(slot.root);
-    }
-    slot.root = null;
-    detach(slot);
-    store.unwalked.delete(slot);
-  }
-  store.entities.delete(id);
-}
-onEntityDispose((id) => {
-  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
-  if (store !== undefined) release(store, id);
-});
-
-export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): void {
-  const store = roots();
-  release(store, entity.id);
-  const slots = bindings.map((root): Slot => ({ root, store, buckets: null }));
-  store.entities.set(entity.id, slots);
-  for (const slot of slots) store.unwalked.add(slot);
-}
-
-/** Release a completed update's old graph; rebuild lazily before the next lookup. */
-export function checkMutationRoots(entity: Entity): void {
-  const store = peekExtensionStore<RootStore>('aw:mutation-roots');
-  if (store === undefined) return;
-  for (const slot of store.entities.get(entity.id) ?? []) {
-    if (slot.root === null) {
-      continue;
-    }
-    const root = slot.root;
-    const known = reaches.get(root);
-    if (known === undefined) {
-      // Opaque edits forget the reach before notifying this component.
-      // Its completed update can release the old buckets without rebuilding.
-      if (store.unwalked.has(slot)) {
-        detach(slot);
-      }
-      continue;
-    }
-    const changed = known.stale || !Object.is(known.value, readRoot(root));
-    if (slot.root !== root) {
-      continue;
-    }
-    // A set extended within the turn (`walk`) may hold objects the root dropped; it is
-    // released here like any other, so no bucket outlives the update that dropped it.
-    if (changed) {
-      // Reverse memberships must not retain buckets for historical graphs.
-      // The next lookup already knows how to rebuild an unwalked root.
-      reaches.delete(root);
-      detach(slot);
-      store.unwalked.add(slot);
-    }
-  }
-}
-
-function detach(slot: Slot): void {
-  if (slot.buckets === null) {
-    return;
-  }
-  for (const bucket of slot.buckets) {
-    bucket.delete(slot);
-  }
-  slot.buckets = null;
-}
 
 function hold(slot: Slot, object: object): void {
   // Reflection can run authored proxy traps that dispose the owner mid-walk.
@@ -174,13 +67,6 @@ function hold(slot: Slot, object: object): void {
  * asking. The authored code never asked it, so it must not fail: such an object shows no data
  * to watch, here and in `editedBelow` and `snapshot`. It stays a leaf for one object at a time.
  */
-/**
- * Where a walk found an object: the container and the key it is stored under. `ENTRY` marks a
- * Map's or Set's entry, which a key cannot name; `null`, a key the edit did not say.
- */
-const ENTRY: unique symbol = Symbol('aw:entry');
-type LinkKey = PropertyKey | typeof ENTRY | null;
-
 /** Called once per object found. Returning false skips what the object holds. */
 type Visit = (object: object, container: object | undefined, key: LinkKey) => boolean | void;
 
@@ -272,40 +158,7 @@ function arrayIndex(key: PropertyKey): boolean {
  * `EXTENSIONS_BEFORE_REBUILD` extensions the next one walks from scratch, so links
  * and memberships of objects the root no longer reaches do not pile up.
  */
-interface Reach {
-  value: unknown;
-  readonly objects: WeakSet<object>;
-  /** Where each object was last found under this root; `null` for a value the root held. */
-  readonly links: WeakMap<object, { readonly container: object; readonly key: LinkKey } | null>;
-  stale: boolean;
-  /** Accessors and sparse arrays can supply values absent from data descriptors. */
-  untracked: boolean;
-  /** Extensions since this root was last walked from scratch. */
-  extensions: number;
-}
-const reaches = new WeakMap<Root, Reach>();
 const EXTENSIONS_BEFORE_REBUILD = 16;
-
-/** Shared readers return native bindings; checking identity does not walk their data. */
-export function checkSharedMutationRoots(bindings: readonly Root[]): void {
-  for (const root of bindings) {
-    const known = reaches.get(root);
-    if (known !== undefined && !Object.is(known.value, readRoot(root))) {
-      // A reassignment can be the final action in a turn, such as clearing a
-      // list. Do not retain its previous graph until some later mutation.
-      reaches.delete(root);
-    }
-  }
-}
-
-/** Attach mutable shared roots to a `createSharedWrites` owner without coupling `shared-writes.ts` to `mutation.ts`. */
-export function watchSharedRoots(
-  owner: { attachWatched(roots: readonly Root[], checker: (watched: readonly Root[]) => void): readonly Root[] },
-  roots: readonly Root[],
-): void {
-  const watched = owner.attachWatched(roots, checkSharedMutationRoots);
-  registerSharedMutationRoots(owner, watched);
-}
 
 /** Whether a root's set can be extended to its new value instead of walked from scratch. */
 function extendable(reach: Reach | undefined): reach is Reach {
@@ -424,91 +277,7 @@ function reachesAny(objects: { has(object: object): boolean }, changed: Readonly
   return false;
 }
 
-/**
- * Every observed edit stamps the object it changed with a new time. A reader
- * that keeps the time it last looked at a value can then ask whether the value
- * changed in place since, without being notified of every edit: a component
- * whose parent passes the same `item` again updates only if `item` was edited.
- */
-let clock = 0;
-const editedAt = new WeakMap<object, number>();
-
-// Until a reader asks for the time, no reader can compare an edit with one, so
-// edits need no record. Most programs have no such reader: no props, no row cache.
-let timed = false;
-
-function stamp(object: object): void {
-  advanceWriteEpoch();
-  if (timed) editedAt.set(object, ++clock);
-}
-
-/** The time a setup is given for its own instead of now (`mutationTimeOf`). */
-let earlier: number | null = null;
-
-export function mutationTime(): number {
-  timed = true;
-  return earlier ?? clock;
-}
-
-/**
- * `mutationTime` answers `time` until this is given null: for a component whose instance is made
- * after it was printed (`text-view.ts`, `UnmadeEntry`). It looks at what it was given as of that
- * print, so its own rules find what an edit since then changed.
- */
-export function mutationTimeOf(time: number | null): void {
-  earlier = time;
-}
-
-/** Whether an observed edit since `time` changed `value` or data reachable from it. */
-export function mutatedSince(value: unknown, time: number): boolean {
-  if (time === clock || !isObject(value)) return false;
-  return editedBelow(value, time, new Set(), false);
-}
-
-/** An unreadable subtree rules out advancing a cached row's timestamp. */
-export function rowNeedsEvaluation(value: unknown, time: number): boolean {
-  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), true);
-}
-
-/** Passed to `rowList.map`/`from` for pure non-closed row reuse so `row-list.ts` never statically imports `mutation.ts`. */
-export const reuseRow = Object.freeze({
-  time: mutationTime,
-  needs: rowNeedsEvaluation,
-});
-
-function editedBelow(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
-  try {
-    return editedWithin(value, time, seen, uncertain);
-  } catch {
-    return uncertain;
-  }
-}
-
-function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
-  if (seen.has(value)) return false;
-  seen.add(value);
-  if ((editedAt.get(value) ?? 0) > time) return true;
-  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen, uncertain);
-  if (value instanceof Map) {
-    let found = false;
-    Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {
-      found ||= below(key) || below(item);
-    });
-    if (found) return true;
-  }
-  if (value instanceof Set) {
-    let found = false;
-    Set.prototype.forEach.call(value, (item: unknown) => {
-      found ||= below(item);
-    });
-    if (found) return true;
-  }
-  for (const key of Reflect.ownKeys(value)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if ('value' in descriptor && below(descriptor.value)) return true;
-  }
-  return false;
-}
+export { mutatedSince, mutationTime, mutationTimeOf, reuseRow, rowNeedsEvaluation };
 
 /**
  * What an edit changed: `one` object (a store, delete or proven receiver edit),
@@ -1041,7 +810,7 @@ class CompiledCall {
   }
 
   check(final: boolean): void {
-    const edited = clock !== this.since;
+    const edited = currentClock() !== this.since;
 
     for (let index = 0; index < this.reads.length; index++) {
       const value = this.reads[index]!();
@@ -1056,7 +825,7 @@ class CompiledCall {
     }
 
     if (!final) {
-      this.since = clock;
+      this.since = currentClock();
     }
   }
 }
@@ -1899,7 +1668,7 @@ export function observeMutation(
   let awaiting = false;
   let checkedAt = 0;
   function reportedElsewhere(object: object): boolean {
-    return awaiting && timed && (editedAt.get(object) ?? 0) > checkedAt;
+    return awaiting && editedAfter(object, checkedAt);
   }
   const observation: Observation & { check(final: boolean): void; settle(): void } = {
     finish(result) {
@@ -1915,7 +1684,7 @@ export function observeMutation(
         // (a cancelled server action, `data/src/transparent-actions.ts`) stays quiet.
         this.check(false);
         awaiting = true;
-        checkedAt = clock;
+        checkedAt = currentClock();
         const settle = () => this.settle();
         result.then(settle, settle);
         return result;
@@ -1972,7 +1741,7 @@ export function observeMutation(
       // Once: a recovery after a throw stands for the end of the call.
       hidden = undefined;
       // The next check of an awaiting call skips only edits reported after this one.
-      if (awaiting) checkedAt = clock;
+      if (awaiting) checkedAt = currentClock();
       // A later recovery compares with what each read reaches now.
       if (!final && (moved || changed.size > 0)) observe();
       notifyAliases({ one: null, many: changed }, { kind: 'unknown' });

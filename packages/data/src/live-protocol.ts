@@ -1,14 +1,26 @@
-import { liveDiagnosticsEnabled, reportLiveDiagnostic, observeLiveDiagnostic } from './live-diagnostics';
+import { liveDiagnosticId, liveDiagnosticName, liveDiagnosticsEnabled, reportLiveDiagnostic, observeLiveDiagnostic } from './live-diagnostics';
+import { liveStamp, updateStamps, type LiveStamp } from './live-stamps';
+import { registerLiveAdapter } from './resource-adapters';
 
-export interface LiveStamp {
-  epoch: string;
-  key: string;
-  revision: number;
-  /**
-   * From a server whose app has a bus (several instances): the revisions of other instances whose
-   * changes this read includes, by their epoch (`server/live.ts`, `LiveHub.covers`).
-   */
-  covers?: Readonly<Record<string, number>>;
+export { liveStamp, updateStamps, type LiveStamp };
+
+let liveAdapterInstalled = false;
+
+export function installLiveProtection(): void {
+  if (liveAdapterInstalled) return;
+  liveAdapterInstalled = true;
+  registerLiveAdapter({
+    createProtection(apply, url, method, sourceId) {
+      return new LiveProtection(apply, {
+        source: liveDiagnosticName(url),
+        method,
+        sourceId,
+      });
+    },
+    createDiagnosticId() {
+      return liveDiagnosticId('source');
+    },
+  });
 }
 
 /**
@@ -22,21 +34,6 @@ export const OTHER_INSTANCE_WAIT = 3000;
 function coveredRevision(stamp: LiveStamp, epoch: string): number | undefined {
   const covered = stamp.covers?.[epoch];
   return typeof covered === 'number' && Number.isSafeInteger(covered) ? covered : undefined;
-}
-export function liveStamp(value: unknown): LiveStamp | undefined {
-  if (value === null || typeof value !== 'object') return undefined;
-  const record = value as Record<string, unknown>;
-  return typeof record.epoch === 'string' && typeof record.key === 'string' &&
-    typeof record.revision === 'number' && Number.isSafeInteger(record.revision) && record.revision >= 0
-    ? record as unknown as LiveStamp : undefined;
-}
-export function updateStamps(header: string | null): LiveStamp[] {
-  if (header === null) return [];
-  try {
-    const parsed: unknown = JSON.parse(header);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap(value => { const stamp = liveStamp(value); return stamp ? [stamp] : []; });
-  } catch { return []; }
 }
 
 /** Keys overlap only when one complete segment path contains the other. */

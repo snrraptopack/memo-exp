@@ -8,26 +8,9 @@ import {
 } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { dispatchResourceWrite } from './resource-write-capability';
-import { LiveProtection, updateStamps, type LiveStamp } from './live-protocol';
-import { liveDiagnosticName, liveDiagnosticId, withServerDiagnostics } from './live-diagnostics';
-import {
-  disposeFormSource,
-  formSourceOperationId,
-  formSourceSnapshot,
-  isFormSource,
-  subscribeFormSource,
-  type FormSource,
-} from './forms';
-import {
-  adoptReadResource,
-  disposeReadResource,
-  isReadResource,
-  readResourceIsLive,
-  readResourceOperationId,
-  readResourceSnapshot,
-  subscribeReadResource,
-  tryReadResourcePayloadSnapshot,
-} from './read-resource';
+import { updateStamps, type LiveStamp } from './live-stamps';
+import { withServerDiagnostics } from './live-diagnostics';
+import { formAdapter, liveAdapter, readAdapter, type LiveProtectionLike } from './resource-adapters';
 import {
   abortable,
   abortReason,
@@ -198,24 +181,39 @@ class FetchEntry {
   // `$fetch` calls avoid `process.env.NODE_ENV` lookups on Node.
   private _diagnosticId: string | null | undefined = undefined;
   private get diagnosticId(): string | undefined {
-    if (this._diagnosticId === undefined) this._diagnosticId = liveDiagnosticId('source') ?? null;
+    if (this._diagnosticId === undefined) this._diagnosticId = liveAdapter?.createDiagnosticId() ?? null;
     return this._diagnosticId ?? undefined;
   }
   updates: LiveStamp[] = [];
-  private liveProtection: LiveProtection | undefined;
-  get protection(): LiveProtection {
-    return this.liveProtection ??= new LiveProtection(value => {
-      this.snapshot.data = value;
-      this.snapshot.pending = false;
-      this.snapshot.refreshing = false;
-      this.snapshot.status = 'success';
-      this.snapshot.error = null;
-      this.hasData = true;
-      this.emit();
-    }, {
-      source: liveDiagnosticName(this.descriptor.url),
-      method: this.descriptor.method, sourceId: this.diagnosticId ?? this.operationId,
-    });
+  private liveProtection: LiveProtectionLike | undefined;
+  get protection(): LiveProtectionLike {
+    return this.liveProtection ??= liveAdapter!.createProtection(
+      value => this.setSuccess(value),
+      this.descriptor.url,
+      this.descriptor.method,
+      this.diagnosticId ?? this.operationId,
+    );
+  }
+  private setSuccess(data: unknown, revalidate = false, streaming?: boolean): void {
+    const s = this.snapshot;
+    s.data = data;
+    s.error = null;
+    s.status = 'success';
+    s.pending = false;
+    s.refreshing = revalidate;
+    if (streaming) s.streaming = true;
+    this.hasData = true;
+    this.emit();
+  }
+  private setFailure(error: unknown): import('./errors').RequestError {
+    const err = toRequestError(error);
+    const s = this.snapshot;
+    s.error = err;
+    s.status = this.hasData ? 'success' : 'error';
+    s.pending = false;
+    s.refreshing = false;
+    this.emit();
+    return err;
   }
   readonly consumers = new Set<ResourceController<unknown>>();
   snapshot: MutableSnapshot<unknown> = initialSnapshot();
@@ -322,22 +320,24 @@ class FetchEntry {
   }
 
   /** Compiler protocol restoration may wait for its browser binding artifact. */
-  restoreValidated(data:PromiseLike<unknown>,revalidate:boolean,streaming?:boolean):Promise<unknown> {
+  restoreValidated(data: PromiseLike<unknown>, revalidate: boolean, streaming?: boolean): Promise<unknown> {
     this.cancelRequest();
-    const generation=++this.generation;
-    // `pending` means no data yet; with data on screen a request is a refresh.
-    this.snapshot.pending=!this.hasData;this.snapshot.refreshing=this.hasData;
-    this.snapshot.status=this.hasData?'success':'pending';
-    const request=Promise.resolve(data).then(value=>{
-      if(generation !== this.generation)return;
-      this.snapshot={data:value,error:null,status:'success',pending:false,refreshing:revalidate,...(streaming?{streaming:true}:{})};
-      this.hasData=true;this.emit();return value;
-    },error=>{
-      if(generation !== this.generation)return;
-      this.snapshot.error=toRequestError(error);this.snapshot.status=this.hasData?'success':'error';
-      this.snapshot.pending=false;this.snapshot.refreshing=false;this.emit();throw this.snapshot.error;
-    }).finally(()=>{if(generation===this.generation)this.request=null;});
-    this.request=request;request.catch(()=>{});return request;
+    const generation = ++this.generation;
+    const s = this.snapshot;
+    s.pending = !this.hasData;
+    s.refreshing = this.hasData;
+    s.status = this.hasData ? 'success' : 'pending';
+    const request = Promise.resolve(data).then(value => {
+      if (generation !== this.generation) return;
+      this.setSuccess(value, revalidate, streaming);
+      return value;
+    }, error => {
+      if (generation !== this.generation) return;
+      throw this.setFailure(error);
+    }).finally(() => { if (generation === this.generation) this.request = null; });
+    this.request = request;
+    request.catch(() => {});
+    return request;
   }
 
   cancelDeferredStart(): void {
@@ -386,26 +386,14 @@ class FetchEntry {
       ...(this.diagnosticId ? { diagnosticSourceId: this.diagnosticId } : {}),
       value: (data, stamp) => {
         if (generation !== this.generation || controller.aborted) return;
-        if (stamp !== undefined) this.protection.receive(data, stamp);
-        else {
-          this.snapshot.data = data;
-          this.snapshot.status = 'success';
-          this.snapshot.pending = false;
-          this.snapshot.refreshing = false;
-          this.hasData = true;
-          this.emit();
-        }
+        if (stamp !== undefined && liveAdapter !== null) this.protection.receive(data, stamp);
+        else this.setSuccess(data);
       },
       state: (open, error) => {
         if (generation !== this.generation || controller.aborted) return;
         this.snapshot.streaming = open;
-        if (error !== undefined) {
-          this.snapshot.error = toRequestError(error);
-          this.snapshot.status = this.hasData ? 'success' : 'error';
-          this.snapshot.pending = false;
-          this.snapshot.refreshing = false;
-        }
-        this.emit();
+        if (error !== undefined) this.setFailure(error);
+        else this.emit();
       },
       updates: stamps => { if (generation === this.generation) this.updates = stamps; },
     }) : undefined;
@@ -419,20 +407,9 @@ class FetchEntry {
       .then(
         data => {
           if (generation !== this.generation) return data;
-          if (streaming) {
-            this.request = null;
-            return data;
-          }
-          this.snapshot = {
-            data,
-            error: null,
-            status: 'success',
-            pending: false,
-            refreshing: false,
-          };
-          this.hasData = true;
+          if (streaming) { this.request = null; return data; }
           try {
-            this.emit();
+            this.setSuccess(data);
           } finally {
             if (generation === this.generation) {
               this.request = null;
@@ -445,18 +422,13 @@ class FetchEntry {
           if (generation !== this.generation) throw error;
           try {
             if (controller.aborted || isAbortError(error)) {
-              this.snapshot.pending = false;
-              this.snapshot.refreshing = false;
-              this.snapshot.status = this.hasData ? 'success' : 'idle';
+              const s = this.snapshot;
+              s.pending = s.refreshing = false;
+              s.status = this.hasData ? 'success' : 'idle';
               this.emit();
               throw error;
             }
-            this.snapshot.error = toRequestError(error);
-            this.snapshot.pending = false;
-            this.snapshot.refreshing = false;
-            this.snapshot.status = this.hasData ? 'success' : 'error';
-            this.emit();
-            throw this.snapshot.error;
+            throw this.setFailure(error);
           } finally {
             if (generation === this.generation) {
               this.request = null;
@@ -934,12 +906,14 @@ export function isExplicitResource(value: unknown): boolean {
 /** Internal capability check used by cross-runtime availability adapters (WeakMap avoids Proxy traps). */
 export function isFetchResource(value: unknown): value is FetchResource<unknown> {
   return typeof value === 'object' && value !== null &&
-    ((hasFetchControllers && controllers.has(value)) || isReadResource(value) || isFormSource(value));
+    ((hasFetchControllers && controllers.has(value))
+      || (readAdapter !== null && readAdapter.isReadResource(value))
+      || (formAdapter !== null && formAdapter.isFormSource(value)));
 }
 
 export function fetchResourceIsLive(resource: FetchResource<unknown>): boolean {
-  if (isReadResource(resource)) return readResourceIsLive(resource);
-  if (isFormSource(resource)) return true;
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceIsLive(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return true;
 
   return !resourceController(resource).disposed;
 }
@@ -948,10 +922,10 @@ export function subscribeFetchResource<T>(
   resource: FetchResource<T>,
   listener: ResourceListener<T>,
 ): () => void {
-  if (isFormSource(resource)) {
-    return subscribeFormSource(resource, listener as unknown as ResourceListener<FormSource<unknown>>);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) {
+    return formAdapter.subscribeFormSource(resource, listener as unknown as ResourceListener<unknown>);
   }
-  if (isReadResource(resource)) return subscribeReadResource(resource, listener);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.subscribeReadResource(resource, listener);
   const controller = resourceController(resource);
   if (controller.disposed) {
     throw new Error('Cannot subscribe to a disposed fetch resource');
@@ -960,17 +934,17 @@ export function subscribeFetchResource<T>(
 }
 
 export function disposeFetchResource<T>(resource: FetchResource<T>): void {
-  if (isFormSource(resource)) return disposeFormSource(resource);
-  if (isReadResource(resource)) return disposeReadResource(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.disposeFormSource(resource);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.disposeReadResource(resource);
   resourceController(resource).dispose();
 }
 
 /** @internal Owned holders retire with their staged component; borrowed
  * holders survive and need an explicit retry before a fresh render generation. */
 export function retryFetchResourceIfLive<T>(resource: FetchResource<T>): Promise<unknown> {
-  if (isFormSource(resource)) return Promise.resolve();
-  if (isReadResource(resource)) {
-    return readResourceIsLive(resource) ? resource.refresh() : Promise.resolve();
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return Promise.resolve();
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) {
+    return readAdapter.readResourceIsLive(resource) ? resource.refresh() : Promise.resolve();
   }
   return resourceController(resource).disposed ? Promise.resolve() : resource.refresh();
 }
@@ -1023,8 +997,8 @@ export function rebindFetchResourceFrom<T>(
   resource: FetchResource<T>,
   candidate: FetchResource<T>,
 ): void {
-  if (isReadResource(resource) && isReadResource(candidate)) {
-    adoptReadResource(resource, candidate);
+  if (readAdapter !== null && readAdapter.isReadResource(resource) && readAdapter.isReadResource(candidate)) {
+    readAdapter.adoptReadResource(resource, candidate);
     return;
   }
   const controller = resourceController(resource);
@@ -1084,14 +1058,16 @@ export function rebindFetchResourceFrom<T>(
 export function fetchResourceSnapshot<T>(
   resource: FetchResource<T>,
 ): ResourceSnapshot<T> {
-  if (isFormSource(resource)) return formSourceSnapshot(resource) as ResourceSnapshot<T>;
-  if (isReadResource(resource)) return readResourceSnapshot(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.formSourceSnapshot(resource) as ResourceSnapshot<T>;
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceSnapshot(resource);
   return publicSnapshot(resourceController(resource).snapshot);
 }
 
 /** Whether a `$fetch` resource currently has a `null` target. */
 export function fetchResourceIsPaused<T>(resource: FetchResource<T>): boolean {
-  return !isFormSource(resource) && !isReadResource(resource) && resourceController(resource).paused;
+  return !(formAdapter !== null && formAdapter.isFormSource(resource))
+    && !(readAdapter !== null && readAdapter.isReadResource(resource))
+    && resourceController(resource).paused;
 }
 
 /**
@@ -1110,8 +1086,10 @@ export function fetchResourcePayloadSnapshot<T>(
       return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
     }
   }
-  const read = tryReadResourcePayloadSnapshot(resource);
-  if (read !== undefined) return read as ResourceSnapshot<T>;
+  if (readAdapter !== null) {
+    const read = readAdapter.tryReadResourcePayloadSnapshot(resource);
+    if (read !== undefined) return read as ResourceSnapshot<T>;
+  }
   return fetchResourceSnapshot(resource);
 }
 
@@ -1129,9 +1107,11 @@ export function tryFetchResourcePayloadSnapshot(
       return controller.paused ? { ...snapshot, data: null, status: 'success' } as ResourceSnapshot<unknown> : snapshot;
     }
   }
-  const read = tryReadResourcePayloadSnapshot(value);
-  if (read !== undefined) return read;
-  if (isFormSource(value)) return formSourceSnapshot(value) as ResourceSnapshot<unknown>;
+  if (readAdapter !== null) {
+    const read = readAdapter.tryReadResourcePayloadSnapshot(value);
+    if (read !== undefined) return read;
+  }
+  if (formAdapter !== null && formAdapter.isFormSource(value)) return formAdapter.formSourceSnapshot(value);
   return undefined;
 }
 
@@ -1139,8 +1119,8 @@ export function tryFetchResourcePayloadSnapshot(
 export function fetchResourceOperationId<T>(
   resource: FetchResource<T>,
 ): string {
-  if (isFormSource(resource)) return formSourceOperationId(resource);
-  if (isReadResource(resource)) return readResourceOperationId(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.formSourceOperationId(resource);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceOperationId(resource);
   return resourceController(resource).operationId;
 }
 
@@ -1178,7 +1158,11 @@ export function createFetchEnvironment(
       }
       // The browser sends the server's own endpoints below the application's base (`server-base.ts`).
       // In development, the devtools see each request (`live-diagnostics.ts`).
-      return withServerDiagnostics(fetchBelowBase(implementation));
+      const base = fetchBelowBase(implementation);
+      return (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined
+        && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false
+        ? base
+        : withServerDiagnostics(base);
     },
   };
 }

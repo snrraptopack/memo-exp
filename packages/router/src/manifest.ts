@@ -1,11 +1,11 @@
 import { createPreparedRouteMatcher } from './prepared-matcher';
 import {
-  buildRoutePath,
   joinRoutePaths,
   ownParamNames,
   pathSegments,
   validateRoutePattern,
-} from './path';
+} from './path-core';
+import { buildRoutePath } from './path-build';
 import type {
   NavigateOptions,
   RouteLocationSnapshot,

@@ -9,7 +9,7 @@ import type { TemplateNode } from './markup';
 export interface AdoptionTemplateRuntime {
   unnumbered(document: DocumentLike): DocumentLike;
   adoptTemplate(creations: Creations, id: string, roots: readonly TemplateNode[], namespace: 'html' | 'svg'): Node | null;
-  noteTemplate(creations: Creations, id: string, clone: Node, count: number): void;
+  noteTemplate?(creations: Creations, id: string, clone: Node, count: number): void;
 }
 
 let active: AdoptionTemplateRuntime | null = null;
@@ -20,7 +20,7 @@ let active: AdoptionTemplateRuntime | null = null;
 let preservedAttributes: Map<Element, Set<string>> | null = null;
 
 export function installAdoptionTemplateRuntime(runtime: AdoptionTemplateRuntime): void {
-  active = runtime;
+  active = active === null ? runtime : { ...active, ...runtime };
 }
 
 export function setPreservedAdoptedAttributes(
@@ -64,5 +64,5 @@ export function adoptTemplateNodes(
 }
 
 export function noteTemplateNodes(creations: Creations, id: string, clone: Node, count: number): void {
-  active?.noteTemplate(creations, id, clone, count);
+  active?.noteTemplate?.(creations, id, clone, count);
 }

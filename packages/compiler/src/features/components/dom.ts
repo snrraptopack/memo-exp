@@ -134,7 +134,11 @@ export function emitComponentCall(
     ? known && shape !== undefined
       ? '$$runtime.createCompiledValue($$tag, $$props, void 0, $$presentation, true)'
       : `$$runtime.${factory}($$tag, $$props, void 0, $$presentation)`
-    : '$$data.createSourceComponentValue($$tag, $$props, void 0, $$presentation)', {
+    : known
+      ? shape !== undefined
+        ? '$$data.createSourceCompiledValue($$tag, $$props, void 0, $$presentation, true)'
+        : '$$data.createSourceCompiledValue($$tag, $$props, void 0, $$presentation)'
+      : '$$data.createSourceComponentValue($$tag, $$props, void 0, $$presentation)', {
     data: data ?? runtime,
     runtime, tag, props: b.ObjectExpression({ properties }),
     presentation: presentation ?? expression('void 0'),

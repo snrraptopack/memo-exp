@@ -6,7 +6,8 @@ import {
   setScheduler, type ApplicationRuntime,
 } from '../src/kernel';
 import { cleanup } from '../src/cleanup';
-import { componentSetup, componentValue, createComponentValue, createKeyedField, defineComponent, type PropsCell } from '../src/components';
+import { componentSetup, componentValue, createKeyedField, defineComponent, type PropsCell } from '../src/components';
+import { createComponentValue } from '../src/host-component';
 import { createRenderValue, createValueSlot, type RenderProgram } from '../src/render-value';
 import { RenderValue } from '../src/render-capture';
 import { mutationTarget } from '../src/mutation';

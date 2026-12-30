@@ -19,6 +19,7 @@ export interface ScrollPosition {
  */
 const SESSION_STORAGE_POSITIONS = '__aw_scroll#positions';
 const MAX_SAVED_POSITIONS = 100;
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 export interface ScrollCoordinatorOptions {
   readonly window?: Window;
@@ -31,12 +32,7 @@ export interface ScrollCoordinator {
   /** Capture current viewport scroll offset for the specified history key. */
   capture(key?: string | null): void;
   /** Restore after optional renderer readiness; obsolete work is cancelled. */
-  restore(
-    url: URL,
-    type: 'load' | 'push' | 'replace' | 'pop',
-    key?: string | null,
-    ready?: PromiseLike<void>,
-  ): void;
+  restore(url: URL, type: 'load' | 'push' | 'replace' | 'pop', key?: string | null, ready?: PromiseLike<void>): void;
   /** Attach the browser's committed key without scheduling a second scroll. */
   retarget(key: string): void;
   /** Restore in the destination view, after its DOM commit and before browser capture. */
@@ -54,35 +50,33 @@ function readStoredPositions(storage: Storage): Array<[string, ScrollPosition]> 
   const positions: Array<[string, ScrollPosition]> = [];
   try {
     const parsed: unknown = JSON.parse(storage.getItem(SESSION_STORAGE_POSITIONS) ?? '[]');
-    if (!Array.isArray(parsed)) return positions;
-    for (const entry of parsed) {
-      if (!Array.isArray(entry)) continue;
-      const [key, x, y] = entry as unknown[];
-      if (typeof key === 'string' && Number.isFinite(x) && Number.isFinite(y)) {
-        positions.push([key, { x: x as number, y: y as number }]);
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (Array.isArray(entry) && typeof entry[0] === 'string' && Number.isFinite(entry[1]) && Number.isFinite(entry[2])) {
+          positions.push([entry[0], { x: entry[1] as number, y: entry[2] as number }]);
+        }
       }
     }
-  } catch {
-    // Restricted storage or a corrupted value starts with nothing saved.
-  }
+  } catch { /* Restricted or corrupted storage. */ }
   return positions;
 }
 
 function findHashElement(doc: Document, hash: string): Element | null {
-  if (hash === '' || hash === '#') return null;
+  if (!hash || hash === '#') return null;
   const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
-  let decodedId: string;
-  try { decodedId = decodeURIComponent(rawId); }
-  catch { decodedId = rawId; }
-  return (
-    doc.getElementById(decodedId) ??
-    doc.getElementsByName(decodedId)[0] ?? null
-  );
+  let id = rawId;
+  try { id = decodeURIComponent(rawId); } catch { /* malformed URI */ }
+  return doc.getElementById(id) ?? doc.getElementsByName(id)[0] ?? null;
 }
 
-export function createScrollCoordinator(
-  options: ScrollCoordinatorOptions = {},
-): ScrollCoordinator {
+/** Saved again, an entry becomes the newest, so the bound drops the one left longest ago. */
+function putBounded(map: Map<string, ScrollPosition>, key: string, pos: ScrollPosition): void {
+  map.delete(key);
+  if (map.size >= MAX_SAVED_POSITIONS) map.delete(map.keys().next().value!);
+  map.set(key, pos);
+}
+
+export function createScrollCoordinator(options: ScrollCoordinatorOptions = {}): ScrollCoordinator {
   const win = options.window ?? (typeof window === 'undefined' ? undefined : window);
   const doc = options.document ?? win?.document;
   const history = options.history ?? win?.history;
@@ -125,6 +119,29 @@ export function createScrollCoordinator(
   let hashObserver: MutationObserver | null = null;
   let disconnectListeners: (() => void) | null = null;
 
+  const currentPosition = (): ScrollPosition => win === undefined
+    ? { x: 0, y: 0 }
+    : { x: win.scrollX ?? win.pageXOffset ?? 0, y: win.scrollY ?? win.pageYOffset ?? 0 };
+
+  const movedWhileWaiting = (): boolean => {
+    if (waitingPosition === undefined) return false;
+    const { x, y } = currentPosition();
+    return x !== waitingPosition.x || y !== waitingPosition.y;
+  };
+
+  function clearPendingFrame(): void {
+    if (pendingFrame === null || win === undefined) return;
+    if (win.cancelAnimationFrame !== undefined) win.cancelAnimationFrame(pendingFrame);
+    else clearTimeout(pendingFrame);
+    pendingFrame = null;
+  }
+
+  function setScrollRestoration(mode: ScrollRestoration): void {
+    if (history !== undefined && 'scrollRestoration' in history) {
+      try { history.scrollRestoration = mode; } catch { /* read-only mock */ }
+    }
+  }
+
   function cancelRestore(): void {
     generation++;
     awaitingRestoration = false;
@@ -134,11 +151,8 @@ export function createScrollCoordinator(
       const { x, y } = currentPosition();
       win.scrollTo({ left: x, top: y, behavior: 'instant' });
     }
-    smoothing = false;
-    smoothMoved = false;
-    for (const cancel of scheduledRestores) {
-      cancel();
-    }
+    smoothing = smoothMoved = false;
+    for (const cancel of scheduledRestores) cancel();
     scheduledRestores.clear();
     hashObserver?.disconnect();
     hashObserver = null;
@@ -152,21 +166,14 @@ export function createScrollCoordinator(
   }
 
   function schedule(fn: () => void, token: number, delay = 0): void {
-    if (win === undefined || disposed || token !== generation) {
-      return;
-    }
+    if (win === undefined || disposed || token !== generation) return;
     let ran = false;
     let cancel: (() => void) | undefined;
     const run = () => {
       ran = true;
-      if (cancel !== undefined) {
-        scheduledRestores.delete(cancel);
-      }
-      if (!disposed && token === generation) {
-        fn();
-      }
+      if (cancel !== undefined) scheduledRestores.delete(cancel);
+      if (!disposed && token === generation) fn();
     };
-
     if (delay === 0 && typeof win.requestAnimationFrame === 'function') {
       const handle = win.requestAnimationFrame(run);
       cancel = () => win.cancelAnimationFrame?.(handle);
@@ -175,25 +182,7 @@ export function createScrollCoordinator(
       cancel = () => clearTimeout(handle);
     }
     // Test adapters may run synchronously; do not retain a completed handle.
-    if (!ran) {
-      scheduledRestores.add(cancel);
-    }
-  }
-
-  function currentPosition(): ScrollPosition {
-    if (win === undefined) return { x: 0, y: 0 };
-    return {
-      x: win.scrollX ?? win.pageXOffset ?? 0,
-      y: win.scrollY ?? win.pageYOffset ?? 0,
-    };
-  }
-
-  function movedWhileWaiting(): boolean {
-    if (waitingPosition === undefined) {
-      return false;
-    }
-    const { x, y } = currentPosition();
-    return x !== waitingPosition.x || y !== waitingPosition.y;
+    if (!ran) scheduledRestores.add(cancel);
   }
 
   /**
@@ -208,13 +197,10 @@ export function createScrollCoordinator(
     if (stored.length === 0) return;
     const saved = [...memoryPositions];
     memoryPositions.clear();
-    for (const [key, position] of stored) memoryPositions.set(key, position);
+    for (const [key, pos] of stored) memoryPositions.set(key, pos);
     // Deleting first moves this document's keys after the stored ones.
-    for (const [key] of saved) memoryPositions.delete(key);
-    for (const [key, position] of saved) memoryPositions.set(key, position);
-    while (memoryPositions.size > MAX_SAVED_POSITIONS) {
-      memoryPositions.delete(memoryPositions.keys().next().value!);
-    }
+    for (const [key, pos] of saved) { memoryPositions.delete(key); memoryPositions.set(key, pos); }
+    while (memoryPositions.size > MAX_SAVED_POSITIONS) memoryPositions.delete(memoryPositions.keys().next().value!);
   }
 
   /**
@@ -225,50 +211,13 @@ export function createScrollCoordinator(
     if (storage === undefined || !unsaved) return;
     readStorage();
     const entries: Array<[string, number, number]> = [];
-    for (const [key, position] of memoryPositions) entries.push([key, position.x, position.y]);
-    try {
-      storage.setItem(SESSION_STORAGE_POSITIONS, JSON.stringify(entries));
-      unsaved = false;
-    } catch {
-      // QuotaExceeded or restricted storage — fail silently.
-    }
+    for (const [key, pos] of memoryPositions) entries.push([key, pos.x, pos.y]);
+    try { storage.setItem(SESSION_STORAGE_POSITIONS, JSON.stringify(entries)); unsaved = false; } catch { /* quota */ }
   }
 
   function savePosition(key: string, pos: ScrollPosition): void {
-    // Saved again, an entry becomes the newest, so the bound drops the one left longest ago.
-    memoryPositions.delete(key);
-    if (memoryPositions.size >= MAX_SAVED_POSITIONS) {
-      memoryPositions.delete(memoryPositions.keys().next().value!);
-    }
-    memoryPositions.set(key, pos);
+    putBounded(memoryPositions, key, pos);
     unsaved = true;
-  }
-
-  function pageOf(url: URL): string {
-    return `${url.pathname}${url.search}`;
-  }
-
-  /** Remembers where `page` was left. The newest pages are kept, up to the same bound as entries. */
-  function rememberPage(page: string, pos: ScrollPosition): void {
-    pagePositions.delete(page);
-    if (pagePositions.size >= MAX_SAVED_POSITIONS) {
-      const oldest = pagePositions.keys().next().value;
-      if (oldest !== undefined) pagePositions.delete(oldest);
-    }
-    pagePositions.set(page, pos);
-  }
-
-  /**
-   * Where a link to `page` should land: where the person left it, so a section reached from
-   * the navigation opens where they were, as an app's tabs do. A link to the page already
-   * shown, or to one not visited yet, goes to the top.
-   */
-  function linkPosition(page: string, leaving: string | null): ScrollPosition {
-    if (page !== leaving) {
-      const remembered = pagePositions.get(page);
-      if (remembered !== undefined) return remembered;
-    }
-    return { x: 0, y: 0 };
   }
 
   function getPosition(key: string): ScrollPosition | undefined {
@@ -278,34 +227,27 @@ export function createScrollCoordinator(
     return memoryPositions.get(key);
   }
 
-  function onScroll(): void {
-    if (disposed) {
-      return;
-    }
+  const onScroll = (): void => {
+    if (disposed) return;
     if (smoothing) smoothMoved = true;
     if (awaitingRestoration) {
-      if (!movedWhileWaiting()) {
-        return;
-      }
+      if (!movedWhileWaiting()) return;
       yieldToScroll();
     }
-    if (activeKey === null) return;
-    if (pendingFrame !== null) return;
+    if (activeKey === null || pendingFrame !== null) return;
     const key = activeKey;
     const token = generation;
     let ran = false;
     const run = () => {
       ran = true;
       pendingFrame = null;
-      if (!disposed && key === activeKey && token === generation) {
-        savePosition(key, currentPosition());
-      }
+      if (!disposed && key === activeKey && token === generation) savePosition(key, currentPosition());
     };
     const handle = win?.requestAnimationFrame !== undefined
       ? win.requestAnimationFrame(run)
       : setTimeout(run, 0) as unknown as number;
     if (!ran) pendingFrame = handle;
-  }
+  };
 
   /**
    * `pagehide` keeps back/forward cache eligibility, unlike `beforeunload`.
@@ -314,61 +256,56 @@ export function createScrollCoordinator(
    * document again, then opens at the old position at the first paint. Left in `manual`, the page
    * would show at the top until the app had started and the restore below had run, then jump.
    */
-  function onPageHide(): void {
+  const onPageHide = (): void => {
     if (disposed) return;
     if (activeKey !== null && !awaitingRestoration) savePosition(activeKey, currentPosition());
     writeStorage();
     if (connected) setScrollRestoration('auto');
-  }
+  };
 
   /** Back from the back/forward cache: the same document again, whose navigations are the app's. */
-  function onPageShow(event: Event): void {
+  const onPageShow = (event: Event): void => {
     if (!disposed && connected && (event as PageTransitionEvent).persisted) setScrollRestoration('manual');
-  }
+  };
 
   /**
    * The browser restores a loading document's position as its content arrives. Taking over before
    * the document has loaded would stop that halfway, so the app takes over once it has; its own
    * restore (`restore`, type `load`) goes to the same saved position meanwhile.
    */
-  function onLoad(): void {
+  const onLoad = (): void => {
     if (!disposed && connected) setScrollRestoration('manual');
-  }
+  };
 
-  function setScrollRestoration(mode: ScrollRestoration): void {
-    if (history === undefined || !('scrollRestoration' in history)) return;
-    try {
-      history.scrollRestoration = mode;
-    } catch {
-      // Some custom or mock history objects may reject assignment.
-    }
-  }
-
-  function onVisibilityChange(): void {
+  const onVisibilityChange = (): void => {
     if (doc?.visibilityState === 'hidden') onPageHide();
-  }
+  };
 
   /**
    * A wheel that moves the page up or down is the person scrolling, which wins over a pending
    * restore. A mostly sideways one is not: a touchpad swipe back sends those, and some arrive
    * after the entry has changed, when they would cancel the very restore the swipe asked for.
    */
-  function onWheel(event: Event): void {
+  const onWheel = (event: Event): void => {
     const wheel = event as WheelEvent;
-    if (Math.abs(wheel.deltaX ?? 0) > Math.abs(wheel.deltaY ?? 0)) return;
-    yieldToScroll();
-  }
+    if (Math.abs(wheel.deltaX ?? 0) <= Math.abs(wheel.deltaY ?? 0)) yieldToScroll();
+  };
 
-  function onScrollIntent(event: Event): void {
-    const key = (event as KeyboardEvent).key;
-    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(key)) {
-      yieldToScroll();
-    }
-  }
+  const onScrollIntent = (event: Event): void => {
+    if (SCROLL_KEYS.has((event as KeyboardEvent).key)) yieldToScroll();
+  };
 
-  function onScrollEnd(): void {
-    smoothing = false;
-  }
+  const onScrollEnd = (): void => { smoothing = false; };
+
+  const winListeners: ReadonlyArray<readonly [string, EventListener, AddEventListenerOptions?]> = [
+    ['scroll', onScroll, { passive: true }],
+    ['scrollend', onScrollEnd],
+    ['pagehide', onPageHide],
+    ['pageshow', onPageShow],
+    ['wheel', onWheel, { passive: true }],
+    ['touchstart', yieldToScroll, { passive: true }],
+    ['keydown', onScrollIntent],
+  ];
 
   return {
     capture(key) {
@@ -377,27 +314,21 @@ export function createScrollCoordinator(
       // Capturing the shown entry means it is being left.
       if (targetKey === activeKey) leftPage = activePage;
       if (awaitingRestoration && targetKey === activeKey) return;
-      if (targetKey !== null && targetKey !== undefined) {
-        const position = currentPosition();
-        savePosition(targetKey, position);
-        if (targetKey === activeKey && activePage !== null) rememberPage(activePage, position);
+      if (targetKey != null) {
+        const pos = currentPosition();
+        savePosition(targetKey, pos);
+        if (targetKey === activeKey && activePage !== null) putBounded(pagePositions, activePage, pos);
       }
     },
 
     cancel: cancelRestore,
 
-    retarget(key) {
-      activeKey = key;
-    },
+    retarget(key) { activeKey = key; },
 
     beforeTransitionCapture(finished, skip) {
       if (skip !== undefined) {
         skipMotion = skip;
-        const release = () => {
-          if (skipMotion === skip) {
-            skipMotion = undefined;
-          }
-        };
+        const release = () => { if (skipMotion === skip) skipMotion = undefined; };
         void finished.then(release, release);
       }
       pendingRestore?.(finished);
@@ -409,12 +340,12 @@ export function createScrollCoordinator(
       const token = generation;
       const application = getActiveApplicationRuntime();
       activeKey = key ?? null;
-      const page = pageOf(url);
+      const page = `${url.pathname}${url.search}`;
       activePage = page;
       const leavingPage = leftPage;
       if (win === undefined) return;
       if (ready === undefined && options.policy === undefined && !url.hash &&
-        (type === 'replace' || type === 'load' && (key == null || getPosition(key) === undefined))) {
+        (type === 'replace' || (type === 'load' && (key == null || getPosition(key) === undefined)))) {
         return;
       }
       awaitingRestoration = true;
@@ -423,9 +354,7 @@ export function createScrollCoordinator(
       let applied = false;
 
       const apply = () => {
-        if (disposed || token !== generation || waiting || applied) {
-          return;
-        }
+        if (disposed || token !== generation || waiting || applied) return;
         applied = true;
         pendingRestore = undefined;
         const decision = runWithApplicationRuntime(application, () => {
@@ -434,19 +363,16 @@ export function createScrollCoordinator(
             ? policy({ type, url: new URL(url.href), transition: finished !== undefined })
             : policy ?? 'default';
         });
-        if (decision === 'preserve') {
-          awaitingRestoration = false;
-          return;
-        }
+        if (decision === 'preserve') { awaitingRestoration = false; return; }
 
         const settings = typeof decision === 'object' ? decision : undefined;
         const top = decision === 'top' || settings?.position === 'top';
         const afterTransition = settings?.timing === 'after-transition';
-        const requestedDelay = settings?.delay ?? 0;
-        const delay = Number.isFinite(requestedDelay) ? Math.min(Math.max(requestedDelay, 0), 2_147_483_647) : 0;
+        const rawDelay = settings?.delay ?? 0;
+        const delay = Number.isFinite(rawDelay) ? Math.min(Math.max(rawDelay, 0), 2_147_483_647) : 0;
         let behavior = settings?.behavior;
-        if ((finished !== undefined && !afterTransition && delay === 0) || top && behavior === undefined ||
-          behavior === 'smooth' && win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        if ((finished !== undefined && !afterTransition && delay === 0) || (top && behavior === undefined) ||
+          (behavior === 'smooth' && win.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) {
           behavior = 'instant';
         }
 
@@ -454,38 +380,24 @@ export function createScrollCoordinator(
           awaitingRestoration = false;
           smoothing = behavior === 'smooth';
           smoothMoved = false;
-          if (behavior === undefined) {
-            win.scrollTo(x, y);
-          } else {
-            win.scrollTo({ left: x, top: y, behavior });
-          }
+          if (behavior === undefined) win.scrollTo(x, y);
+          else win.scrollTo({ left: x, top: y, behavior });
         };
 
         const restoreDestination = () => {
           // A scrollbar drag can move the viewport before its scroll event is delivered.
-          if (movedWhileWaiting()) {
-            yieldToScroll();
-            return;
-          }
+          if (movedWhileWaiting()) { yieldToScroll(); return; }
           waitingPosition = undefined;
-
           // The default gives a saved Back/Forward or reload position precedence over a hash.
           const saved = !top && (type === 'pop' || type === 'load') && activeKey !== null
             ? getPosition(activeKey) : undefined;
-          if (saved !== undefined) {
-            move(saved);
-            return;
-          }
+          if (saved !== undefined) { move(saved); return; }
 
-          if (url.hash !== '' && url.hash !== '#' && doc !== undefined) {
+          if (url.hash && url.hash !== '#' && doc !== undefined) {
             const tryHash = () => {
-              if (disposed || token !== generation) {
-                return true;
-              }
+              if (disposed || token !== generation) return true;
               const element = findHashElement(doc, url.hash);
-              if (element === null) {
-                return false;
-              }
+              if (element === null) return false;
               hashObserver?.disconnect();
               hashObserver = null;
               awaitingRestoration = false;
@@ -494,83 +406,55 @@ export function createScrollCoordinator(
               element.scrollIntoView(behavior === undefined ? { block: 'start' } : { block: 'start', behavior });
               return true;
             };
-            if (tryHash()) {
-              return;
-            }
+            if (tryHash()) return;
             const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
             if (Observer !== undefined && doc.documentElement != null) {
               hashObserver = new Observer(() => { tryHash(); });
-              hashObserver.observe(doc.documentElement, {
-                childList: true, subtree: true, attributes: true,
-                attributeFilter: ['id', 'name'],
-              });
+              hashObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['id', 'name'] });
             } else {
               awaitingRestoration = false;
             }
             return;
           }
 
-          if (top || type === 'pop') {
-            move({ x: 0, y: 0 });
-          } else if (type === 'push') {
-            move(linkPosition(page, leavingPage));
-          } else {
-            awaitingRestoration = false;
-          }
+          if (top || type === 'pop') move({ x: 0, y: 0 });
+          // Open a link to a previously visited page where the person left it; a link to the page
+          // already shown, or to one not visited yet, goes to the top.
+          else if (type === 'push') move((page !== leavingPage ? pagePositions.get(page) : undefined) ?? { x: 0, y: 0 });
+          else awaitingRestoration = false;
         };
 
         // Take the starting position after evaluating the policy, which may put the new page
         // at the top. Only movement during the wait can override the queued scroll.
-        if ((afterTransition && finished !== undefined) || delay > 0) {
-          waitingPosition = currentPosition();
-        }
+        if ((afterTransition && finished !== undefined) || delay > 0) waitingPosition = currentPosition();
         const scheduleRestore = () => schedule(restoreDestination, token, delay);
-        if (afterTransition && finished !== undefined) {
-          void finished.then(scheduleRestore, scheduleRestore);
-        } else if (delay > 0) {
-          scheduleRestore();
-        } else {
-          restoreDestination();
-        }
+        if (afterTransition && finished !== undefined) void finished.then(scheduleRestore, scheduleRestore);
+        else if (delay > 0) scheduleRestore();
+        else restoreDestination();
       };
 
       pendingRestore = transition => {
         finished = transition;
-        if (ready !== undefined && isRenderReady(ready)) {
-          waiting = false;
-        }
+        if (ready !== undefined && isRenderReady(ready)) waiting = false;
         apply();
       };
       if (ready === undefined) schedule(apply, token);
-      else void Promise.resolve(ready).then(() => {
-        waiting = false;
-        schedule(apply, token);
-      }, () => {
-        if (token === generation) cancelRestore();
-      });
+      else void Promise.resolve(ready).then(() => { waiting = false; schedule(apply, token); }, () => { if (token === generation) cancelRestore(); });
     },
 
     connect() {
       if (disposed) throw new Error('Cannot connect a disposed scroll coordinator');
       if (connected) return () => {};
       connected = true;
-
       if (history !== undefined && 'scrollRestoration' in history) {
         previousScrollRestoration = history.scrollRestoration;
         // A document still loading may be restoring its position itself (`onLoad`).
         if (win === undefined || doc === undefined || doc.readyState === 'complete') setScrollRestoration('manual');
         else win.addEventListener('load', onLoad, { once: true });
       }
-
       if (win !== undefined) {
-        win.addEventListener('scroll', onScroll, { passive: true });
-        win.addEventListener('scrollend', onScrollEnd);
-        win.addEventListener('pagehide', onPageHide);
-        win.addEventListener('pageshow', onPageShow);
-        // User intent takes precedence over a target appearing much later.
-        win.addEventListener('wheel', onWheel, { passive: true });
-        win.addEventListener('touchstart', yieldToScroll, { passive: true });
-        win.addEventListener('keydown', onScrollIntent);
+        // Wheel, touch and scroll keys let user intent take precedence over a delayed target.
+        for (const [ev, fn, opts] of winListeners) win.addEventListener(ev, fn, opts);
       }
       doc?.addEventListener?.('visibilitychange', onVisibilityChange);
 
@@ -578,34 +462,11 @@ export function createScrollCoordinator(
         if (!connected) return;
         connected = false;
         cancelRestore();
-
-        if (pendingFrame !== null && win !== undefined) {
-          if (win.cancelAnimationFrame !== undefined) win.cancelAnimationFrame(pendingFrame);
-          else clearTimeout(pendingFrame);
-          pendingFrame = null;
-        }
-
-        if (
-          history !== undefined &&
-          previousScrollRestoration !== undefined &&
-          'scrollRestoration' in history
-        ) {
-          try {
-            history.scrollRestoration = previousScrollRestoration;
-          } catch {
-            // Ignore failure on restoration.
-          }
-        }
-
+        clearPendingFrame();
+        if (previousScrollRestoration !== undefined) setScrollRestoration(previousScrollRestoration);
         if (win !== undefined) {
-          win.removeEventListener('scroll', onScroll);
-          win.removeEventListener('scrollend', onScrollEnd);
-          win.removeEventListener('pagehide', onPageHide);
-          win.removeEventListener('pageshow', onPageShow);
+          for (const [ev, fn] of winListeners) win.removeEventListener(ev, fn);
           win.removeEventListener('load', onLoad);
-          win.removeEventListener('wheel', onWheel);
-          win.removeEventListener('touchstart', yieldToScroll);
-          win.removeEventListener('keydown', onScrollIntent);
         }
         doc?.removeEventListener?.('visibilitychange', onVisibilityChange);
       };
@@ -621,14 +482,8 @@ export function createScrollCoordinator(
       cancelRestore();
       memoryPositions.clear();
       pagePositions.clear();
-      activeKey = null;
-      activePage = null;
-      leftPage = null;
-      if (pendingFrame !== null && win !== undefined) {
-        if (win.cancelAnimationFrame !== undefined) win.cancelAnimationFrame(pendingFrame);
-        else clearTimeout(pendingFrame);
-        pendingFrame = null;
-      }
+      activeKey = activePage = leftPage = null;
+      clearPendingFrame();
     },
   };
 }

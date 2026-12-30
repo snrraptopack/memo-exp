@@ -2,9 +2,10 @@ import { expect, it, spyOn } from 'bun:test';
 import { Window } from 'happy-dom';
 import { leaveInUse } from '../src/leave-bridge';
 import {
-  capturedRender, childSlot, convertShown, createIndexedValueSlot, createPresentationValue, createRenderValue,
+  capturedRender, childSlot, createIndexedValueSlot, createPresentationValue, createRenderValue,
   createValueSlot, disposedValueSlot, presentationOf, rowIdentity, type RenderProgram, type ValueSlot,
 } from '../src/render-value';
+import { convertShown } from '../src/render-helpers';
 
 const document = new Window().document as unknown as Document;
 

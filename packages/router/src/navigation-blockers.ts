@@ -1,4 +1,4 @@
-import { resolveRoutePath } from './path';
+import { resolveRoutePath } from './path-build';
 import { assertRouteControlMutation, disposeRouteControl, routeControlContext } from './control-context';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 

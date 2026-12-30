@@ -5,7 +5,8 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { trackRead } from '../src/computation';
-import { routeSlot, routeSlots, type RenderOwner } from '../src/render-value';
+import { routeSlot, type RenderOwner } from '../src/render-value';
+import { routeSlots } from '../src/render-helpers';
 
 let registered = false;
 beforeAll(() => {

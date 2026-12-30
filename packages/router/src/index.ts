@@ -92,20 +92,11 @@ export type {
   RouteHistoryUpdate,
 } from './history';
 
-export {
-  buildRoutePath,
-  compareRoutePatterns,
-  createRouteMatcher,
-  createRouteQuery,
-  joinRoutePaths,
-  matchRoutePattern,
-  normalizeRoutePath,
-  resolveRoutePath,
-  parseRouteQuery,
-  rankRoutePattern,
-  validateRoutePattern,
-  validateRoutePatterns,
-} from './path';
+export { joinRoutePaths, normalizeRoutePath, validateRoutePattern } from './path-core';
+export { buildRoutePath, resolveRoutePath } from './path-build';
+export { compareRoutePatterns, matchRoutePattern, rankRoutePattern, validateRoutePatterns } from './path-match';
+export { createRouteQuery, parseRouteQuery } from './query';
+export { createRouteMatcher } from './matcher';
 
 export type {
   ApplicationRoutePath,

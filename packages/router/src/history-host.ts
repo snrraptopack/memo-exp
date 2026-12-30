@@ -4,7 +4,7 @@
  * the browser has already moved, so a traversal that is blocked or fails moves the browser back
  * to the entry it left, and its retry moves it forward again.
  */
-import { sameOrigin } from './path';
+import { sameOrigin } from './path-core';
 import { hasRoutedPreparations } from './preparation-capability';
 import { unwrapHistoryState } from './history-state';
 import type { RouteBrowserHost, RouteHostContext } from './route-host';

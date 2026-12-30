@@ -1,6 +1,6 @@
 /** Source creation borrows the compiler's existing execution and cleanup owners. */
-import { cleanupSites, createBuildScope, createComputation, currentBuildFrame, getExtensionStore, type BuildFrame } from '@auwla/runtime';
-import { describeModuleSource, isModuleSourceRef, sourceRef, type ModuleSourceRef } from './transparent-module';
+import { cleanupSites, createComputation, currentBuildFrame, getExtensionStore, type BuildFrame } from '@auwla/runtime';
+import { moduleSourceAdapter } from './resource-adapters';
 import { isResolvedSource, rebindResolvedValueFromFactory, tryResolvedValueSnapshot } from './transparent';
 import { disposeFetchResource, isFetchResource } from './resource';
 import type { ResolvedValue } from './types';
@@ -30,9 +30,10 @@ function ownerOf(frameOwner: object): SourceOwner | undefined {
   return (frameOwner as OwnedFrameOwner)[SOURCE_OWNER];
 }
 
-function setOwner(frameOwner: object, owner: SourceOwner): void {
+export function setSourceOwner(frameOwner: object, owner: SourceOwner): void {
   (frameOwner as OwnedFrameOwner)[SOURCE_OWNER] = owner;
 }
+const setOwner = setSourceOwner;
 
 function entityOwners(): Map<string, SourceOwner> {
   return getExtensionStore('aw:source-owners', () => new Map());
@@ -156,7 +157,7 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   retained.computation.share();
 
   if (previous !== undefined && isResolvedSource(previous.value) && isResolvedSource(value)
-    && !isModuleSourceRef(previous.value) && !isModuleSourceRef(value)) {
+    && !(moduleSourceAdapter?.isModuleSourceRef(previous.value)) && !(moduleSourceAdapter?.isModuleSourceRef(value))) {
     rebindResolvedValueFromFactory(previous.value as ResolvedValue<unknown>, () => value as ResolvedValue<unknown>);
   } else {
     retained.value = value;
@@ -229,26 +230,4 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
   if (owner !== undefined) {
     attachOwnedSource(owner, value as object);
   }
-}
-
-/** Module descriptions stay lazy and their resources belong to the application. */
-export function describeSourceValue(key: string, create: () => unknown): ModuleSourceRef {
-  describeModuleSource(key, () => {
-    const scope = createBuildScope();
-    const frame = scope.enter();
-
-    setOwner(frame.owner, {
-      id: null,
-      isText: false,
-      firstSource: null,
-      sources: null,
-      firstSite: null,
-      firstBinding: null,
-      bindings: null,
-    });
-
-    return scope.finish(frame, create()) as ResolvedValue<unknown>;
-  });
-
-  return sourceRef(key);
 }

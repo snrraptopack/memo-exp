@@ -1,6 +1,7 @@
 import { HANDLE } from '@auwla/runtime';
 import { RequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
+import { registerReadAdapter } from './resource-adapters';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
 import type { CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, FetchResource, ResourceListener, ResourceSnapshot } from './types';
@@ -266,7 +267,19 @@ export function createReadResource<T>(
 ): FetchResource<T> {
   const state = new ReadController(store, promise, replay);
   const resource = new ReadResourceHandle(state) as unknown as FetchResource<T>;
-  hasReadResources = true;
+  if (!hasReadResources) {
+    hasReadResources = true;
+    registerReadAdapter({
+      isReadResource,
+      readResourceIsLive,
+      subscribeReadResource,
+      disposeReadResource,
+      adoptReadResource,
+      readResourceSnapshot,
+      tryReadResourcePayloadSnapshot,
+      readResourceOperationId,
+    });
+  }
   controllers.set(resource, state as ReadController<unknown>);
   return resource;
 }

@@ -4,7 +4,7 @@ import type { ServerView, ViewTemplate } from './view';
 import type { BuildFrame } from './build-scope';
 import type { FlatProgram, TextProgram } from './text-view';
 import type { CondBranchFactory } from './cond';
-import { joinText, setTextData } from './setters';
+import { setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
 import { readListLength, type RowOperations } from './list-values';
 import { placeRows } from './list-order';
@@ -137,38 +137,6 @@ export function createKeyedRenderValue(program: RenderProgram, values: readonly 
   return createRenderValue(program, values, values[keyIndex], bounded);
 }
 
-/**
- * What a text site shows, every value the slot below would turn into text already turned
- * (`compiler/src/core/resolve/conversions.ts`). The slot writes after the site's computation ends,
- * and converting an object there would run its own `toString` unseen: `{box}` with
- * `box = { toString: () => String(count) }` would never show another `count`. Converting it here,
- * inside the computation, shows the same text and reports what the conversion read.
- *
- * It mirrors the slot's `show`: markup, a presentation and a server page are kept; an array is
- * shown item by item, so it becomes a copy of its items, each read once and converted; anything
- * else becomes `String(value)`, once. An array inside itself is left to the slot as it is.
- */
-export function convertShown(value: unknown): unknown {
-  return convertShownIn(value, null);
-}
-
-function convertShownIn(value: unknown, open: Set<unknown[]> | null): unknown {
-  if (typeof value !== 'function' && (typeof value !== 'object' || value === null)) return value;
-  if (Array.isArray(value)) {
-    if (open?.has(value) === true) return value;
-    (open ??= new Set()).add(value);
-    // Each item is read once, here, and the slot shows the copy: an index getter or a proxy's trap
-    // runs inside the computation, and the slot never reads the array again.
-    const shown: unknown[] = [];
-    const length = value.length;
-    for (let index = 0; index < length; index++) shown.push(convertShownIn(value[index], open));
-    open.delete(value);
-    return shown;
-  }
-  if (RenderValue.read(value) !== undefined || StoredPresentation.of(value) !== undefined) return value;
-  return isRenderablePage(value) ? value : String(value);
-}
-
 function capturedOf(value: unknown): CapturedRender | undefined {
   return value !== null && typeof value === 'object' ? RenderValue.read(value) : undefined;
 }
@@ -222,50 +190,6 @@ export const disposedValueSlot: ValueSlot = Object.freeze({
 export function disposeSlot(slot: ValueSlot | null): ValueSlot {
   slot?.dispose();
   return disposedValueSlot;
-}
-
-/**
- * Adjacent children sharing one text node (`compiler/src/optimize/text-fusion.ts`).
- * While every part is text they are one string. The first part that is an object
- * expands the node into one value slot per part, for good: returned as `fused`.
- */
-export function fuseText(
-  fused: readonly ValueSlot[] | null,
-  text: Text,
-  parts: readonly unknown[],
-  owner: RenderOwner,
-): readonly ValueSlot[] | null {
-  if (fused === null) {
-    if (!parts.some((part) => part !== null && typeof part === 'object')) {
-      setTextData(text, joinText(parts));
-      return null;
-    }
-    fused = expandFused(text, parts.length, owner);
-  }
-  fused.forEach((slot, index) => slot.write(parts[index]));
-  return fused;
-}
-
-function expandFused(text: Text, count: number, owner: RenderOwner): readonly ValueSlot[] {
-  const parent = text.parentNode!;
-  const after = text.nextSibling;
-  text.data = '';
-
-  const slots = [createIndexedValueSlot(text, owner)];
-  for (let index = 1; index < count; index++) {
-    const anchor = text.ownerDocument.createTextNode('');
-    parent.insertBefore(anchor, after);
-    slots.push(createIndexedValueSlot(anchor, owner));
-  }
-  return slots;
-}
-
-const noSlots: readonly ValueSlot[] = Object.freeze([]);
-
-/** Dispose an expanded site; it writes nothing from now on. */
-export function disposeFused(fused: readonly ValueSlot[] | null): readonly ValueSlot[] {
-  fused?.forEach((slot) => slot.dispose());
-  return noSlots;
 }
 
 /** Stable component boundaries need no additional value slot. A row
@@ -481,33 +405,6 @@ export function routeWrites(
       computation.dispose();
       release();
     },
-  };
-}
-
-/**
- * A run of route regions side by side (`compiler/src/core/emit/route-runs.ts`): a `routeSlot`
- * for each row, whose placeholder is the next sibling of the one before. Every placeholder is
- * reached before any slot writes, since a value expands beside its text. The rows are read,
- * updated and disposed in order, as one slot after another would be, and `release` runs before
- * its slot's disposal, as a region's own disposal did.
- */
-export function routeSlots<Row>(
-  first: Text,
-  owner: RenderOwner,
-  eager: boolean,
-  rows: readonly Row[],
-  read: (row: Row, index: number) => unknown,
-  release?: (row: Row, index: number) => void,
-): { update(): void; dispose(): void } {
-  let text = first;
-  const texts = rows.map(() => [text, text = text.nextSibling as Text][0]!);
-  const slots = texts.map((at, index) => routeSlot(at, owner, eager, () => read(rows[index]!, index)));
-  return {
-    update: () => slots.forEach((slot) => slot.update()),
-    dispose: () => slots.forEach((slot, index) => {
-      release?.(rows[index]!, index);
-      slot.dispose();
-    }),
   };
 }
 

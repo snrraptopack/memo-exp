@@ -3,6 +3,7 @@ import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
 import type { Binding, Reference, Resolved } from '../../core/resolve';
 import { importedDefinition, isParameter, isRuntimeBinding } from '../../core/resolve';
+import { registeredFormAction } from '../../core/resolve/exports';
 import type { BindingComputation } from '../../core/graph/classification';
 import type { BindingFacts, BindingKind } from '../../core/graph';
 import type { PropertyReads } from '../../core/resolve/members';
@@ -40,11 +41,15 @@ export function classifyState(
       const name = binding.declarations[0];
       const parent = name && binding.file.parentOf(name);
       const functionDeclaration = is.Function(parent) && parent.id === name;
-      const canCompute = !isParameter(binding) && (initial !== undefined || functionDeclaration);
       const writes = entry.writes.get(binding) ?? [];
+      const formAction = writes.length === 0 && is.VariableDeclarator(parent) && parent.init !== null
+        && registeredFormAction(entry.module, parent.init) !== null;
+      const canCompute = !isParameter(binding) && (initial !== undefined || functionDeclaration);
       
       let kind: BindingKind = 'Constant';
-      if (!canCompute || computation.opaque) {
+      if (formAction) {
+        kind = 'Constant';
+      } else if (!canCompute || computation.opaque) {
         kind = 'Opaque';
       } else if (writes.length > 0) {
         kind = 'State';

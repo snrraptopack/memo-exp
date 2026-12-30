@@ -1,6 +1,6 @@
 /** Dynamic/public resolvers validate and copy authored match records. */
 import type { RouteMatch } from './types';
-import { validateRoutePattern } from './path';
+import { validateRoutePattern } from './path-core';
 
 function frozenMatch(match: RouteMatch): RouteMatch {
   return Object.freeze({

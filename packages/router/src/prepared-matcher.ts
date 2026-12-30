@@ -1,5 +1,5 @@
 import { createRouteMatcher } from './matcher';
-import { matchRoutePattern } from './path';
+import { decodePathValue, normalizeRoutePath, pathSegments, staticSegmentKey } from './path-core';
 import type { RouteMatch } from './types';
 
 /** Validated graph facts supplied by the compiler or the public manifest builder. */
@@ -100,24 +100,41 @@ export function createPreparedRouteMatcher(
         }),
       ]);
     }
+    const normalizedPath = normalizeRoutePath(pathname);
+    const segments = pathSegments(normalizedPath);
     const matches: RouteMatch[] = new Array(chain.length);
     for (let index = 0; index < chain.length; index++) {
       const entry = entries[chain[index]!]!;
-      const patternMatch = matchRoutePattern(entry.fullPattern, pathname, {
-        end: index === chain.length - 1,
-      });
-      if (patternMatch === null) {
+      const patSegs = pathSegments(entry.fullPattern);
+      const isLast = index === chain.length - 1;
+      const allParams: Record<string, string> = {};
+      let segIndex = 0;
+      let matched = true;
+      for (let s = 0; s < patSegs.length; s++) {
+        const pat = patSegs[s]!;
+        if (pat === '*') {
+          allParams['*'] = decodePathValue(segments.slice(segIndex).join('/'));
+          segIndex = segments.length;
+          break;
+        }
+        const seg = segments[segIndex];
+        if (seg === undefined) { matched = false; break; }
+        if (pat.startsWith(':')) allParams[pat.slice(1)] = decodePathValue(seg);
+        else if (staticSegmentKey(seg) !== staticSegmentKey(pat)) { matched = false; break; }
+        segIndex++;
+      }
+      if (!matched || (isLast && segIndex !== segments.length)) {
         throw new Error(`Resolved route '${entry.id}' did not match '${pathname}'`);
       }
       const params: Record<string, string> = {};
       for (const name of entry.ownParamNames) {
-        const value = patternMatch.params[name];
+        const value = allParams[name];
         if (value !== undefined) params[name] = value;
       }
       matches[index] = Object.freeze({
         id: entry.id,
         pattern: entry.pattern,
-        pathname: patternMatch.consumed,
+        pathname: segIndex === 0 ? '/' : `/${segments.slice(0, segIndex).join('/')}`,
         params: Object.freeze(params),
         metadata: entry.metadata,
       });
