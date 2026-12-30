@@ -1,0 +1,41 @@
+import { add, answerLater, failing, forbidden, hasEcho, onTick, say } from './plugins/echo';
+import { hasTorch, onTorch, setTorch } from './plugins/torch';
+
+/** An app with two plugins of its own: a phone's light, and one that does something on every platform. */
+export function App() {
+  let on = false;
+  let said = '';
+  let ticks = 0;
+
+  $effect(() => onTorch((now) => {
+    on = now;
+  }));
+  $effect(() => onTick((count) => {
+    ticks = count;
+  }));
+
+  async function ask() {
+    const problems = [];
+    for (const call of [failing, forbidden]) {
+      try {
+        await call();
+      } catch (error) {
+        problems.push((error as Error).name);
+      }
+    }
+    said = [await say('hi', { deep: [1, true, null] }), await add(2, 3), await answerLater(), ...problems].join(' | ');
+  }
+
+  return (
+    <main>
+      if (hasTorch) {
+        <button class="torch" @click={setTorch(!on)}>on ? "Turn off" : "Turn on"</button>
+      } else {
+        <p class="torch">"This device has no torch."</p>
+      }
+      <button class="ask" @click=ask>"Ask"</button>
+      <p class="said">hasEcho ? said : 'no echo'</p>
+      <p class="ticks">"{ticks} ticks"</p>
+    </main>
+  );
+}

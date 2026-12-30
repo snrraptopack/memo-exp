@@ -22,6 +22,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Links that open the app | both | they open in the browser |
 | Notifications from your server | both | [the app's own](../features/notifications.md) work while it runs |
 | Sharing files | both | [texts and links](../features/share.md) work on Android |
+| A plugin that draws in the page, or sends bytes | both | [open a screen of its own](../../docs-next/native/plugins.md#opening-another-app-and-getting-its-answer); send small ones as base64 text |
 | Following the PC's dark look | desktop | let the person [choose it in the app](../features/dark-mode.md#let-the-person-choose) |
 | Time zones other than the device's own and UTC | both | have your server write the time |
 

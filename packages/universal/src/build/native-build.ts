@@ -24,7 +24,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
 import { asOnDisk } from './disk-path.ts';
@@ -48,9 +48,10 @@ import { cssContext, plainCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
-import { namedLocales, neededPermissions, usedNativeApis, usesNetwork, type NeededPermission } from './native-apis.ts';
+import { authored, namedLocales, neededPermissions, usedNativeApis, usesNetwork, type NeededPermission } from './native-apis.ts';
 import { axesOf, fontBytes, fontFilePath, FONTS_FOLDER, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
+import { bundleDesktopPlugins, markPlugins, usedPlugins, type NativePlugin, type PluginFiles } from './native-plugins.ts';
 import { nativeFile, readPath, withNativeFiles } from './native-files.ts';
 import { APIS_FOLDER, ELEMENTS_FOLDER, LYNX_FOLDER, packageFile } from '../package-folders.ts';
 import { pluginPageEncoder } from './page-encoder.ts';
@@ -84,6 +85,8 @@ export interface NativeBuildOptions {
   readonly networkLog?: boolean;
   /** Native APIs to leave out, although the app's code mentions them (`native-apis.ts`). */
   readonly leaveOut?: readonly string[];
+  /** The packages that may bring native code of their own (`native-plugins.ts`). */
+  readonly plugins?: readonly string[];
   /**
    * Whether the app keeps the last data it showed, to show it at once the next time (`lynx/saved/saved-data.ts`).
    * Default true, for an app that asks a server for any.
@@ -129,6 +132,8 @@ export interface NativeBuild {
   readonly apis: readonly NativeApi[];
   /** The Android permissions those need for what the app does with them. */
   readonly permissions: readonly NeededPermission[];
+  /** The plugins the app uses: native code of its own, or of its packages (`native-plugins.ts`). */
+  readonly plugins: readonly NativePlugin[];
   /** The files that bring what it uses of the browser, itself or in a package (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
   /** The elements the app uses that Android has as libraries of their own (`native-elements.ts`). */
@@ -203,8 +208,10 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   const writeEntry = (apis: readonly NativeApi[], browserParts: readonly string[]) => (
     writeFile(entry, pageOf(compiled, { options, component, work, network, apis, browserParts }))
   );
+  const pluginFiles: PluginFiles = new Map();
   const bundle = () => bundleLynxPage({
     work,
+    pluginFiles,
     entry,
     name,
     outDir,
@@ -229,6 +236,12 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   const apis = [...new Set([...expected, ...used])];
   const browserParts = [...new Set([...expectedParts, ...usedBrowserParts(bundled, true)])];
   const callsNetwork = !network && usesNetwork(bundled);
+  const plugins = usedPlugins(bundled, pluginFiles, {
+    root,
+    work,
+    ...(options.plugins === undefined ? {} : { allowed: options.plugins }),
+    importers: (name) => [...compiled.files].filter(([, code]) => new RegExp(`["']${name}(?:/[^"']*)?["']`).test(code)).map(([path]) => authored(path)),
+  });
   const localesCode = apis.some((api) => api.name === 'locales')
     ? await localesModule(namedLocales(bundled))
     : undefined;
@@ -243,12 +256,18 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     }
   }
 
+  // The desktop's fonts are beside the bundle, and so are its plugins.
+  if (!skipFinalBundle && (options.fontsGo ?? 'beside') === 'beside') {
+    await bundleDesktopPlugins(plugins, { work, outDir, writeFile });
+  }
+
   const built: NativeBuild = {
     bundle: join(outDir, `${name}.bundle`),
     router,
     network,
     apis,
     permissions: neededPermissions(apis, bundled, compiled.files),
+    plugins,
     browserParts,
     elements: usedNativeElements(bundled + compiled.madeByCall, compiled.usedByStyles, compiled.drawsText),
     leavesRoom: compiled.leavesRoom,
@@ -911,6 +930,8 @@ export interface LynxPageOptions {
   readonly networkLog?: boolean;
   /** Another for each app whose code is another, for the data it saves. */
   readonly fingerprint?: string;
+  /** Gets where each plugin stands that the app's modules make (`native-plugins.ts`). */
+  readonly pluginFiles?: PluginFiles;
   /** Whether the fonts go into the bundle, and not beside it (`FontPlace`). */
   readonly fontsInside?: boolean;
   /** Say only what went wrong. */
@@ -1107,6 +1128,19 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
     },
   };
 
+  /** Mark the names of the app's plugins, to find in the finished bundle which it uses (`native-plugins.ts`). */
+  const pluginHostPlugins: RsbuildPlugin = {
+    name: 'auwla:host-plugins',
+    setup(api) {
+      const found: PluginFiles = options.pluginFiles ?? new Map();
+      // Before the transforms, which would write its calls another way.
+      api.transform({ test: /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|auwla)$/, order: 'pre' }, ({ code, resourcePath }) => {
+        const file = relative(work, resourcePath);
+        return markPlugins(code, resourcePath, found, file.startsWith('..') ? resourcePath : authored(file.replaceAll('\\', '/')));
+      });
+    },
+  };
+
   /** Calls between modules go straight to the function (`plain-exports.ts`). Before the script is minified. */
   const pluginPlainExports: RsbuildPlugin = {
     name: 'auwla:plain-exports',
@@ -1203,6 +1237,7 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         pluginMainThreadSyntax,
         pluginCompiledAuwla,
         pluginNativeMarkup,
+        pluginHostPlugins,
         pluginPatterns,
         pluginPlainExports,
         pluginKeepScripts,

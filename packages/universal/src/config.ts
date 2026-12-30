@@ -81,15 +81,22 @@ export interface NativeConfig {
    */
   readonly leaveOut?: readonly string[];
   /**
+   * The packages that may bring native code into the app: `['auwla-contacts']`. Such code can do all that the app can, so a
+   * build stops at one that is not here, and prints the line to add. The app's own plugins need none.
+   */
+  readonly plugins?: readonly string[];
+  /**
    * Why the app wants what the person has to allow, in a sentence they read:
    *
    *     reasons: { location: 'To show the bikes near you.' }
    *
-   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question.
+   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question. A plugin's is by the
+   * plugin's name: `{ contacts: 'To find your friends.' }`.
    */
   readonly reasons?: {
     readonly location?: string;
     readonly notification?: string;
+    readonly [plugin: string]: string | undefined;
   };
   /** What only Android asks for. */
   readonly android?: {
@@ -98,6 +105,12 @@ export interface NativeConfig {
      * made from `version`: 1.4.0 is 1004000.
      */
     readonly versionCode?: number;
+    /**
+     * The permissions of Android's that the app may have for its plugins, by Android's names: `['READ_CONTACTS']`. The build stops
+     * at one that people are asked for and that is not here, whether a plugin or a library of one brings it. What Auwla's
+     * own APIs need goes in by itself.
+     */
+    readonly permissions?: readonly string[];
   };
 }
 

@@ -281,6 +281,12 @@ export function LocationBlocked() {
 
 ---
 
+## Something that is not here
+
+Write it yourself, in a folder of your app: [Your own native code (plugins)](./plugins.md) starts from nothing and needs no Android experience.
+
+---
+
 ## Platform-specific files (`.native.*`)
 
 When a small module genuinely needs different behavior on web vs. native (such as a browser PWA install banner or browser-only API), place a `.native` sibling beside the web file:

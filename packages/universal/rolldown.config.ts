@@ -21,6 +21,9 @@ export default defineConfig({
     unlock: './apis/unlock/app.ts',
     // `openSettings`, which apps import.
     permissions: './apis/permissions/app.ts',
+    // `hostPlugin`, which a plugin's `index.ts` imports, and `Plugin`, which its `desktop/` does.
+    plugin: './apis/plugins/app.ts',
+    desktop: './apis/plugins/desktop-app.ts',
     // `defineNative`, which an app's `native.config.ts` imports.
     config: './src/config.ts',
     // What `@auwla/vite` loads for `universal: true`, and for its native commands.

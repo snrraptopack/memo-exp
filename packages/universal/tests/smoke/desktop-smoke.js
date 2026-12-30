@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { app, clipboard, dialog, Menu, Notification } from '@lynx-js/lynxtron';
+import { loadPlugins } from '../../apis/plugins/desktop.js';
 import { DEFAULT_TITLE, hostApp, menuBarNow, readSavedValues } from '../../desktop/app-host.js';
 
 const appName = argumentAfter('--app');
@@ -510,6 +511,20 @@ const APPS = {
       titles: [],
     },
   },
+  // Native code of an app's own: the desktop has one of its two plugins.
+  plugins: {
+    width: 360,
+    height: 640,
+    expected: {
+      results: {
+        torch: 'This device has no torch.',
+        // One that fails, and one that its class does not open to the page.
+        said: 'hi {"deep":[1,true,null]} | 5 | later | OperationError | NotSupportedError',
+        ticks: 'at least 3',
+      },
+      titles: [],
+    },
+  },
   // The universal starter (`auwla-create --template universal`, `tasks-probe.ts`), as written from
   // the templates into a project named `tasks`.
   tasks: {
@@ -610,7 +625,8 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await loadPlugins(bundle);
   const folder = mkdtempSync(join(tmpdir(), 'auwla-lynx-'));
 
   // Nobody is here to pick files, so the dialog answers by itself.

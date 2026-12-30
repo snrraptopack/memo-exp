@@ -58,7 +58,7 @@ export function neededPermissions(apis: readonly NativeApi[], code: string, file
 }
 
 /** The file a developer wrote, for one that the compiler wrote: `src/Map.auwla` for `./src/Map.aw.auwla`, and for `./src/Map.aw-Board.auwla`. */
-function authored(path: string): string {
+export function authored(path: string): string {
   return path.replace(/^\.\//, '').replace(/\.aw(?:-[\w$]+)?(\.[^./]+)$/, '$1');
 }
 

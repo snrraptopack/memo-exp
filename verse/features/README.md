@@ -51,6 +51,10 @@ If a library brings in one you don't want, leave it out in [`native.config.ts`](
 leaveOut: ['vibrate'],
 ```
 
+## Something that is not here
+
+Write it yourself, in a folder of your app: [Your own native code](../../docs-next/native/plugins.md).
+
 ## What is coming
 
 Links that open the app, and notifications from your server. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).

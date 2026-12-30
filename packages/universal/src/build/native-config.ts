@@ -13,8 +13,8 @@ import { appName } from '../commands/run-app.ts';
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'reasons', 'android']);
-const ANDROID_SETTINGS = new Set(['versionCode']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'android']);
+const ANDROID_SETTINGS = new Set(['versionCode', 'permissions']);
 const SERVER_SETTINGS = new Set(['development', 'release']);
 
 /** The most a part of a version may be, so each has three digits of the version code to itself. */
@@ -47,6 +47,10 @@ export interface NativeSettings {
   readonly keepData: boolean;
   /** The native APIs the app does not want. */
   readonly leaveOut: readonly string[];
+  /** The packages that may bring native code. */
+  readonly plugins: readonly string[];
+  /** The Android permissions the developer has allowed, without `android.permission.`. */
+  readonly androidPermissions: readonly string[];
   /** Why the app wants what the person has to allow, by the API's name. */
   readonly reasons: Readonly<Record<string, string>>;
 }
@@ -92,11 +96,11 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
   }
   for (const name of Object.keys(config.android ?? {})) {
     if (!ANDROID_SETTINGS.has(name)) {
-      refuse(`there is no setting called "android.${name}". There is: ${[...ANDROID_SETTINGS].join(', ')}.`);
+      refuse(`there is no setting called "android.${name}". There are: ${[...ANDROID_SETTINGS].join(', ')}.`);
     }
   }
 
-  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, keepData = true, leaveOut = [], reasons = {} } = config;
+  const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, keepData = true, leaveOut = [], plugins = [], reasons = {} } = config;
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     refuse('`name` must be the name people see, such as "My App".');
   }
@@ -130,10 +134,19 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     }
   }
 
+  if (!Array.isArray(plugins) || plugins.some((name) => typeof name !== 'string' || name === '')) {
+    refuse('`plugins` must be a list of packages that may bring native code, such as ["auwla-contacts"].');
+  }
+  const androidPermissions = config.android?.permissions ?? [];
+  if (!Array.isArray(androidPermissions) || androidPermissions.some((name) => typeof name !== 'string' || !/^[A-Za-z][\w.]*$/.test(name))) {
+    refuse('`android.permissions` must be a list of Android\'s names, such as ["READ_CONTACTS"].');
+  }
+
   const asking = NATIVE_APIS.filter((api) => api.asks === true).map((api) => api.name);
   for (const [name, reason] of Object.entries(reasons)) {
-    if (!asking.includes(name)) {
-      refuse(`\`reasons\` names "${name}", which asks the person for nothing. There are: ${asking.join(', ')}.`);
+    // One that is no API of ours is a plugin's, which only the finished app tells (`checkReasons`).
+    if (!asking.includes(name) && apis.includes(name)) {
+      refuse(`\`reasons\` names "${name}", which asks the person for nothing. There are: ${asking.join(', ')}, and the app's plugins.`);
     }
     if (typeof reason !== 'string' || reason.trim() === '') {
       refuse(`\`reasons.${name}\` must be a sentence for the person, such as "To show what is near you."`);
@@ -164,8 +177,19 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     edgeToEdge,
     keepData,
     leaveOut,
-    reasons,
+    plugins,
+    androidPermissions: [...new Set(androidPermissions.map((name) => name.replace(/^android\.permission\./, '')))],
+    reasons: reasons as Readonly<Record<string, string>>,
   };
+}
+
+/** Refuse a reason for something the app has not: its name is misspelled. `plugins` are the names of those the app uses. */
+export function checkReasons({ file, reasons }: NativeSettings, plugins: readonly string[]): void {
+  const known = [...NATIVE_APIS.filter((api) => api.asks === true).map((api) => api.name), ...plugins];
+  const unknown = Object.keys(reasons).find((name) => !known.includes(name));
+  if (unknown !== undefined) {
+    throw new Error(`auwla: ${file ?? 'native.config.ts'}: \`reasons\` names "${unknown}", which asks the person for nothing. There are: ${known.join(', ')}.`);
+  }
 }
 
 /** The server's address, checked, without the slash a person may end it with. */

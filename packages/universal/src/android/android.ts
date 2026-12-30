@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { NativeApi } from '../../apis/index.ts';
 import type { NativeElement } from '../../elements/index.ts';
+import { checkPermissions, checkPluginPermissions, onAndroid, pluginPermissions, writePlugins } from './android-plugins.ts';
 import { createKey, findKey, keyEnvironment, keysFolder, type SigningKey } from './android-key.ts';
 import { ask, canAsk } from '../commands/ask.ts';
 import { findJava, javaEnvironment, type Java } from './java.ts';
@@ -34,7 +35,8 @@ import { buildNative, type NativeBuild, type NativeBuildOptions } from '../build
 import { watchNative, type NativeWatch } from '../build/native-watch.ts';
 import { fontBytes, type FontFile } from '../build/google-fonts.ts';
 import { permissionLines, type NeededPermission } from '../build/native-apis.ts';
-import { readNativeConfig, type NativeSettings } from '../build/native-config.ts';
+import { platformFingerprint, pluginLine, type NativePlugin } from '../build/native-plugins.ts';
+import { checkReasons, readNativeConfig, type NativeSettings } from '../build/native-config.ts';
 import { ANDROID_FOLDER, APIS_FOLDER, ELEMENTS_FOLDER } from '../package-folders.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from '../commands/run-app.ts';
 
@@ -144,6 +146,7 @@ function bundleOptions(options: AndroidOptions, settings: NativeSettings, server
     ...(serverURL === undefined ? {} : { serverURL }),
     networkLog: options.logNetwork === true,
     leaveOut: settings.leaveOut,
+    plugins: settings.plugins,
     keepData: settings.keepData,
     outDir: join('dist', 'native-android'),
     fontsGo: 'apart',
@@ -163,13 +166,22 @@ async function buildAndroidApp({ options, settings, built, java, sdk, signing, w
   readonly signing?: NodeJS.ProcessEnv;
   readonly watchPort?: number;
 }): Promise<string> {
-  const { bundle, apis, permissions, elements, fonts } = built;
+  const { bundle, apis, elements, fonts } = built;
+  const plugins = onAndroid(built.plugins);
+  checkReasons(settings, plugins.map(({ name }) => name));
+  const own = built.permissions.map(({ name }) => name);
+  checkPluginPermissions(plugins, own, settings.androidPermissions);
+  const permissions = [...built.permissions, ...pluginPermissions(plugins)];
   if (settings.leftNoRoom === true) {
     console.log(`\n${NO_ROOM}`);
   }
-  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, permissions, elements, fonts, ...(watchPort === undefined ? {} : { watchPort }) });
-  if (apis.length > 0) {
-    console.log(`\nNative APIs the app uses: ${apis.map((api) => api.title).join(', ')}`);
+  const project = writeProject({ root: options.root, settings, bundle, sdk, apis, permissions, plugins, elements, fonts, ...(watchPort === undefined ? {} : { watchPort }) });
+  const named = apis.filter(({ name }) => name !== 'plugins');
+  if (named.length > 0) {
+    console.log(`\nNative APIs the app uses: ${named.map((api) => api.title).join(', ')}`);
+  }
+  if (plugins.length > 0) {
+    console.log(`\n${pluginLine(plugins)}`);
   }
   if (permissions.length > 0) {
     console.log(`\nPermissions the app has for them:\n${permissionLines(permissions).join('\n')}`);
@@ -185,6 +197,9 @@ async function buildAndroidApp({ options, settings, built, java, sdk, signing, w
   ], project, { env: { ...javaEnvironment(java), ...signing } });
   if (code !== 0) {
     throw new Error('auwla: the Android build failed; Gradle says why above.');
+  }
+  if (plugins.length > 0) {
+    checkPermissions(project, signing !== undefined, own, settings.androidPermissions);
   }
   return join(project, 'app', 'build', 'outputs');
 }
@@ -523,14 +538,14 @@ function tellReport(root: string, text: string): void {
 export interface AndroidParts {
   /** Its settings and its icon, as text to compare. */
   readonly settings: string;
-  /** The native APIs, their permissions, the elements and the fonts in it. */
+  /** The native APIs, their permissions, the plugins as their code is now, the elements and the fonts in it. */
   readonly names: readonly string[];
 }
 
-export function androidParts(settings: NativeSettings, { apis, permissions = [], elements, fonts = [] }: Pick<NativeBuild, 'apis' | 'elements'> & Partial<Pick<NativeBuild, 'permissions' | 'fonts'>>): AndroidParts {
+export function androidParts(settings: NativeSettings, { apis, permissions = [], plugins = [], elements, fonts = [] }: Pick<NativeBuild, 'apis' | 'elements'> & Partial<Pick<NativeBuild, 'permissions' | 'plugins' | 'fonts'>>): AndroidParts {
   return {
     settings: JSON.stringify([settings, settings.icon === undefined ? '' : readFileSync(settings.icon, 'base64')]),
-    names: [...apis.map(({ name }) => `api ${name}`), ...permissions.map(({ name }) => `permission ${name}`), ...elements.map(({ name }) => `element ${name}`), ...fonts.flatMap(({ path, styles = {} }) => [path, ...Object.values(styles)]).map((path) => `font ${basename(path)}`)],
+    names: [...apis.map(({ name }) => `api ${name}`), ...permissions.map(({ name }) => `permission ${name}`), ...onAndroid(plugins).map((plugin) => `plugin ${plugin.name} ${platformFingerprint(plugin, 'android')}`), ...elements.map(({ name }) => `element ${name}`), ...fonts.flatMap(({ path, styles = {} }) => [path, ...Object.values(styles)]).map((path) => `font ${basename(path)}`)],
   };
 }
 
@@ -552,15 +567,17 @@ export function connectedPhones(output: string): { serial: string; state: string
  * Write the Android project for the app into `.auwla/android/`, and give its folder. What Gradle
  * built there before stays, so the next build redoes only what changed.
  */
-export function writeProject({ root, settings, bundle, sdk, apis = [], permissions = [], elements = [], fonts = [], watchPort = 0 }: {
+export function writeProject({ root, settings, bundle, sdk, apis = [], permissions = [], plugins = [], elements = [], fonts = [], watchPort = 0 }: {
   readonly root: string;
   readonly settings: NativeSettings;
   readonly bundle: string;
   readonly sdk: string;
   /** The native APIs the app uses, which are the only ones to go in. */
   readonly apis?: readonly NativeApi[];
-  /** The permissions they need (`neededPermissions`). */
+  /** The permissions they and the app's plugins need (`neededPermissions`, `pluginPermissions`). */
   readonly permissions?: readonly NeededPermission[];
+  /** The app's plugins that do something on Android. */
+  readonly plugins?: readonly NativePlugin[];
   /** The elements the app uses that come as libraries, likewise. */
   readonly elements?: readonly NativeElement[];
   /** The web fonts of the app. */
@@ -587,8 +604,8 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], permissio
   if (settings.icon !== undefined) {
     writeIcon(join(main, 'res'), settings.icon);
   }
-  writeApis(main, { used: apis, permissions, reasons: settings.reasons });
-  writeElements(project, elements);
+  writeApis(main, { used: apis, permissions: [...permissions.map(({ name }) => name), ...settings.androidPermissions], reasons: settings.reasons });
+  writeElements(project, elements, writePlugins(project, plugins));
   if (settings.darkBackground !== settings.background) {
     writeDarkBackground(join(main, 'res'), settings.darkBackground);
   }
@@ -624,7 +641,7 @@ function writeDarkBackground(resources: string, color: string): void {
  */
 function writeApis(main: string, { used, permissions, reasons }: {
   readonly used: readonly NativeApi[];
-  readonly permissions: readonly NeededPermission[];
+  readonly permissions: readonly string[];
   readonly reasons: NativeSettings['reasons'];
 }): void {
   const apis = used.filter(({ javaClass }) => javaClass !== undefined);
@@ -676,7 +693,7 @@ function writeApis(main: string, { used, permissions, reasons }: {
   // Given as functions, so that a `$` in what goes in is only a `$`.
   writeFileSync(manifest, readFileSync(manifest, 'utf8')
     .replace(/ *<!-- auwla:permissions.*?-->\r?\n/, () => (
-      [...new Set(permissions.map(({ name }) => name))].map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join('')
+      [...new Set(permissions)].map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join('')
     ))
     .replace(/ *<!-- auwla:components.*?-->\r?\n/, () => components.join('')));
 }
@@ -686,8 +703,8 @@ function javaText(text: string): string {
   return JSON.stringify(text).replace(/[^ -~]/g, (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** Put the elements the app uses in its project: their classes, and Lynx's libraries they are in. */
-function writeElements(project: string, elements: readonly NativeElement[]): void {
+/** Put the elements the app uses in its project: their classes, and Lynx's libraries they are in. `modules` has the lines for its plugins. */
+function writeElements(project: string, elements: readonly NativeElement[], modules: string): void {
   const javaOf = (buildType: string) => join(project, 'app', 'src', buildType, 'java', 'dev', 'auwla', 'host');
   const java = javaOf('main');
   for (const { name } of elements) {
@@ -728,7 +745,7 @@ function writeElements(project: string, elements: readonly NativeElement[]): voi
     ])
     .join('');
   // Given as a function, so that the `$` of `$lynxVersion` is only a `$`.
-  writeFileSync(gradle, readFileSync(gradle, 'utf8').replace(/ *\/\/ auwla:libraries.*\r?\n/, () => libraries));
+  writeFileSync(gradle, readFileSync(gradle, 'utf8').replace(/ *\/\/ auwla:libraries.*\r?\n/, () => libraries + modules));
 }
 
 /**
