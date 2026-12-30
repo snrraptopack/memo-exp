@@ -122,7 +122,7 @@ export function SaveButton() {
     saving = false;
   }
 
-  return <button onClick=onSave disabled=saving>"Save"</button>;
+  return <button @click=onSave disabled=saving>"Save"</button>;
 }
 ```
 

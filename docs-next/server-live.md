@@ -73,15 +73,11 @@ export function App() {
     return note;
   });
 
-  function updateText(event: InputEvent) {
-    text = (event.currentTarget as HTMLInputElement).value;
-  }
-
   return (
     <main>
       <h1>"Notes"</h1>
-      <form onSubmit={form.submit}>
-        <input aria-label="New note" maxlength={200} value=text onInput=updateText />
+      <form @submit={form.submit}>
+        <input aria-label="New note" maxlength={200} bind=text />
         <button type="submit" disabled={form.pending}>"Add"</button>
       </form>
 
@@ -335,6 +331,7 @@ type Note = { id: number; text: string };
 
 export function App() {
   const notes = getNotes();
+  let draftText = '';
   let nextDraftId = -1;
   let saving = false;
   let failure = '';
@@ -362,10 +359,8 @@ export function App() {
     },
   });
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    const text = String(new FormData(form).get('note') ?? '').trim();
+  async function submit() {
+    const text = draftText.trim();
     if (text === '' || saving) {
       return;
     }
@@ -374,7 +369,7 @@ export function App() {
     saving = true;
     try {
       await save({ id: nextDraftId--, text });
-      form.reset();
+      draftText = '';
     } catch {
       failure = 'The note could not be saved.';
     } finally {
@@ -386,8 +381,8 @@ export function App() {
     <Group pending={() => <p role="status">"Loading notes…"</p>}>
       <main suspend>
         <h1>"Notes"</h1>
-        <form onSubmit=submit>
-          <input name="note" aria-label="New note" required />
+        <form @submit.prevent=submit>
+          <input name="note" aria-label="New note" bind=draftText required />
           <button type="submit" disabled=saving>"Add note"</button>
         </form>
         if (failure) {

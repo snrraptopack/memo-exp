@@ -130,6 +130,20 @@ Platform-specific guides for running and deploying Auwla apps.
 - [Cloudflare Workers](./targets/cloudflare.md)
 - [Vercel](./targets/vercel.md)
 
+### Native (Experimental)
+
+Write as one: compile your standard Auwla web app — HTML tags, CSS, reactivity,
+routing, and server functions — into a native desktop or Android app with a single
+command.
+
+- [Overview and getting started](./native/README.md)
+- [HTML, styling, forms, media and motion](./native/ui-and-styling.md)
+- [Routing, data, server and storage](./native/routing-and-data.md)
+- [Device and native APIs](./native/device-apis.md)
+- [Web APIs, DOM and npm packages](./native/web-apis-and-packages.md)
+- [Running and publishing](./native/running-and-publishing.md)
+- [Configuration, CLI and troubleshooting](./native/config-and-cli.md)
+
 ### Further reading
 
 See how a click changes what the page shows, review the current limits, or look

@@ -26,7 +26,7 @@ export function OrderTotal() {
     <section>
       <h2>"Your order"</h2>
       <p>label</p>
-      <button onClick=addTwo>"Add two"</button>
+      <button @click=addTwo>"Add two"</button>
     </section>
   );
 }
@@ -74,7 +74,7 @@ export function SaveButton({ saveDraft }: { saveDraft: () => Promise<void> }) {
 
   return (
     <section>
-      <button onClick=save>"Save draft"</button>
+      <button @click=save>"Save draft"</button>
       <p role="status">status</p>
     </section>
   );
@@ -97,13 +97,9 @@ export function TaskList() {
     { id: 2, title: 'Review the examples' },
   ];
 
-  function reverse() {
-    tasks.reverse();
-  }
-
   return (
     <section>
-      <button onClick=reverse>"Reverse"</button>
+      <button @click={tasks.reverse()}>"Reverse"</button>
       <ul>
         for (const task of tasks) {
           <li key={task.id}>

@@ -52,19 +52,11 @@ type QuantityPickerProps = {
 };
 
 export function QuantityPicker({ value, onChange }: QuantityPickerProps) {
-  function decrease() {
-    onChange(value - 1);
-  }
-
-  function increase() {
-    onChange(value + 1);
-  }
-
   return (
     <div class="picker">
-      <button onClick=decrease>"−"</button>
+      <button @click={onChange(value - 1)}>"−"</button>
       <span>value</span>
-      <button onClick=increase>"+"</button>
+      <button @click={onChange(value + 1)}>"+"</button>
     </div>
   );
 }
@@ -84,7 +76,7 @@ export function Shop() {
 
   return (
     <section>
-      <QuantityPicker value=quantity onChange=setQuantity />
+      <QuantityPicker value=quantity @change=setQuantity />
       <p>"Total: GH₵ {quantity * price}"</p>
     </section>
   );
@@ -92,6 +84,9 @@ export function Shop() {
 ```
 
 The parent owns `quantity`. The picker shows it and asks the parent to change it.
+Writing `@change=setQuantity` on a component passes its `onChange` prop — and
+works with modifiers such as `@change.debounce(200)` too. See
+[Event modifiers on components](./event-modifiers.md#event-modifiers-on-components).
 
 A child can also assign a prop directly, for example `value = value + 1`. It
 then keeps its own value until the parent passes a different one. See
@@ -107,7 +102,7 @@ nothing:
 // Button.auwla
 export function Button({ onClick }) {
   return (
-    <button class="button" onClick=onClick>
+    <button class="button" @click=onClick>
       <slot>"Continue"</slot>
     </button>
   );
@@ -115,8 +110,8 @@ export function Button({ onClick }) {
 ```
 
 ```tsx
-<Button onClick=save>"Save changes"</Button>
-<Button onClick=save />
+<Button @click=save>"Save changes"</Button>
+<Button @click=save />
 ```
 
 The first button says "Save changes". The second says "Continue".
@@ -155,16 +150,12 @@ import { Dialog } from './Dialog.auwla';
 export function Settings() {
   let saved = false;
 
-  function save() {
-    saved = true;
-  }
-
   return (
     <Dialog>
       <h2 slot="title">"Settings"</h2>
       <p>saved ? "Saved." : "You have unsaved changes."</p>
       <button slot="actions">"Cancel"</button>
-      <button slot="actions" onClick=save>"Save"</button>
+      <button slot="actions" @click={saved = true}>"Save"</button>
     </Dialog>
   );
 }
@@ -220,14 +211,10 @@ function ListView() {
 export function Preview() {
   let View = GridView;
 
-  function showList() {
-    View = ListView;
-  }
-
   return (
     <section>
       <View />
-      <button onClick=showList>"Show as list"</button>
+      <button @click={View = ListView}>"Show as list"</button>
     </section>
   );
 }
@@ -275,13 +262,9 @@ type Node = {
 export function Tree({ node }: { node: Node }) {
   let open = true;
 
-  function toggle() {
-    open = !open;
-  }
-
   return (
     <li>
-      <button onClick=toggle>node.name</button>
+      <button @click={open = !open}>node.name</button>
       if (open && node.children.length > 0) {
         <ul>
           for (const child of node.children) {

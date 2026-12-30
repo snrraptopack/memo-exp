@@ -173,7 +173,7 @@ export function ActionMenu() {
     }
 
     document.addEventListener('click', onDocumentClick, true);
-    $cleanup(() => document.removeEventListener('click', onDocumentClick, true));
+    return () => document.removeEventListener('click', onDocumentClick, true);
   });
 
   return (

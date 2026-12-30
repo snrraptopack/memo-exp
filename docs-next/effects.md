@@ -24,11 +24,7 @@ export function Inbox() {
     console.log('Unread messages:', unread);
   });
 
-  function readOne() {
-    unread--;
-  }
-
-  return <button onClick=readOne>"Read one ({unread} left)"</button>;
+  return <button @click={unread--}>"Read one ({unread} left)"</button>;
 }
 ```
 
@@ -50,12 +46,7 @@ export function Notes() {
     localStorage.setItem('note', text);
   });
 
-  function updateText(event: InputEvent) {
-    const area = event.currentTarget as HTMLTextAreaElement;
-    text = area.value;
-  }
-
-  return <textarea value=text onInput=updateText />;
+  return <textarea bind=text />;
 }
 ```
 
@@ -92,7 +83,7 @@ removes the listener when the component goes away. Don't check `typeof window`
 yourself instead: the listener would still stay behind, and if the check changes
 what the component shows, the server's page and the browser's won't match.
 
-Event handlers (`onClick=…`) only ever run in the browser, so they can use these
+Event handlers (`@click=…`, `onClick=…`) only ever run in the browser, so they can use these
 freely.
 
 ## Cleaning up
@@ -115,14 +106,10 @@ export function Clock() {
     };
   });
 
-  function faster() {
-    speed = 2;
-  }
-
   return (
     <section>
       <p>"{seconds} seconds"</p>
-      <button onClick=faster>"Faster"</button>
+      <button @click={speed = 2}>"Faster"</button>
     </section>
   );
 }
@@ -149,11 +136,7 @@ export function RoomChat() {
     };
   });
 
-  function switchRoom() {
-    room = 'random';
-  }
-
-  return <button onClick=switchRoom>"Go to #random"</button>;
+  return <button @click={room = 'random'}>"Go to #random"</button>;
 }
 ```
 
@@ -199,14 +182,9 @@ export function SearchBox() {
     saves++;
   });
 
-  function updateQuery(event: InputEvent) {
-    const input = event.currentTarget as HTMLInputElement;
-    query = input.value;
-  }
-
   return (
     <section>
-      <input value=query onInput=updateQuery />
+      <input bind=query />
       <p>"Saved {saves} times"</p>
     </section>
   );
@@ -253,7 +231,7 @@ $effect(() => {
 import { settings, toggleTheme } from './settings';
 
 export function ThemeButton() {
-  return <button onClick=toggleTheme>"Theme: {settings.theme}"</button>;
+  return <button @click=toggleTheme>"Theme: {settings.theme}"</button>;
 }
 ```
 

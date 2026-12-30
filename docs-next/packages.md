@@ -144,14 +144,10 @@ import { Badge, createCounter } from '@acme/kit';
 export function App() {
   const counter = createCounter(98);
 
-  function add() {
-    counter.increment();
-  }
-
   return (
     <main>
       <Badge count={counter.value} />
-      <button onClick=add>"Add"</button>
+      <button @click={counter.increment()}>"Add"</button>
     </main>
   );
 }

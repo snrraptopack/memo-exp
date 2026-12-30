@@ -39,9 +39,10 @@ Copy this block into an Auwla app's `AGENTS.md`.
    with the component that owns them.
 
 5. **Use Auwla’s markup conventions.** In `.auwla` files, quote literal text,
-   write child values bare, and use bare names for single-name attributes
-   such as `onClick=save`. Use `if` and `for` directly in markup and give
-   list rows stable keys from the data.
+   write child values bare, bind inputs with `bind=value`, and use `@event`
+   modifiers with bare names for single-name handlers such as `@click=save`.
+   Use `if` and `for` directly in markup and give list rows stable keys from
+   the data.
 
 6. **Use the built-in data and routing APIs.** Use `$fetch` for HTTP reads,
    `Group` for loading and error UI, and `$forms` for submissions that need
@@ -226,13 +227,13 @@ See [Writing `.auwla` files](./auwla-files.md).
 
 ```tsx
 // Don't
-<select onChange={chooseMarket}>
+<select @change={chooseMarket}>
 <button disabled={(count === 0)}>
 
 // Do
-<select onChange=chooseMarket>
+<select @change=chooseMarket>
 <button disabled=(count === 0)>
-<form onSubmit={save.submit}>
+<form @submit={save.submit}>
 ```
 
 In `.auwla`, write a single name bare and put expressions such as `save.submit`
