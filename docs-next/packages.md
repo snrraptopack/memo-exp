@@ -12,6 +12,10 @@ Auwla doesn't compile them. It treats their functions as opaque: if you pass you
 state to one, Auwla assumes it may have changed it and updates the page. See
 [How it works](./how-it-works.md#opaque-code).
 
+This includes packages whose objects are very large, such as a map or a 3D
+scene. Use them in your components like anything else.
+[Working with a library](./effects.md#working-with-a-library) has an example.
+
 ## Making an Auwla package
 
 A package needs a `package.json` and a `.lib.config.ts`:

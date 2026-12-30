@@ -1,7 +1,7 @@
 # Native apps
 
 An Auwla app, written for a browser with HTML tags and CSS, runs on the desktop and on phones too. The
-package is `packages/universal`, on the branch `prototype/universal-elements`. It builds the app for
+package is `packages/universal`. It builds the app for
 [Lynx](lynx.md), which draws native views.
 
 ```tsx

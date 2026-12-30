@@ -10,7 +10,7 @@ name: ios
 
 on:
   push:
-    branches: [prototype/universal-elements]
+    branches: [main]
     paths:
       - packages/universal/**
       - '!packages/universal/android/**'

@@ -403,7 +403,11 @@ when all of these hold:
 - `x` is a plain reference to a shared binding owned by this module, on the left,
   so it is read first as written;
 - `e` has no explicit effect (`effects.ts`);
-- `e` does not read `x`.
+- `e` does not read `x`;
+- `x` holds the value itself (`requestReads`, 2026-12-30). Where `x` can hold a request, the program
+  means its answer (`readSourceValue(x)`), and the binding gives the request: never `null`, and the
+  same when the answer comes. `if (watch === null) return;` in an effect let a `null` answer through to
+  `watch.now`. Routed row comparisons ("Selection routing") ask the same question.
 
 The emitter (`features/state/shared-dom.ts`) declares `_peek_x` and `_version_x`
 next to the reader. It replaces the comparison with
@@ -567,6 +571,15 @@ lowering replaces the call with `list.map(receiver)` (`Names.of` gives both emit
 the same name). The callback is gone, so its stored JSX emits no render program:
 each row exists once in the output. A receiver that is not an array has its own
 `map`, which supplies the items.
+
+A list with pure rows (`method.reusable`) also gets `reuseRow`: a row is skipped when its item, the
+mutation clock and the reads tracked while it was evaluated are as they were. That is sound where the
+rows' reads are tracked, as in the component itself. The copy of a small component (`RowComponents`)
+reads its props as plain parameters, so there a list whose rows read one is emitted without `reuseRow`
+(`#mutationsOf`, 2026-12-30). Before, `function Row({ n })` with `kinds.map((kind) => <li>{n}</li>)`
+showed the first `n` forever. A list whose rows read only their own item keeps the skip, and an
+element's event handler does not count, as it reads the parameter when the event comes. Checks:
+`tests/cases/conditionals-and-lists.props.test.ts`.
 
 `Array.from(items, row)` with the same callback is a row list too; the call
 becomes `list.from(items)`, which reconciles the items `iteratedItems` gives, holes

@@ -148,6 +148,15 @@ and the data that arrived with it.
 
 When you pass a task to an external library that can change it, Auwla may have
 to check several values that read the task. With `task.done = true` in your
-own code, it can see exactly which field changed. For libraries that ship
+own code, it can see exactly which field changed.
+
+An object that a library made can hold far more than you ever look at: a map
+keeps its tiles and their shapes. Auwla checks the part closest to the object and
+leaves the rest alone, so a call costs about the same however much the object
+holds. What you show of it, such as `map.getZoom()`, is read again after each
+call. Your own data is always checked in full, also after you gave it to a
+library.
+
+For libraries that ship
 source for Auwla to compile, see
 [Publishing packages](./packages.md).

@@ -965,6 +965,12 @@ makes 11: its two closures, one question for each value it is given and reads, a
 
 Making a guard cheap is second best. The best is none, where nothing in it can wait ("Where readiness is emitted").
 
+### A comparison with an answer (2026-12-30)
+
+`payloadReads` lists every read that means a request's answer. An optimization that looks at the binding itself, and not
+at the read, must leave those out: the keyed and the routed comparisons did not, so `watch === null` compared the request
+(`optimize.md`, "Keyed comparisons"; `tests/cases/sources.compared.test.ts`).
+
 ## Cases to test
 
 `tests/cases/sources.test.ts`: 88 cases, all passing on the reference. Ten component

@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { createApplicationRuntime, runWithApplicationRuntime } from '../src/kernel';
 import { createValueSlot } from '../src/render-value';
@@ -122,4 +123,25 @@ it('gives a region its look, and says how far the old page was scrolled, until i
   end();
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(root.style.getPropertyValue('--aw-shift')).toBe('');
+});
+
+/**
+ * The browser draws a transition above the whole page, so a column's `overflow: hidden` does not hold the pages in it: they
+ * passed over the rest of a wide window (2026-12-30). No engine here draws one, so this reads the rules.
+ */
+it('cuts off each look that moves sideways at the sides of its region', () => {
+  const css = readFileSync(new URL('../transitions.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+  const sideways = [...css.matchAll(/@keyframes ([\w-]+) \{((?:[^{}]*\{[^{}]*\})*)/g)]
+    .filter(([, , steps]) => steps!.includes('translateX')).map(([, name]) => name!);
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors!, body: body! }));
+  const looks = new Set<string>();
+  for (const { selectors, body } of rules) {
+    if (!sideways.some((name) => new RegExp(`${name}\\b`).test(body))) continue;
+    for (const [, look] of selectors.matchAll(/\(\.(\w+)\)/g)) looks.add(look!);
+  }
+  expect([...looks].sort()).toEqual(['push', 'slide']);
+  for (const look of looks) {
+    const cut = rules.some(({ selectors, body }) => selectors.includes(`::view-transition-group(.${look})`) && /overflow-x: clip/.test(body));
+    expect(cut).toBe(true);
+  }
 });

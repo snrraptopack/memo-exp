@@ -196,6 +196,8 @@ and once for each change as you type.
 
 A few more details:
 
+- What the effect makes for itself doesn't run it again. See
+  [Working with a library](#working-with-a-library).
 - Callbacks the effect creates don't count as its reads. In
   `socket.onMessage(() => unread++)`, the read happens later, in the callback.
 - Setting a value to what it already is isn't a change. `count = 1` when `count`
@@ -203,6 +205,63 @@ A few more details:
 - An effect can be `async`. Its cleanup is whatever the promise resolves to.
 - `$effect` can go inside an `if` or a helper function. The condition counts as
   something it reads.
+
+## Working with a library
+
+A map, a chart or an editor is an object that you make once the page has a place
+for it. Make it in an effect, and remove it in the cleanup:
+
+```auwla
+import { Map as MapView } from 'maplibre-gl';
+
+export function Places() {
+  let holder: HTMLDivElement | undefined;
+  let view: MapView | null = null;
+  let zoom = '';
+
+  $effect(() => {
+    const map = new MapView({ container: holder!, style: '/style.json' });
+    map.on('zoomend', () => {
+      zoom = map.getZoom().toFixed(1);
+    });
+    view = map;
+
+    return () => {
+      map.remove();
+    };
+  });
+
+  return (
+    <section>
+      <div class="map" ref=holder />
+      <p>"Zoom {zoom}"</p>
+      <button @click={view?.zoomIn()}>"Closer"</button>
+    </section>
+  );
+}
+```
+
+The effect runs once. Moving the map calls the callback, which updates the page,
+and the map stays the same one. The object needs no wrapper, and no file of its
+own.
+
+Inside the effect, use the `const`. The component's variable is something the
+effect can read, so reading it there makes the effect follow it:
+
+```ts
+// Not like this: the effect reads `view`, so it runs again when the map changes
+$effect(() => {
+  view = new MapView({ container: holder!, style: '/style.json' });
+  view.on('zoomend', showZoom);
+});
+
+// Like this
+$effect(() => {
+  const map = new MapView({ container: holder!, style: '/style.json' });
+  map.on('zoomend', showZoom);
+  view = map;
+});
+```
 
 ## Effects outside components
 

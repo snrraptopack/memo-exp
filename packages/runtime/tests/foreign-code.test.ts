@@ -850,3 +850,123 @@ it('detects mutations when a foreign-source getter disposes the only live applic
   expect(mutatedSince(shared, before)).toBe(true);
   expect(bulk.length).toBe(100);
 });
+
+/**
+ * A library's large object (`followInstance`; `wiki/compiler/handlers.md`, "Large library objects"). A map from MapLibre,
+ * kept in a component, was read through before and after each call of it, tiles and all: the page hung (2026-12-30).
+ */
+class Scene {
+  zoom = 1;
+  camera = { angle: 0 };
+  added: object[] = [];
+  tiles: object[];
+  constructor(tiles: object[] = []) { this.tiles = tiles; }
+  turn() { this.camera.angle++; }
+  add(item: object) { this.added.push(item); }
+  bump() { for (const item of this.added as { count: number }[]) item.count++; }
+}
+
+/** `new Constructor(...)` of a package, as compiled code makes it. */
+function construct<T>(constructor: new (...args: never[]) => T, ...args: unknown[]): T {
+  return constructHanded(constructor, args, [], () => observeMutation([], [], [], 2)) as T;
+}
+
+/** `object.method(...args)` where `object` is a package's, and shown or kept by the app. */
+function packageCall(object: object, method: string, ...args: unknown[]): unknown {
+  return callHanded(methodOf(object, method, true), args, true, true, () => observeMutation([() => object], [() => {}], [], 2));
+}
+
+it('a call of a library\'s large object reads a bounded part of it', () => {
+  application(() => {
+    const { objects, reads } = countedObjects(3000);
+    // The library's own: made inside its constructor.
+    class Large extends Scene { constructor() { super(objects); } }
+    let scene!: Scene;
+    boundary(() => { scene = construct(Large); });
+    const row = owner('row', () => scene);
+    const before = reads();
+    for (let press = 0; press < 10; press++) boundary(() => { packageCall(scene, 'turn'); });
+    expect(reads() - before).toBeLessThan(3000);
+    // What is near is followed.
+    expect(row.notices).toBeGreaterThan(0);
+  });
+});
+
+it('a library\'s small object is followed as deep as it goes', () => {
+  application(() => {
+    let scene!: Scene;
+    const leaf = { count: 0 };
+    class Small extends Scene {
+      constructor() { super([{ below: { deeper: { leaf } } }]); }
+      grow() { leaf.count++; }
+    }
+    boundary(() => { scene = construct(Small); });
+    const row = owner('row', () => leaf);
+    boundary(() => { packageCall(scene, 'grow'); });
+    expect(row.notices).toBeGreaterThan(0);
+  });
+});
+
+it('the program\'s own data is followed in full, also where a library\'s large object holds it', () => {
+  application(() => {
+    class Large extends Scene { constructor() { super(Array.from({ length: 3000 }, (_, id) => ({ id }))); } }
+    let scene!: Scene;
+    boundary(() => { scene = construct(Large); });
+    const rows = Array.from({ length: 1000 }, (_, id) => ({ id, count: 0 }));
+    const last = owner('last', () => rows[999]);
+    const list = owner('list', () => rows);
+    boundary(() => { packageCall(scene, 'add', rows[999]); });
+    const before = [last.notices, list.notices];
+    boundary(() => { packageCall(scene, 'bump'); });
+    expect(last.notices).toBeGreaterThan(before[0]!);
+    expect(list.notices).toBeGreaterThan(before[1]!);
+  });
+});
+
+it('an object of the program\'s own class is followed in full, however large', () => {
+  application(() => {
+    class Book { pages = Array.from({ length: 2000 }, () => ({ words: 0 })); }
+    const book = new Book();
+    const row = owner('row', () => book);
+    const library = { mark(given: Book) { given.pages[1999]!.words++; } };
+    boundary(() => { packageCall(library, 'mark', book); });
+    expect(row.notices).toBeGreaterThan(0);
+  });
+});
+
+it('a library\'s object that is let go of no longer tells who held it', () => {
+  application(() => {
+    class Holder {
+      item: { count: number } | null = null;
+      drop() { this.item = null; }
+    }
+    const item = { count: 0 };
+    class Full extends Holder { constructor() { super(); this.item = item; } }
+    let holder!: Holder;
+    boundary(() => { holder = construct(Full); });
+    const row = owner('row', () => holder);
+    boundary(() => { packageCall(holder, 'drop'); });
+    expect(row.notices).toBeGreaterThan(0);
+    const before = row.notices;
+    boundary(() => {
+      const other = { touch() { item.count++; } };
+      packageCall(other, 'touch');
+    });
+    expect(row.notices).toBe(before);
+  });
+});
+
+it('a list that grows large inside a library\'s object is left out from there on', () => {
+  application(() => {
+    const { objects, reads } = countedObjects(3000);
+    class Growing extends Scene { load() { this.tiles.push(...objects); } }
+    let scene!: Scene;
+    boundary(() => { scene = construct(Growing); });
+    const row = owner('row', () => scene);
+    boundary(() => { packageCall(scene, 'load'); });
+    expect(row.notices).toBeGreaterThan(0);
+    const before = reads();
+    for (let press = 0; press < 10; press++) boundary(() => { packageCall(scene, 'turn'); });
+    expect(reads() - before).toBeLessThan(3000);
+  });
+});

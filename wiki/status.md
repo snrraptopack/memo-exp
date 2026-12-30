@@ -2,8 +2,7 @@
 
 Last updated: 2026-12-28.
 
-The [native target](../wiki7/README.md) on
-`prototype/universal-elements` runs a counter, a todo app and a designed
+The [native target](../wiki7/README.md) runs a counter, a todo app and a designed
 travel list from the same `.auwla` files in Chromium and in a Lynxtron desktop window
 ([how](../wiki7/lynx.md)). An app has HTML tags and CSS, as for a browser. A `<head>` can hold window
 menus (`<menu>`, `<menuitem>`), which the desktop window shows in its menu bar

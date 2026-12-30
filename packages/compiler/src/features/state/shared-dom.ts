@@ -18,6 +18,10 @@ export interface SharedOwnerEmit {
    * only versions and keys. A write during its own setup has no readers yet to tell.
    */
   readonly simple: boolean;
+  /**
+   * What ran the call that makes this state must not depend on it for what the call itself reads (`settlesItsReads`).
+   */
+  readonly settles: boolean;
   readonly runtime: string;
   readonly invocation: string;
   readonly plan: SharedOwnerPlan;
@@ -269,7 +273,7 @@ export function emitSharedState(
         batch, runtime, keys: keyList(keys.keys()), recomputed: keyList(recomputed),
       }));
     }
-    owners.push({ simple, runtime, plan: owner, versions, keys, scope, frame, batch, refresh, ready, invocation, declarations, notifiers, assigners });
+    owners.push({ simple, settles: settlesItsReads(plan, owner), runtime, plan: owner, versions, keys, scope, frame, batch, refresh, ready, invocation, declarations, notifiers, assigners });
   }
   type ReadableModule = Pick<SharedReadPlan, 'path'>;
   const imported = new Map<ReadableModule, Map<string, string>>();
@@ -385,6 +389,30 @@ export function emitSharedState(
   return { replacements, imports, owners, importedValues, usesNamespaceReceiver };
 }
 
+/**
+ * Whether a call that makes state may read that state while it runs: by itself, or through a callback that something it
+ * calls runs at once. What ran the call, such as an effect, would then depend on it, and run again when it changes, to
+ * make another (`wiki/compiler/effects.md`, "State an effect makes"). Not for a function with markup of its own, whose
+ * reads belong to what it shows, nor for a component's blocks, which are there for its markup as well.
+ */
+function settlesItsReads(plan: ModulePlan, owner: SharedOwnerPlan): boolean {
+  const { fn } = owner;
+  if (fn === null || plan.components.has(fn as never) || findAll(fn, ['JSXElement', 'JSXFragment']).length > 0) {
+    return false;
+  }
+  const read = owner.state.filter((binding) => plan.sharedReads.has(binding));
+  if (read.length === 0) {
+    return false;
+  }
+
+  const module = plan.module.module;
+  const runsHere = (node: Node) => runnerOf(module, node) === fn;
+  const readsItself = read.some((binding) => {
+    return binding.binding.references.some((reference) => !reference.isWrite && !reference.inTypePosition && runsHere(reference.node));
+  });
+  return readsItself || findAll(owner.block ?? fn, ['CallExpression', 'NewExpression', 'TaggedTemplateExpression']).some(runsHere);
+}
+
 /** A direct call or a tag uses the namespace as its receiver, even through parentheses. */
 function callsMember(module: Module, member: Node): boolean {
   let value = member;
@@ -411,9 +439,16 @@ export function finishSharedOwner(
 
   // Its setup runs as written, watching the bindings that can hold objects.
   if (owner.simple) {
-    return [...setup, ...snapshots].flatMap((node) => {
-      return [copy(node), ...watchBindingsDeclaredBy(owner, node)];
+    const authored = [...setup, ...snapshots];
+    const ends = (argument: Expression) => settled(owner, argument);
+    const returns = owner.settles ? leavingRewritten(owner, authored, ends, ends) : new Map<Node, Node>();
+    const body = authored.flatMap((node) => {
+      return [copy(node, returns), ...watchBindingsDeclaredBy(owner, node)];
     });
+    if (owner.settles && fallsOffTheEnd(authored)) {
+      body.push(statement('$$left;', { left: ends(expression('void 0')) }));
+    }
+    return body;
   }
 
   const declarations: Statement[] = [];
@@ -434,8 +469,9 @@ export function finishSharedOwner(
   }
   const complete = names.fresh('_completeShared');
   const value = names.fresh('_result');
-  declarations.push(statement('function $$complete($$value) { $$ready = true; $$scope.leave($$frame); return $$value; }', {
-    complete, value, ready, scope, frame,
+  const given = b.Identifier({ name: value });
+  declarations.push(statement('function $$complete($$value) { $$ready = true; $$scope.leave($$frame); return $$given; }', {
+    complete, value, ready, scope, frame, given: owner.settles ? settled(owner, given) : given,
   }));
   const completion = declarations.at(-1)!;
   if (is.FunctionDeclaration(completion)) {
@@ -460,6 +496,48 @@ export function finishSharedOwner(
       statement('$$scope.leave($$frame);', { scope, frame }),
     ] }),
   }));
+  const returns = leavingRewritten(
+    owner, setup,
+    (argument) => expression('$$complete($$argument)', { complete, argument }),
+    (argument) => expression('$$scope.finish($$frame, $$argument)', { scope, frame, argument: owner.settles ? settled(owner, argument) : argument }),
+  );
+  const body: Statement[] = [
+    ...declarations,
+    statement(owner.plan.block === null ? 'const $$frame = $$scope.enter();'
+      : 'const $$frame = $$scope.enter(() => $$complete(void 0));', { frame, scope, complete }),
+    ...onEnter,
+  ];
+  for (const node of setup) {
+    body.push(copy(node, returns), ...watchBindingsDeclaredBy(owner, node));
+  }
+  if (fallsOffTheEnd(setup)) {
+    body.push(statement('$$complete(void 0);', { complete }));
+  }
+  return body;
+}
+
+/** `_sharedWrites.settled(value)`: the call that made the state ends here, or waits. */
+function settled(owner: SharedOwnerEmit, argument: Expression): Expression {
+  return expression('$$batch.settled($$argument)', { batch: owner.batch, argument });
+}
+
+/**
+ * Whether a setup's last statement can be followed by one that ends it. A setup ending in `return` (rewritten to do so
+ * itself) or `throw` never gets there, and a call after it is unreachable code, which browsers warn about ("unreachable
+ * code after return statement").
+ */
+function fallsOffTheEnd(setup: readonly Statement[]): boolean {
+  const last = setup.at(-1) as Node | undefined;
+  return last === undefined || !(is.ReturnStatement(last) || is.ThrowStatement(last));
+}
+
+/** Each place where an owner's own activation ends before its last statement (`leave`), or waits for something (`wait`). */
+function leavingRewritten(
+  owner: SharedOwnerEmit,
+  setup: readonly Statement[],
+  leave: (argument: Expression) => Expression,
+  wait: (argument: Expression) => Expression,
+): Map<Node, Node> {
   const returns = new Map<Node, Node>();
   if (owner.plan.fn !== null) {
     const module = owner.plan.state[0]!.binding.file;
@@ -482,7 +560,7 @@ export function finishSharedOwner(
           continue;
         }
         const awaited = copy(node, returns);
-        awaited.argument = expression('$$scope.finish($$frame, $$argument)', { scope, frame, argument: awaited.argument });
+        awaited.argument = wait(awaited.argument);
         returns.set(node, awaited);
       }
       for (const node of findAll(root, 'ReturnStatement')) {
@@ -491,7 +569,7 @@ export function finishSharedOwner(
         }
         const argument = node.argument === null ? expression('void 0') : copy(node.argument, returns);
         const returned = copy(node);
-        returned.argument = expression('$$complete($$argument)', { complete, argument });
+        returned.argument = leave(argument);
         returns.set(node, returned);
       }
     }
@@ -511,26 +589,12 @@ export function finishSharedOwner(
       }
       // Only a jump leaving this lexical activation completes it. A break from
       // a loop nested inside the block still belongs to the same setup.
-      returns.set(node, b.BlockStatement({ body: [statement('$$complete(void 0);', { complete }), copy(node)] }));
+      returns.set(node, b.BlockStatement({
+        body: [statement('$$left;', { left: leave(expression('void 0')) }), copy(node)],
+      }));
     }
   }
-  const body: Statement[] = [
-    ...declarations,
-    statement(owner.plan.block === null ? 'const $$frame = $$scope.enter();'
-      : 'const $$frame = $$scope.enter(() => $$complete(void 0));', { frame, scope, complete }),
-    ...onEnter,
-  ];
-  for (const node of setup) {
-    body.push(copy(node, returns), ...watchBindingsDeclaredBy(owner, node));
-  }
-  // Falling off the end completes the frame. A setup ending in `return` (rewritten above to
-  // complete it) or `throw` never gets there, and a call after it is unreachable code, which
-  // browsers warn about ("unreachable code after return statement").
-  const last = setup.at(-1) as Node | undefined;
-  if (last === undefined || !(is.ReturnStatement(last) || is.ThrowStatement(last))) {
-    body.push(statement('$$complete(void 0);', { complete }));
-  }
-  return body;
+  return returns;
 }
 
 /** A binding joins the mutation roots right after its declaration, unless it stays primitive. */

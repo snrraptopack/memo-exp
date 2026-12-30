@@ -10,9 +10,12 @@
  * the props object as its parameter, which the row's update assigns. A leaf that
  * destructures its props gets those names as locals, and the update assigns each.
  */
-import { b, type Expression, type Node, type Statement } from 'yuku';
+import { b, walk, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
-import type { LeafProgramCall, ModulePlan, RowListPlan, Site, Template } from '../plan/model';
+import { mappingCall } from '../../optimize/mapping-calls';
+import type { LeafProgramCall, ModulePlan, MutationPlan, RowListPlan, Site, Template } from '../plan/model';
+import { eventName, intrinsicTag } from '../plan/jsx';
+import type { Module } from '../syntax';
 import type { Names } from './names';
 import { copy } from './copy';
 import { readsAny, withoutUnusedLocals } from './locals';
@@ -298,6 +301,37 @@ export function emitRowList(
   return { list, declarations, init };
 }
 
+/**
+ * Whether evaluating `node` reads a binding these parameters declare. An element's event handler does not
+ * count: it reads the binding when the event comes, and finds its value of then. The same function given to
+ * a component counts, since the component can call it as it renders.
+ */
+function readsParams(module: Module, node: Node, params: readonly Node[]): boolean {
+  const handles = (attribute: Node): boolean => {
+    if (!is.JSXAttribute(attribute) || !is.JSXIdentifier(attribute.name) || eventName(attribute.name.name) === null) return false;
+    const opening = module.parentOf(attribute);
+    const element = opening === null ? null : module.parentOf(opening);
+    return element !== null && is.JSXElement(element) && intrinsicTag(element) !== null
+      && is.JSXExpressionContainer(attribute.value) && is.Function(attribute.value.expression);
+  };
+  let reads = false;
+  walk(node, {
+    enter: (inside, ctx) => {
+      if (handles(inside)) {
+        ctx.skip();
+        return;
+      }
+      if (!is.Identifier(inside) && !is.JSXIdentifier(inside)) return;
+      const declared = module.referenceOf(inside)?.binding?.declarations ?? [];
+      if (declared.some((name) => params.some((param) => name.start >= param.start && name.end <= param.end))) {
+        reads = true;
+        ctx.stop();
+      }
+    },
+  });
+  return reads;
+}
+
 /** A compiled leaf row. Its entry has a `dispose` only when there is something to dispose. */
 interface RowFactory {
   readonly name: string;
@@ -340,6 +374,24 @@ export class RowComponents {
     if (this.evaluation.acts((fn as Extract<Node, { type: 'FunctionDeclaration' }>).body!)) return true;
     return this.plan.components.get(fn)!.sites.some((site) => site.kind === 'text' && site.leaf !== undefined
       && this.acts(site.leaf.component, asked));
+  }
+
+  /**
+   * A component's mutations as its copy emits them. A list skips a row whose item and tracked reads are
+   * as they were (`reuseRow`). The copy reads its props without tracking, so there no row can tell that a
+   * prop has changed: a list whose rows read one evaluates every row, as the authored `map` does.
+   */
+  #mutationsOf(fn: Node): readonly MutationPlan[] {
+    const { mutations } = this.plan.components.get(fn)!;
+    if (!mutations.some((mutation) => mutation.method?.reusable === true)) return mutations;
+    const { module } = this.plan.module;
+    const params = (fn as Extract<Node, { type: 'FunctionDeclaration' }>).params;
+    return mutations.map((mutation) => {
+      if (mutation.method?.reusable !== true || !is.CallExpression(mutation.operation)) return mutation;
+      const callback = mappingCall(module, mutation.operation)?.callback;
+      if (callback !== undefined && is.Function(callback) && !readsParams(module, callback, params)) return mutation;
+      return { ...mutation, method: { ...mutation.method, reusable: false } };
+    });
   }
 
   /** Reserve a module-level RenderProgram name for a stateless leaf component call. */
@@ -435,7 +487,7 @@ export class RowComponents {
       }
     }
 
-    const handlers = emitMutations(component.mutations, new Map(), names, runtime, null, replacements);
+    const handlers = emitMutations(this.#mutationsOf(fn), new Map(), names, runtime, null, replacements);
     const needsLeafComp = !names.server
       && (component.dynamicSites.size > 0
         || component.sites.some((site) => site.kind === 'text' && site.leaf?.needsCollector === true));
@@ -636,7 +688,7 @@ export class RowComponents {
         }
       }
     }
-    const handlers = emitMutations(component.mutations, new Map(), names, runtime, null, replacements, {
+    const handlers = emitMutations(this.#mutationsOf(fn), new Map(), names, runtime, null, replacements, {
       notifiers: new Map(component.state.map((binding) => [binding, invalidate])),
     });
     const context: SitesContext = {

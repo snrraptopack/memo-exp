@@ -135,6 +135,9 @@ export function App() {
 | `push` | From the right edge, over the old page, as between an iPhone's pages. | The page leaves to the right, and the one below appears. |
 | `rise` | From below, for something that opens over the page. | It sinks again. |
 
+In a wide window, a region that is only a column stays one: the pages of `slide`
+and `push` are cut off at its left and right edge.
+
 The router tells the look which way a navigation goes. The browser's back
 button goes back, and so does a link to the page you just came from.
 
