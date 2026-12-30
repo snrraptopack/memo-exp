@@ -568,6 +568,15 @@ the same name). The callback is gone, so its stored JSX emits no render program:
 each row exists once in the output. A receiver that is not an array has its own
 `map`, which supplies the items.
 
+A list with pure rows (`method.reusable`) also gets `reuseRow`: a row is skipped when its item, the
+mutation clock and the reads tracked while it was evaluated are as they were. That is sound where the
+rows' reads are tracked, as in the component itself. The copy of a small component (`RowComponents`)
+reads its props as plain parameters, so there a list whose rows read one is emitted without `reuseRow`
+(`#mutationsOf`, 2026-12-30). Before, `function Row({ n })` with `kinds.map((kind) => <li>{n}</li>)`
+showed the first `n` forever. A list whose rows read only their own item keeps the skip, and an
+element's event handler does not count, as it reads the parameter when the event comes. Checks:
+`tests/cases/conditionals-and-lists.props.test.ts`.
+
 `Array.from(items, row)` with the same callback is a row list too; the call
 becomes `list.from(items)`, which reconciles the items `iteratedItems` gives, holes
 as `undefined` items. A closed root gets the same `moved` skip in either spelling
