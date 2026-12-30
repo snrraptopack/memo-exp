@@ -75,6 +75,9 @@ worked out from, and looks only at those that something happened to. So **whoeve
 for all of them. When in doubt, the last. `tests/lynx/many-children.test.ts` makes hundreds of random changes and compares each with a look
 at everything.
 
+This goes by the children the list has, not by what the app's CSS asks for elsewhere. All of them are looked at where a child gives something
+to those after it (`.day + .row`), and where they are of several tags and a rule goes by the place among one tag (`:first-of-type`).
+
 ## To look at when you change it
 
 - `packages/runtime/tests/list-window.test.ts`: both kinds of rows, with random edits and windows.
