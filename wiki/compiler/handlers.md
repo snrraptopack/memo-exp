@@ -34,6 +34,8 @@ Finds every place that changes state and makes the UI update after it.
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
 | `await.test.ts` | Native immediate-suspension checks, return await, operands/receivers, awaited call arguments and suspended factory ownership |
 | `packages/runtime/src/mutation.ts` | Member target preserving native key conversion, getter/setter receiver and successful-store notification |
+| `packages/runtime/src/mutation-roots.ts` | The roots of components and of shared state, and the index from an object to the roots that hold it. A file of its own, as an app that only assigns its state needs no more of the two |
+| `packages/runtime/src/mutation-clock.ts` | When an object, or a field of it, was last edited: what a component, an effect and a kept row ask (`mutatedSince`, `sameFields`), without the rest of `mutation.ts` |
 | `packages/runtime/tests/mutation.test.ts` | Descriptor snapshots, cyclic/native data, partial-call recovery and key order |
 | `packages/runtime/tests/mutation-roots.test.ts` | Index membership cleanup on disposal/replacement, retained live aliases, opaque edits, interrupted rebuilds and disposal during reflection |
 | `optimize/methods.ts`, `optimize/method-facts.ts` | Known reads stay plain calls and known edits report their root (`optimize.md`, "Method calls") |
@@ -320,8 +322,9 @@ host to convert with built-in methods. When no module names a conversion hook, i
 as converting without the program's code (`FINALIZE.md`, D38).
 
 Finding the roots that share an edited object must not cost the size of all
-mounted data on every write. `runtime/src/mutation.ts` keeps, per root, the set of
-objects it reached when it was last walked. A compiled store adds what it wrote.
+mounted data on every write. The runtime keeps, per root, the set of objects it
+reached when it was last walked (`Reach` in `runtime/src/mutation-roots.ts`, `walk`
+in `mutation.ts`). A compiled store adds what it wrote.
 A store that may drop an object marks the set stale, and so do a delete and a
 receiver write. An opaque call or an uncompiled setter forgets the set of each
 root it touched. So a miss is exact.
@@ -657,7 +660,7 @@ when the run read the state before editing it (the guard) and again after. An un
 runs it; a later run that edits again despite its guard stops following, so two statements cannot
 wake each other forever. A binding a build assigns (`noteOwnOutput`, `s = s || {}`) always leaves.
 
-The runtime's alias index (which root holds an edited object, `runtime/src/mutation.ts`) reads
+The runtime's alias index (which root holds an edited object, `runtime/src/mutation-roots.ts`) reads
 every registered root's value on an edit. Those reads ran inside whatever computation was running,
 so an effect pushing to one array came to depend on unrelated roots, such as a page's loading data
 source, and ran again when that data arrived: the team example's People page logged

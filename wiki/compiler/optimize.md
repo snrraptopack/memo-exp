@@ -928,7 +928,7 @@ constant (`core/emit/read-fields.ts`), and hands it to whatever asks whether the
 from the parent is no change to the child. The child takes the new object of props either way.
 
 **Which object, which field.** An edit is noted with its object, its time and, for a store, its field
-(`stampField` in `runtime/src/mutation.ts`), from the moment some reader names its fields. A setter, a
+(`stampField` in `runtime/src/mutation-clock.ts`), from the moment some reader names its fields. A setter, a
 deletion and a method call are edits of the whole object, and so is every store to an object with more
 than 32 stored fields, which is a table.
 

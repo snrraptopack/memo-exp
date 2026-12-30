@@ -395,7 +395,7 @@ until the parent sends a different one (`state-and-derived.md`, `Prop`).
 
 A value passed again may have been edited in place (`item.label += '!'` in the
 parent). Every compiled edit stamps the object it changed with a time from the
-runtime's mutation clock (`mutation.ts`). The receiver keeps the time it last
+runtime's mutation clock (`mutation-clock.ts`). The receiver keeps the time it last
 received props and bumps a binding passed again only if `mutatedSince(value,
 seen)`: an edit since then reached the value or data below it. When no edit
 happened anywhere the check is one comparison. A JSX call's props object is new
