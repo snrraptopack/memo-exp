@@ -11,8 +11,7 @@ import { alignedAs, snapsAs, type Axis } from '../../src/shared/scrolled-styles'
 import { withSumsWorkedOut } from '../../src/shared/sums';
 import { hintsOf, valueAt } from '../styles/style-notes';
 import { callMethod } from '../tree/call-method';
-import { withEntry } from '../tree/entries';
-import { listenFor, unbind, type EventBinding } from '../tree/event-delivery';
+import { keepBinding, unbind, type EventBinding } from '../tree/event-delivery';
 import { afterLayout } from '../tree/flush';
 import { placeNow } from '../tree/measure';
 import { saidIn } from '../tree/native-style';
@@ -85,8 +84,7 @@ export class Snapping {
       native: ({ type }) => (type === 'touchstart' ? this.held() : this.letGo()),
       heard: ['touchstart', 'touchend', 'touchcancel'].map((name) => ({ name, options: { bind_type: CAPTURE } })),
     };
-    node.events = withEntry(node.events, 'snapping', this.binding);
-    listenFor(node.element!, this.binding);
+    keepBinding(node, 'snapping', this.binding);
     this.stopSizes = hearSize(node, ({ width, height }) => {
       const seen = axis === 'x' ? width : height;
       const isOther = this.seen !== undefined && seen !== this.seen;

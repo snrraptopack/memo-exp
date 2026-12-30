@@ -153,8 +153,11 @@ export function holdsEmptiedView(element: ElementRef): boolean {
   return emptied.some((view) => view.parent === element);
 }
 
-/** What must be told to Lynx with the next flush, and not before (`flow.ts`). */
+/** What must be told to Lynx with the next flush, and not before. */
 let preparations: (() => void)[] = [];
+
+/** What lays out the elements that something changed in (`flow.ts`), while there are any. */
+let layOut: (() => void) | undefined;
 
 /** Run `call` as the next flush begins, when the update that asks for it is over. */
 export function beforeFlush(call: () => void): void {
@@ -162,14 +165,29 @@ export function beforeFlush(call: () => void): void {
   pageChanged();
 }
 
+/**
+ * The same for what lays the elements out. It comes before all others that wait for the flush: a new element gets its classes and
+ * its styles there (`NativeNode.bare`), and the others go by those.
+ */
+export function layOutBeforeFlush(call: () => void): void {
+  layOut = call;
+  pageChanged();
+}
+
 /** Do what waits for the next flush. The page does so once itself as it mounts, for Lynx's first layout. */
 export function prepareFlush(): void {
-  if (preparations.length === 0) {
+  if (layOut === undefined && preparations.length === 0) {
     return;
   }
   mediaMayDiffer();
   // One may lead to another: a line that became a box is news for what it stands in.
-  while (preparations.length > 0) {
+  while (layOut !== undefined || preparations.length > 0) {
+    if (layOut !== undefined) {
+      const call = layOut;
+      layOut = undefined;
+      call();
+      continue;
+    }
     const prepare = preparations;
     preparations = [];
     for (const call of prepare) {

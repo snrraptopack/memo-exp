@@ -114,6 +114,14 @@ export function listenFor(element: ElementRef, { native, heard }: EventBinding):
   }
 }
 
+/** Keep a binding with the node's others, for each Lynx element that this comes to have. A new one hears of nothing until it is dressed (`NativeNode.bare`). */
+export function keepBinding(node: NativeNode, key: string, binding: EventBinding): void {
+  node.events = withEntry(node.events, key, binding);
+  if (node.bare === 0) {
+    listenFor(node.element!, binding);
+  }
+}
+
 /** The Lynx events behind one of Auwla's, on this device. */
 function heardFor(event: string, source: NativeEventSource): readonly HeardEvent[] {
   const phone = isPhone();
@@ -171,8 +179,7 @@ export function bind(node: NativeNode, event: string): EventBinding {
       : (lynxEvent: ElementEvent) => hear(node, event, source, listeners, lynxEvent);
 
   const binding = { listeners, native, heard: heardFor(event, source) };
-  listenFor(node.element, binding);
-  node.events = withEntry(node.events, event, binding);
+  keepBinding(node, event, binding);
   return binding;
 }
 

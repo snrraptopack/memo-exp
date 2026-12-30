@@ -5,8 +5,7 @@
 import type { ElementEvent } from '@lynx-js/type-element-api';
 import { hintsOf, type Hints } from '../styles/style-notes';
 import { ancestorsOf } from '../tree/ancestors';
-import { dropEntry, withEntry } from '../tree/entries';
-import { listenFor, unbind } from '../tree/event-delivery';
+import { keepBinding, unbind } from '../tree/event-delivery';
 import { afterFlush, afterLayout, flushPage, isFlushing } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 
@@ -41,8 +40,7 @@ export function hearLayout(node: NativeNode, native: (event: ElementEvent) => vo
   // Kept with the element's other listeners, so it stays when the element behind this node becomes another.
   const key = `layoutchange ${++sizeWatchers}`;
   const binding = { listeners: new Set<never>(), native, heard: [{ name: 'layoutchange', options: {} }] };
-  node.events = withEntry(node.events, key, binding);
-  listenFor(node.element!, binding);
+  keepBinding(node, key, binding);
   return () => unbind(node, key, binding);
 }
 

@@ -156,7 +156,8 @@ export function mayBeLayer(box: NativeNode): void {
 
 function findLevels(box: NativeNode, levels: Set<number>): void {
   for (const child of box.childNodes) {
-    if (child.nodeType === ELEMENT) {
+    // A new one tells of its level itself, as it is dressed.
+    if (child.nodeType === ELEMENT && child.bare === 0) {
       const level = levelOf(child);
       if (level !== undefined && level !== 0) {
         levels.add(level);

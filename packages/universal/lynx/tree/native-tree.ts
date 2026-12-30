@@ -37,6 +37,11 @@
  * `aw-disabled` while it is disabled. A `<style>` scope attribute (`data-aw-s-…`) becomes the
  * class `aw-s-…`, because Lynx CSS has no attribute selectors; the build rewrites the scoped CSS
  * to match (`src/css/lynx-css.ts`).
+ *
+ * **A new element is told what it is once.** It is put together in many steps: a template gives it some attributes, the app's
+ * code others, then it goes into something, and only there it shows which rules are for it, and whether it is words or a box.
+ * Worked out at each of those steps, a row of a chat took twenty times as long as Lynx needs to show it. So it stays bare
+ * (`NativeNode.bare`) until what it stands in is laid out, and all of it is worked out then, from the outside in (`Flow.stand`).
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
@@ -56,7 +61,7 @@ import { choiceChanged, Field } from '../../elements/form/fields';
 import { fitWithin, type Picture } from '../../elements/image/picture';
 import { forgetRefresh, hearRefresh, type PullToRefresh } from '../../elements/refresh/refresh';
 import { measuredPath } from '../../elements/svg/measured';
-import { animateShape, drawText, moveAgain, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
+import { animateShape, drawNew, drawText, moveAgain, recolorWithin, redraw, redrawWithin } from '../../elements/svg/redraw';
 import type { Player } from '../../elements/video/player';
 import { withEaseInStyle } from '../../src/shared/easings';
 import { DRAWING_TAG, HTML_TAGS, SILENT_TAGS, tagClass } from '../../src/shared/html-tags';
@@ -65,7 +70,7 @@ import { withSidesNamed } from '../../src/shared/places';
 import { plainWideColors } from '../../src/shared/wide-colors';
 import { boxChangedLayer, noteFixed, noteIfFixed } from '../layout/fixed';
 import { hasFarRows, wholeWithin, type FarGap } from '../layout/far-rows';
-import { Flow, isEmpty, isFlowTag } from '../layout/flow';
+import { Flow, isEmpty, isFlowTag, type Stood } from '../layout/flow';
 import { clipStyle, keepClip, type Clip } from '../layout/clips';
 import { keepContainer } from '../layout/containers';
 import { isApart, liftsOver, placesDiffer, type ApartBox } from '../layout/apart';
@@ -83,7 +88,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { askedContainers, attributeFits, colorOf, generatedIn, GENERATES, generatesByPlace, GOES_BY_SIZE, HANGS, HAS_LEVEL, hasFullCorners, hasPiles, hasSelectedAttributes, hintsAt, hintsFor, hintsOf, importantHintsOf, insideMayDiffer, lettersAsShown, LIFTS, marksOf, mediaMayDiffer, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints, type StyleContext } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, GENERATES, generatesByPlace, GOES_BY_SIZE, HANGS, HAS_LEVEL, hasFullCorners, hasPiles, hasSelectedAttributes, hintsAt, hintsOf, HOVERS, importantHintsOf, insideMayDiffer, lettersAsShown, LIFTS, marksOf, mediaMayDiffer, reachOfInherited, selectedAttributes, selectsAttribute, selectsEmpty, selectsPlaceholder, styleNotesVersion, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, TOUCHES, withColorVariable, withGrowingField, withLimitsLifted, withStates, WORKED_OUT, type Hints, type StyleContext } from '../styles/style-notes';
 import { ownHintsIn } from '../styles/own-hints';
 import { overAll } from '../styles/over-all';
 import { HIDDEN, showOwnStyle } from '../styles/show-style';
@@ -95,7 +100,7 @@ import { ancestorsOf } from './ancestors';
 import { comingAnimations, ElementAnimation, type AnimateOptions, type Frames, type PlayedAnimation } from './animate';
 import { attachPage } from './attached-page';
 import { PRESSED_TAGS } from './default-actions';
-import { HEAD_TAGS, nativeKind } from './elements';
+import { canWait, HEAD_TAGS, nativeKind } from './elements';
 import { dropEntry, NONE, withEntry } from './entries';
 import { listenWith, stopListening, type ListenerOptions, type ListenerOrObject } from './listener-options';
 import { Event } from '../web-platform/events';
@@ -131,16 +136,6 @@ const CURRENT_CLASS = 'aw-current';
 /** The class of a checkbox or a radio button that is on (`:checked`). */
 const CHECKED_CLASS = 'aw-checked';
 
-/**
- * HTML flow tags that usually hold text rather than layout containers: when cloned from a
- * template with text-only children and no flex/scroll/boxed hint, start directly as a Lynx
- * `<text>` instead of creating a throwaway `<view>` and swapping it on the first flush.
- */
-const TEXT_FIRST_TAGS: ReadonlySet<string> = new Set([
-  'a', 'abbr', 'b', 'cite', 'code', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'i', 'label', 'mark', 'p', 'q', 's', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u',
-]);
-
 /** What a screen reader calls a tag that says no `role` of its own. */
 const TAG_ROLES: Readonly<Record<string, string>> = {
   button: 'button', select: 'button', summary: 'button', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
@@ -151,10 +146,164 @@ function hasTagClass(tag: string): boolean {
   return tag === DRAWING_TAG || HTML_TAGS.has(tag);
 }
 
+/** The classes for its tag alone. */
+const classesOfTags = new Map<string, string>();
+
+function classesOfTag(tag: string): string {
+  let classes = classesOfTags.get(tag);
+  if (classes === undefined) {
+    classes = HTML_TAGS.has(tag) ? `${HTML_CLASS} ${tagClass(tag)}` : tag === DRAWING_TAG ? tagClass(tag) : '';
+    classesOfTags.set(tag, classes);
+  }
+  return classes;
+}
+
 /** What an attribute may ask to have worked out again, each a bit: the element's classes, its style, what a screen reader says. */
 const CLASSES = 1;
 const STYLE = 2;
 const DESCRIPTION = 4;
+/** And for a new element whose classes came to be others as it was laid out: whether it is built another way by them. */
+const BUILT = 8;
+
+/** What an element's own `style` says that the page has to see to. */
+interface SaidByStyle {
+  readonly position: string | undefined;
+  readonly display: string | undefined;
+  readonly hints: Hints | undefined;
+  /** Whether it lifts the element over its plain neighbors (`liftsOver`), and whether it may make a layer of it. */
+  readonly isOver: boolean;
+  readonly isLayer: boolean;
+  readonly hasLevel: boolean;
+  readonly hasClip: boolean;
+  readonly hasEdge: boolean;
+  readonly touches: boolean;
+}
+
+const NO_STYLE: SaidByStyle = {
+  position: undefined, display: undefined, hints: undefined, isOver: false, isLayer: false, hasLevel: false, hasClip: false, hasEdge: false, touches: false,
+};
+
+/** The last few that were read: the rows of a list have the same, and what follows a finger another one each time. */
+const readStyles = new Map<string, SaidByStyle>();
+
+function saidByStyle(style: string): SaidByStyle {
+  if (style === '') {
+    return NO_STYLE;
+  }
+  let said = readStyles.get(style);
+  if (said === undefined) {
+    said = {
+      position: saidIn(style, 'position'),
+      display: saidIn(style, 'display'),
+      hints: ownHintsIn(style),
+      isOver: liftsOver(style),
+      isLayer: LIFTS_ITSELF.test(style),
+      hasLevel: style.includes('z-index'),
+      hasClip: style.includes('clip-path'),
+      hasEdge: style.includes('border'),
+      touches: style.includes('touch-action'),
+    };
+    if (readStyles.size >= 128) {
+      readStyles.clear();
+    }
+    readStyles.set(style, said);
+  }
+  return said;
+}
+
+/** The classes of the last few boxes that a style added, by those of their element (`generatedClasses`). */
+const knownGenerated = new Map<string, string>();
+
+/**
+ * What the elements made from one place of a compiled template have in common (`native-markup.ts`). It is found out once, and
+ * not for each row of a list.
+ */
+export class ElementTemplate {
+  /** What its attributes ask for as an element is dressed. */
+  readonly asked: number;
+  /** Whether the last one came to be words. The next one is made so at once, and needs no other Lynx element then. */
+  isWords: boolean | undefined;
+  /** Whether one with nothing in it is words, by the template alone (`native-markup.ts`). */
+  prefersWords = false;
+  private classes: WrittenClasses | undefined;
+  private classesSince = -1;
+
+  constructor(
+    readonly tag: string,
+    /** Each element has this very map, until one of its own attributes is another (`setAttribute`). */
+    readonly attributes: ReadonlyMap<string, string>,
+  ) {
+    this.asked = askedBy(tag, attributes);
+  }
+
+  /** What the attributes say of the classes. */
+  get written(): WrittenClasses {
+    const now = styleNotesVersion();
+    if (this.classes === undefined || this.classesSince !== now) {
+      this.classes = writtenIn(this.attributes, HTML_TAGS.has(this.tag));
+      this.classesSince = now;
+    }
+    return this.classes;
+  }
+}
+
+/** What a new element with these attributes is to be told beside its classes. */
+function askedBy(tag: string, attributes: ReadonlyMap<string, string>): number {
+  let asked = tag in TAG_ROLES ? DESCRIPTION : 0;
+  for (const name of attributes.keys()) {
+    asked |= askedFor(name);
+  }
+  return asked;
+}
+
+function askedFor(name: string): number {
+  return name === 'style' ? STYLE : isAccessibilityAttribute(name) ? DESCRIPTION : 0;
+}
+
+/** The classes that an element's attributes give it, each with a space before it. */
+interface WrittenClasses {
+  /** For `hidden`, for the scope, those of its `class`, and for `disabled`. Those of its state come after them. */
+  readonly first: string;
+  /** While a link leads to the page shown. */
+  readonly current: string;
+  /** Those that stand for `[attribute]` in a selector, after all others. */
+  readonly last: string;
+}
+
+const NONE_WRITTEN: WrittenClasses = { first: '', current: '', last: '' };
+
+function writtenIn(attributes: ReadonlyMap<string, string>, isHTML: boolean): WrittenClasses {
+  if (attributes.size === 0) {
+    return NONE_WRITTEN;
+  }
+  // Before the app's own classes: one that gives it a `display` shows it all the same, as in a browser.
+  let first = isHTML && attributes.has('hidden') ? ' aw-hidden' : '';
+  // An app has a dozen rules with an attribute, and an element hardly ever one of those.
+  let isSelected = false;
+  const mayBeSelected = hasSelectedAttributes();
+  for (const name of attributes.keys()) {
+    if (name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
+      first += ` aw-s-${name.slice(SCOPE_ATTRIBUTE_PREFIX.length)}`;
+    }
+    isSelected ||= mayBeSelected && selectsAttribute(name);
+  }
+  const authored = attributes.get('class')?.trim() ?? '';
+  if (authored !== '') {
+    first += ` ${authored}`;
+  }
+  if (attributes.has('disabled')) {
+    first += ` ${DISABLED_CLASS}`;
+  }
+  let last = '';
+  if (isSelected) {
+    for (const asked of selectedAttributes()) {
+      if (attributeFits(asked, attributes.get(asked.name) ?? null)) {
+        last += ` ${asked.className}`;
+      }
+    }
+  }
+  return { first, current: attributes.get('aria-current') === 'page' ? ` ${CURRENT_CLASS}` : '', last };
+}
 
 /**
  * Told of the views that enter and leave the page, while someone watches (`page-motion.ts`): only
@@ -285,6 +434,16 @@ export class NativeNode extends TagMembers {
   declare readonly runtime: ApplicationRuntime | undefined;
   /** Whether this is a shape inside an `<svg>`. */
   declare private isShape: boolean;
+  /**
+   * How far a new element has come. While it is 1, the element is *bare*: nothing of it is worked out, and its Lynx element was
+   * told nothing. With 2 its classes and its own `style` are (`beginDressing`), and Lynx is still told nothing. With 0 it was told
+   * all there is to say, at once (`endDressing`), and hears of each change from then on. So for all that is not new.
+   */
+  declare bare: 0 | 1 | 2;
+  /** What was asked for meanwhile: `STYLE` and `DESCRIPTION`. */
+  declare private asked: number;
+  /** What it was made from, for one out of a template. */
+  declare template: ElementTemplate | undefined;
   private text: string;
   /** A text node's words as Lynx was given them last. */
   private shownWords: string;
@@ -326,6 +485,8 @@ export class NativeNode extends TagMembers {
 
   /** How an HTML element lays out what is in it. */
   declare flow: Flow | undefined;
+  /** How it stands in the box it is in, as that was last laid out. */
+  declare stood: Stood | undefined;
   /** The room of the rows before this one that are not made, or before the text that ends a list (`far-rows.ts`). */
   declare gap: FarGap | undefined;
   /** For an element that keeps to the top as the page scrolls, where Lynx itself has no such thing. */
@@ -399,7 +560,7 @@ export class NativeNode extends TagMembers {
   /** What its own `style` says of how it is built (`styles/own-hints.ts`). */
   declare ownHints: Hints | undefined;
   /** The `display` in it. */
-  declare private ownDisplay: string | undefined;
+  declare ownDisplay: string | undefined;
   /** The `position` in it. */
   declare ownPosition: string | undefined;
   /** The inline styles, made the first time the runtime asks for them. */
@@ -422,6 +583,11 @@ export class NativeNode extends TagMembers {
   static startAlike(): void {
     const every = NativeNode.prototype;
     every.ownerDocument = nativeDocument;
+    every.bare = 0;
+    every.asked = 0;
+    every.template = undefined;
+    every.stood = undefined;
+    every.wasEmpty = undefined;
     every.gap = undefined;
     every.isPage = false;
     every.isShape = false;
@@ -481,8 +647,36 @@ export class NativeNode extends TagMembers {
   // Making one
   // ---------------------------------------------------------------------------------------------
 
-  /** A native element for `tag`, made on the page with this unique id. */
-  static element(tag: string, pageId: number, deferClasses = false, initialWords = false): NativeNode {
+  /** A native element for `tag`, made on the page with this unique id. Whoever asked for it may look at it right away, so it is dressed. */
+  static element(tag: string, pageId: number): NativeNode {
+    const node = NativeNode.make(tag, pageId, false);
+    if (node.bare !== 0) {
+      node.asked = tag in TAG_ROLES ? DESCRIPTION : 0;
+      node.dressNow();
+    } else {
+      node.applyFirstAttributes();
+    }
+    return node;
+  }
+
+  /**
+   * An element of a template (`native-markup.ts`), with the attributes that has. It is bare if it can be (`canWait`), as it is put in
+   * its place in a moment. `words`: whether it is likely to be words, for its first Lynx element.
+   */
+  static ofTemplate(template: ElementTemplate, pageId: number, words: boolean): NativeNode {
+    const node = NativeNode.make(template.tag, pageId, words);
+    node.template = template;
+    node.attributes = template.attributes;
+    if (node.bare !== 0) {
+      node.asked = template.asked;
+    } else {
+      node.applyFirstAttributes();
+    }
+    return node;
+  }
+
+  /** The node for `tag` with its Lynx element, which is still to be told what it is. */
+  private static make(tag: string, pageId: number, words: boolean): NativeNode {
     if (HEAD_TAGS.has(tag) || SILENT_TAGS.has(tag)) {
       return new NativeNode(ELEMENT, undefined, tag);
     }
@@ -494,13 +688,14 @@ export class NativeNode extends TagMembers {
     }
 
     const kind = nativeKind(tag);
-    const element = initialWords ? __CreateText(pageId) : kind.create(pageId);
+    const element = words ? __CreateText(pageId) : kind.create(pageId);
     const node = new NativeNode(ELEMENT, element, tag, '', kind);
     node.pageId = pageId;
-    if (kind.attributeStyle !== undefined) {
-      node.showStyle();
+    if (canWait(kind)) {
+      node.bare = 1;
+    } else {
+      noteElement(node, element);
     }
-    noteElement(node, element);
 
     // A link listens for presses itself, to follow its `href` when nothing else stops it, and a control does what it is
     // there for.
@@ -508,22 +703,20 @@ export class NativeNode extends TagMembers {
       bind(node, 'click');
     }
     if (isFlowTag(tag)) {
-      node.flow = new Flow(node, initialWords);
+      node.flow = new Flow(node, words);
     }
     kind.made?.(node);
-    if (hasTagClass(tag) && !deferClasses) {
-      node.applyClasses();
-    }
-    if (tag in TAG_ROLES && !deferClasses) {
-      node.describe();
-    }
     return node;
   }
 
   /** A shape for the inside of an `<svg>`: `path`, `circle`, `g`. */
-  static shape(tag: string): NativeNode {
+  static shape(tag: string, template?: ElementTemplate): NativeNode {
     const shape = new NativeNode(ELEMENT, undefined, tag);
     shape.isShape = true;
+    if (template !== undefined) {
+      shape.template = template;
+      shape.attributes = template.attributes;
+    }
     return shape;
   }
 
@@ -560,12 +753,16 @@ export class NativeNode extends TagMembers {
         copy.attributes = new Map(this.attributes);
       }
     } else {
-      const hasAttributes = this.attributes.size > 0;
-      // Its classes wait for its attributes, which give it more of them.
-      copy = NativeNode.element(this.localName, this.pageId ?? activePageId(), hasAttributes, deep && this.prefersTextElement());
-      if (hasAttributes) {
+      // The same as words or as a box, if it is known which of the two this is.
+      const isWords = this.bare === 0 && this.flow?.isSettled === true ? this.flow.isWords : this.template?.isWords;
+      copy = NativeNode.make(this.localName, this.pageId ?? activePageId(), deep && isWords === true);
+      if (this.attributes.size > 0) {
         copy.attributes = new Map(this.attributes);
-        copy.applyCopiedAttributes();
+      }
+      if (copy.bare !== 0) {
+        copy.asked = askedBy(this.localName, this.attributes);
+      } else {
+        copy.applyFirstAttributes();
       }
     }
 
@@ -575,27 +772,6 @@ export class NativeNode extends TagMembers {
       }
     }
     return copy;
-  }
-
-  /** Whether cloning this template node should start directly as a Lynx `<text>` element. */
-  private prefersTextElement(): boolean {
-    if (this.flow === undefined || this.field !== undefined || this.modal !== undefined || this.childNodes.length === 0) {
-      return false;
-    }
-    let hasNonEmptyText = false;
-    for (let i = 0; i < this.childNodes.length; i++) {
-      const child = this.childNodes[i]!;
-      if (child.nodeType === TEXT) {
-        if (child.text !== '') hasNonEmptyText = true;
-      } else if (child.localName !== 'br') {
-        return false;
-      }
-    }
-    if (!hasNonEmptyText && !TEXT_FIRST_TAGS.has(this.localName)) {
-      return false;
-    }
-    const hints = hintsFor(this.allClasses);
-    return hints.display !== 'flex' && hints.display !== 'inline-flex' && hints.scroll === undefined && hints.boxed !== true;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -620,6 +796,10 @@ export class NativeNode extends TagMembers {
       replaceIn(this.modal.element, next, previous, wasShown);
       return;
     }
+    if (this.bare !== 0 && this.parentNode?.flow !== undefined) {
+      // It is nowhere yet: its parent is about to put it in its place.
+      return;
+    }
     // Whatever the one before was put in, this one goes in the same.
     const after = this.outerElement!;
     if (after === before) {
@@ -635,6 +815,16 @@ export class NativeNode extends TagMembers {
 
   /** The same, but for the place, which whoever holds the element gives it next. */
   takeElement(next: ElementRef): void {
+    if (this.bare !== 0) {
+      // Told what it is with all the rest.
+      this.element = next;
+      if (this.flow?.scrolls !== undefined) {
+        scrollingOf(this).follow();
+        this.asked |= STYLE;
+        this.knowClasses();
+      }
+      return;
+    }
     silence(this.element!);
     this.element = next;
     noteElement(this, next);
@@ -656,20 +846,22 @@ export class NativeNode extends TagMembers {
    * Its Lynx element is about to be put in a line of words, or in a box. Lynx makes a text or a picture in a line part of
    * it for good (`inline-text`, `inline-image`): in a box, nothing of it shows. Nor does Android's Lynx show a text that
    * goes the other way, or from one line to another. So one that stood in another place gets a new Lynx element. A box
-   * stays the same in a line.
+   * stays the same in a line. Gives the one that it had, if it has another now.
    */
-  standIn(place: 'words' | 'box'): void {
+  standIn(place: 'words' | 'box'): ElementRef | undefined {
     const before = this.standsIn;
     this.standsIn = place;
     if (before === undefined || before === place) {
-      return;
+      return undefined;
     }
+    const element = this.outerElement;
     if (this.flow?.isWords === true) {
       this.flow.renewWords();
     } else if (this.picture !== undefined) {
       this.takeElement(this.kind!.create!(this.pageId!));
       this.picture.renewed();
     }
+    return this.outerElement === element ? undefined : element;
   }
 
   /** The line it stood in is to have another Lynx element, which this goes in next. */
@@ -699,6 +891,9 @@ export class NativeNode extends TagMembers {
   get isUnshown(): boolean {
     if (this.modal !== undefined && !this.open) {
       return true;
+    }
+    if (this.bare === 1) {
+      this.lookAhead();
     }
     const { ownDisplay } = this;
     const display = ownDisplay === undefined ? (this.allClasses === '' ? undefined : hintsOf(this).display) : importantHintsOf(this)?.display ?? ownDisplay;
@@ -860,24 +1055,32 @@ export class NativeNode extends TagMembers {
     const old = this.text;
     this.text = value;
     treeChanges?.text(this, old);
-    if (this.parentNode?.holdsShapes === true) {
+    const { parentNode } = this;
+    if (parentNode === null) {
+      return;
+    }
+    if (parentNode.holdsShapes) {
       redraw(this);
       return;
     }
 
     if ((old === '') !== (value === '')) {
-      this.parentNode?.emptyMayDiffer();
+      parentNode.emptyMayDiffer();
     }
-    const flow = this.parentNode?.flow;
+    if (parentNode.bare !== 0) {
+      // Nothing shows it yet.
+      return;
+    }
+    const { flow } = parentNode;
     if (flow !== undefined) {
       if (this.element !== undefined) {
         this.showText();
       }
       // Words where there were none, or none where there were.
       flow.update();
-    } else if (this.parentNode?.localName === 'option') {
-      choiceChanged(this.parentNode);
-    } else if (this.parentNode?.isPage === true) {
+    } else if (parentNode.localName === 'option') {
+      choiceChanged(parentNode);
+    } else if (parentNode.isPage) {
       this.mustStandInElement();
     }
   }
@@ -957,17 +1160,11 @@ export class NativeNode extends TagMembers {
     if (drawing === null) {
       return;
     }
-    const svg = NativeNode.element(DRAWING_TAG, this.pageId!, true);
+    const attributes = new Map([...drawing[1]!.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)].map(([, name, value]) => [name!, value!]));
+    const svg = NativeNode.make(DRAWING_TAG, this.pageId!, false);
+    svg.attributes = attributes;
+    svg.asked = askedBy(DRAWING_TAG, attributes);
     drawText(svg, text);
-    const pairs: string[] = [];
-    for (const [, name, value] of drawing[1]!.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)) {
-      pairs.push(name!, value!);
-    }
-    if (pairs.length > 0) {
-      svg.applyInitialAttributes(pairs);
-    } else {
-      svg.applyClasses();
-    }
     this.appendChild(svg);
   }
 
@@ -992,16 +1189,19 @@ export class NativeNode extends TagMembers {
       return node;
     }
 
-    pageChanged();
     if (node.nodeType === FRAGMENT) {
-      for (const child of [...node.childNodes]) {
-        this.insertBefore(child, before);
-      }
+      this.takeAllOf(node, before);
+      return node;
+    }
+    const oldParent = node.parentNode;
+    if (oldParent === null && node.away === undefined && (this.bare !== 0 || this.nodeType === FRAGMENT)) {
+      this.adopt(node, before);
+      this.toldOfNew(node, before);
       return node;
     }
 
+    pageChanged();
     // From a fragment it is new, or it comes back (`takeBack`).
-    const oldParent = node.parentNode;
     const isMoved = oldParent !== null && oldParent !== this && oldParent.nodeType !== FRAGMENT;
     if (oldParent !== null) {
       oldParent.detach(node);
@@ -1029,6 +1229,10 @@ export class NativeNode extends TagMembers {
       this.childNodes.splice(index, 0, node);
     }
     node.parentNode = this;
+    if (oldParent !== this) {
+      // What was known of how it stands went by what it was in.
+      node.stood = undefined;
+    }
     insideMayDiffer(node);
     treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
     withinChanged();
@@ -1042,23 +1246,79 @@ export class NativeNode extends TagMembers {
     this.flow?.update(node);
     if (this.isPage && node.outerElement !== undefined) {
       this.place(node);
+      // Nothing around it lays it out.
+      if (node.flow !== undefined) {
+        node.flow.settleSoon();
+      } else if (node.bare !== 0) {
+        node.dress();
+      }
     }
-    if (watcher !== null && node.kind !== undefined && (this.isPage || (this.flow !== undefined && this.parentNode !== null && this.isConnected))) {
-      watcher.entered(this, node);
-    }
+    this.tellWatcher(node);
 
     return node;
   }
 
-  /** Whether nothing was in it as its parent last placed it, where some style asks (`:empty`). */
-  private wasEmpty: boolean | undefined;
+  /** Whoever watches the tree hears of `node`, which has just come in here, if that is seen. */
+  private tellWatcher(node: NativeNode): void {
+    if (watcher !== null && node.kind !== undefined && (this.isPage || (this.flow !== undefined && this.parentNode !== null && this.isConnected))) {
+      watcher.entered(this, node);
+    }
+  }
+
+  /** Take in all that is in `fragment`. */
+  private takeAllOf(fragment: NativeNode, before: NativeNode | null): void {
+    const nodes = fragment.childNodes;
+    while (nodes.length > 0) {
+      const child = nodes[0]!;
+      if (treeChanges === null && child.away === undefined && !child.hiddenAsItLeft) {
+        // It is new, so there is nothing that it has to be taken out of.
+        nodes.shift();
+        child.parentNode = null;
+      }
+      this.insertBefore(child, before);
+    }
+  }
+
+  /**
+   * Take in `node`, which is new, while nothing of this element is shown (`bare`): all there is to see to for it is seen to as the
+   * two are dressed. The parts of a template come this way at once (`native-markup.ts`), and the others by `insertBefore`.
+   */
+  adopt(node: NativeNode, before: NativeNode | null): void {
+    if (before === null) {
+      this.childNodes.push(node);
+    } else {
+      this.childNodes.splice(this.childNodes.indexOf(before), 0, node);
+    }
+    node.parentNode = this;
+    node.stood = undefined;
+    if (node.holdsImages || node.picture !== undefined || node.hasApartLive || node.hasLiveDescendant || node.hasApartLevel || node.hasUnplacedSize) {
+      this.noteWhatCameIn(node, false);
+    }
+  }
+
+  /** The app has put `node`, which is new, in here. */
+  private toldOfNew(node: NativeNode, before: NativeNode | null): void {
+    if (node.insideSince !== -1) {
+      insideMayDiffer(node);
+    }
+    if (treeChanges !== null) {
+      treeChanges.children(this, [node], [], this.childNodes[this.childNodes.indexOf(node) - 1] ?? null, before);
+    }
+    if (this.nodeType !== FRAGMENT) {
+      withinChanged();
+      this.emptyMayDiffer();
+      this.tellWatcher(node);
+    }
+  }
+
+  /** Whether nothing was in it as its parent last gave it the classes for its place, where some style asks (`:empty`). */
+  declare wasEmpty: boolean | undefined;
 
   /** What is in it changed. If it came to be empty, or is not any more, its parent has to tell it (`:empty`). */
   private emptyMayDiffer(): void {
-    const is = selectedPlaces().includes('empty') ? isEmpty(this) : undefined;
-    if (is !== this.wasEmpty) {
-      this.wasEmpty = is;
-      this.parentNode?.flow?.update(this);
+    const { parentNode } = this;
+    if (parentNode !== null && parentNode.bare === 0 && selectsEmpty() && isEmpty(this) !== this.wasEmpty) {
+      parentNode.flow?.update(this);
     }
   }
 
@@ -1083,11 +1343,14 @@ export class NativeNode extends TagMembers {
         around.holdsImages = true;
       }
     }
-    if (this.nodeType === ELEMENT) {
+    // While this is bare, they are told as it is laid out (`seeWhereItIs`).
+    if (this.nodeType === ELEMENT && this.bare === 0) {
       if (node.field?.isToggle === true) {
         node.applyClasses();
       }
-      fitWithin(node);
+      if (node.bare === 0) {
+        fitWithin(node);
+      }
       choiceChanged(this);
       if (node.localName === 'source') {
         this.player?.sourceChanged();
@@ -1138,6 +1401,13 @@ export class NativeNode extends TagMembers {
   }
 
   private letLeave(node: NativeNode, isResting: boolean): void {
+    if (this.bare !== 0 && node.nodeType !== ELEMENT && treeChanges === null) {
+      // A place that is marked, or words, which nothing has shown yet.
+      this.childNodes.splice(this.childNodes.indexOf(node), 1);
+      node.parentNode = null;
+      this.emptyMayDiffer();
+      return;
+    }
     let isKept = isResting;
     let holdsHung = false;
     if (!isDestroyed()) {
@@ -1167,8 +1437,8 @@ export class NativeNode extends TagMembers {
     if (this.holdsShapes) {
       redraw(this);
     }
-    // It may stand in a line of its own (`flow.ts`).
-    const holder = node.outerElement === undefined ? undefined : this.isPage ? this.scroller : this.flow?.holderOf(node.outerElement);
+    // It may stand in a line of its own (`flow.ts`). And a new one nowhere, but for one straight on the page.
+    const holder = node.outerElement === undefined ? undefined : this.isPage ? this.scroller : node.bare === 0 ? this.flow?.holderOf(node.outerElement) : undefined;
     this.flow?.update(null);
     if (holder !== undefined && node.outerElement !== undefined && !isDestroyed()) {
       // One that is kept is not destroyed, so what is still to leave it can do so later.
@@ -1206,6 +1476,15 @@ export class NativeNode extends TagMembers {
    * Returns whether something in it is drawn from further out, for `detach`.
    */
   private putAway(isKept = false): boolean {
+    if (this.bare !== 0) {
+      // Lynx was told nothing of it. But there may be something in it that plays, or that hears of its size.
+      this.away = EMPTY_AWAY;
+      const { shownNodes } = this;
+      for (let i = 0; i < shownNodes.length; i++) {
+        shownNodes[i]!.putAway(isKept);
+      }
+      return false;
+    }
     if (this.away === undefined) {
       const el = this.element;
       const outer = this.outerElement;
@@ -1303,7 +1582,7 @@ export class NativeNode extends TagMembers {
 
   /** Whether something in it is drawn from further out. */
   private holdsHungElement(): boolean {
-    return (this.element !== undefined && this.isHungElsewhere()) || this.shownNodes.some((child) => child.holdsHungElement());
+    return this.bare === 0 && ((this.element !== undefined && this.isHungElsewhere()) || this.shownNodes.some((child) => child.holdsHungElement()));
   }
 
   /** It is back on the page, with all that is in it. */
@@ -1311,6 +1590,10 @@ export class NativeNode extends TagMembers {
     if (this.away !== undefined) {
       this.away.forEach(({ element, all }) => listenAgain(element, all));
       this.away = undefined;
+      if (this.bare !== 0) {
+        this.shownNodes.forEach((child) => child.takeBack());
+        return;
+      }
       this.showAgain();
       this.flow?.comeBack();
       if (this.apart !== undefined) {
@@ -1352,6 +1635,10 @@ export class NativeNode extends TagMembers {
 
   setAttribute(name: string, value: string): void {
     const old = treeChanges === null ? null : this.getAttribute(name);
+    if (this.attributes === this.template?.attributes) {
+      // Those that it shares with all that were made from the template.
+      this.attributes = new Map(this.attributes);
+    }
     this.attributes = withEntry(this.attributes, name, String(value));
     this.attributeChanged(name);
     treeChanges?.attribute(this, name, old);
@@ -1359,6 +1646,9 @@ export class NativeNode extends TagMembers {
 
   removeAttribute(name: string): void {
     const old = treeChanges === null ? null : this.getAttribute(name);
+    if (this.attributes === this.template?.attributes) {
+      this.attributes = new Map(this.attributes);
+    }
     dropEntry(this.attributes, name);
     this.attributeChanged(name);
     if (old !== null) {
@@ -1370,6 +1660,11 @@ export class NativeNode extends TagMembers {
     if (name === 'style') {
       this.inlineStyle?.follow(this.getAttribute('style') ?? '');
       insideMayDiffer(this);
+    }
+    if (this.bare !== 0) {
+      this.asked |= askedFor(name);
+      this.waitAgain();
+      return;
     }
     if (this.holdsShapes) {
       redraw(this);
@@ -1383,7 +1678,7 @@ export class NativeNode extends TagMembers {
 
   /** Have the element be what one of its attributes says now. */
   applyAttribute(name: string): void {
-    if (this.element !== undefined && this.kind !== undefined) {
+    if (this.element !== undefined && this.kind !== undefined && this.bare === 0) {
       pageChanged();
       this.workOut(this.meaningOf(name));
     }
@@ -1400,35 +1695,19 @@ export class NativeNode extends TagMembers {
     this.workOut(asked);
   }
 
-  /** Batch-apply static attributes on a freshly created template node (`native-markup.ts`, `innerHTML`). */
-  applyInitialAttributes(pairs: readonly (string | number)[]): void {
-    const map = new Map<string, string>();
-    for (let i = 0; i < pairs.length; i += 2) {
-      map.set(pairs[i] as string, String(pairs[i + 1]));
-    }
-    this.attributes = map;
+  /** Have a new element that cannot wait (`canWait`) be what its attributes say, all of them at once. */
+  private applyFirstAttributes(): void {
     if (this.element === undefined || this.kind === undefined) {
       return;
     }
-    const classes = (hasTagClass(this.localName) ? CLASSES : 0) | (this.localName in TAG_ROLES ? DESCRIPTION : 0);
-    if (this.localName === 'input' && map.has('type')) {
-      this.applyAttributes(classes | this.meaningOf('type'), 'type');
-    } else {
-      this.applyAttributes(classes);
-    }
-  }
-
-  /** The same for the copy of a template's element, whose classes wait for this. */
-  private applyCopiedAttributes(): void {
-    if (this.element === undefined || this.kind === undefined) {
-      return;
-    }
-    const classes = (hasTagClass(this.localName) ? CLASSES : 0) | (this.localName in TAG_ROLES ? DESCRIPTION : 0);
+    const parts = (hasTagClass(this.localName) ? CLASSES : 0)
+      | (this.kind.attributeStyle === undefined ? 0 : STYLE)
+      | (this.localName in TAG_ROLES ? DESCRIPTION : 0);
     if (this.localName === 'input' && this.attributes.has('type')) {
       // It may make it another Lynx element, which takes the other attributes with it.
-      this.applyAttributes(classes | this.meaningOf('type'), 'type');
+      this.applyAttributes(parts | this.meaningOf('type'), 'type');
     } else {
-      this.applyAttributes(classes);
+      this.applyAttributes(parts);
     }
   }
 
@@ -1501,6 +1780,10 @@ export class NativeNode extends TagMembers {
 
   /** Tell the phone's screen reader what this is. */
   describe(): void {
+    if (this.bare !== 0) {
+      this.asked |= DESCRIPTION;
+      return;
+    }
     pageChanged();
     const toggle = this.field?.isToggle === true ? this.field.sort : undefined;
     const role = toggle ?? TAG_ROLES[this.localName];
@@ -1521,6 +1804,190 @@ export class NativeNode extends TagMembers {
     if (this.element !== undefined) {
       this.applyClasses();
       this.describe();
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Dressing a new element
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Work out the classes and the own `style` of an element that Lynx was told nothing of (`bare`), by which it and what is in it are
+   * built. All that it stands in is known already. Lynx hears of it with `endDressing`, once what is in it has its place.
+   */
+  beginDressing(): void {
+    this.bare = 2;
+    const own = this.attributes.get('style') ?? '';
+    if (own !== this.shownStyle) {
+      this.shownStyle = own;
+      const { position, display, hints, isOver } = saidByStyle(own);
+      this.ownPosition = position;
+      this.ownDisplay = display;
+      this.ownHints = hints;
+      this.isOver ||= isOver;
+    }
+    this.knowClasses();
+
+    const marks = marksOf(this.shownClasses);
+    if (!this.isLifted && hasPiles() && ((marks & LIFTS) !== 0 || saidByStyle(own).isLayer)) {
+      if (this.childNodes.some(({ nodeType, bare }) => nodeType === ELEMENT && bare === 0)) {
+        mayBeLayer(this);
+      } else {
+        // Those in it tell of their levels themselves, as they are dressed.
+        this.isLifted = true;
+      }
+    }
+    const mayGenerate = (marks & GENERATES) !== 0 || this.generated !== NONE || this.localName === 'summary';
+    if (mayGenerate && this.generatedAs === undefined && this.flow !== undefined && !this.isUnshown) {
+      this.generate('before');
+      this.generate('after');
+      this.generated.get('marker')?.applyClasses();
+    }
+  }
+
+  /** Tell Lynx all of it, at once. `isInPlace`: all that it stands in is known, and all that is in it. */
+  endDressing(isInPlace = true): void {
+    if (isInPlace && this.localName === DRAWING_TAG) {
+      // It may ask for its style once more.
+      drawNew(this);
+    }
+    const { asked, element, flow, shownClasses, shownStyle } = this;
+    this.bare = 0;
+    this.asked = 0;
+    noteElement(this, element!);
+    for (const binding of this.events.values()) {
+      listenFor(element!, binding);
+    }
+    if (shownClasses !== '') {
+      __SetClasses(element!, shownClasses);
+      if (flow?.inner !== undefined) {
+        __SetClasses(flow.inner, shownClasses);
+      }
+      this.frame?.showClasses(shownClasses);
+    }
+    if ((asked & STYLE) !== 0 || this.kind!.attributeStyle !== undefined) {
+      this.showStyle();
+    }
+    if ((asked & DESCRIPTION) !== 0) {
+      this.describe();
+    }
+
+    const marks = marksOf(shownClasses);
+    if (marks !== 0 || shownStyle !== '') {
+      this.seeTo(marks, saidByStyle(shownStyle));
+    }
+    if ((asked & BUILT) !== 0 && flow?.isSettled === true) {
+      flow.classesChanged();
+    }
+  }
+
+  /** What there is to see to beside, for an element that has just been dressed: most have none of it. */
+  private seeTo(marks: number, own: SaidByStyle): void {
+    if ((marks & HOVERS) !== 0) {
+      watchHover(this);
+    }
+    if ((marks & TOUCHES) !== 0 || own.touches) {
+      touchActionChanged(this);
+    }
+    if (hasPiles() && (own.hasLevel || ((marks & HAS_LEVEL) !== 0 && hintsAt(this).zIndex === true))) {
+      levelMayDiffer(this);
+    }
+    if ((marks & GOES_BY_SIZE) !== 0) {
+      this.sizeMayCount();
+    }
+    if ((marks & WORKED_OUT) !== 0 || own !== NO_STYLE) {
+      liveStyles?.changed(this);
+    }
+    if (own !== NO_STYLE) {
+      this.seeToSize(own.hasClip, own.hasEdge);
+      if (own.position === 'fixed') {
+        noteIfFixed(this);
+      }
+    }
+  }
+
+  /** Its own `style` is another, and that may clip it or round its corners by its size. */
+  private seeToSize(hasClip: boolean, hasEdge: boolean): void {
+    if (hasClip) {
+      beforeFlush(() => {
+        if (this.element !== undefined) {
+          keepClip(this);
+        }
+      });
+    }
+    if (hasEdge && !isPhone()) {
+      beforeFlush(() => {
+        if (this.element !== undefined) {
+          keepCorners(this);
+        }
+      });
+    }
+  }
+
+  /** Dress an element that nothing around it lays out: one straight on the page, or in a toggle. */
+  dress(): void {
+    this.beginDressing();
+    this.flow?.settleAlone();
+    this.endDressing();
+  }
+
+  /** Dress it without its place in what it stands in, and what is in it later: for somebody who looks at it right away. */
+  private dressNow(): void {
+    this.lookAhead();
+    this.bare = 2;
+    this.endDressing(false);
+    this.flow?.update();
+    if (this.localName === DRAWING_TAG) {
+      redraw(this);
+    }
+  }
+
+  /** Know the classes and the own `style` of an element that waits, and of all it stands in, as somebody asks before it is dressed. */
+  private lookAhead(): void {
+    if (this.parentNode !== null && this.parentNode.bare === 1) {
+      this.parentNode.lookAhead();
+    }
+    this.beginDressing();
+    this.bare = 1;
+  }
+
+  /** Something of an element is another that waits to be dressed. If what it stands in was laid out without it, that is news there. */
+  private waitAgain(): void {
+    if (this.bare === 2) {
+      // It is being dressed right now.
+      this.asked |= BUILT;
+      this.beginDressing();
+      return;
+    }
+    this.stood = undefined;
+    const { parentNode } = this;
+    if (parentNode !== null && parentNode.bare === 0) {
+      withinChanged();
+      parentNode.flow?.update(this);
+    }
+  }
+
+  /**
+   * An element that was dressed before (`canWait`) is laid out with what it stands in for the first time, and only now all is known
+   * that is around it.
+   */
+  seeWhereItIs(): void {
+    if (this.field?.isToggle === true) {
+      this.applyClasses();
+      if (generatesByPlace()) {
+        this.generate('before');
+        this.generate('after');
+      }
+      this.generated.forEach((box) => box.flow!.settleSoon());
+    }
+    if (this.holdsImages) {
+      this.childNodes.forEach(fitWithin);
+    }
+    this.stylesChanged();
+    touchActionChanged(this);
+    this.sizeMayCount();
+    if (this.localName === DRAWING_TAG) {
+      redraw(this);
     }
   }
 
@@ -1571,59 +2038,14 @@ export class NativeNode extends TagMembers {
 
   /** Give the Lynx element this node's own inline styles, with those its element and its layout add to them, and no others. */
   showStyle(): void {
+    if (this.bare !== 0) {
+      this.asked |= STYLE;
+      return;
+    }
     pageChanged();
     const own = this.getAttribute('style') ?? '';
     if (own !== this.shownStyle) {
-      if (this.parentNode !== null && stylesOwnMore(this.shownStyle, own)) {
-        this.renewInherited('itself');
-      }
-      liveStyles?.tellVariables(this, this.shownStyle, own);
-      const position = saidIn(own, 'position');
-      if (position !== this.ownPosition || (isApart(this) && placesDiffer(this.shownStyle, own))) {
-        this.ownPosition = position;
-        this.parentNode?.flow?.update(this);
-      }
-      if (!this.isOver && liftsOver(own)) {
-        this.isOver = true;
-        this.parentNode?.flow?.update(this);
-      }
-      if (own.includes('clip-path') || this.shownStyle.includes('clip-path')) {
-        beforeFlush(() => {
-          if (this.element !== undefined) {
-            keepClip(this);
-          }
-        });
-      }
-      if ((own.includes('border') || this.shownStyle.includes('border')) && !isPhone()) {
-        beforeFlush(() => {
-          if (this.element !== undefined) {
-            keepCorners(this);
-          }
-        });
-      }
-      this.shownStyle = own;
-      const display = saidIn(own, 'display');
-      if (display !== this.ownDisplay) {
-        this.ownDisplay = display;
-        this.parentNode?.flow?.update(this);
-      }
-      const hints = ownHintsIn(own);
-      if (hints !== this.ownHints) {
-        this.ownHints = hints;
-        if (this.flow !== undefined) {
-          this.flow.classesChanged();
-        } else {
-          this.parentNode?.flow?.update(this);
-        }
-      }
-      if (hasPiles()) {
-        if (own.includes('z-index')) {
-          levelMayDiffer(this);
-        }
-        if (!this.isLifted && LIFTS_ITSELF.test(own)) {
-          mayBeLayer(this);
-        }
-      }
+      this.styleChanged(own);
     }
     const { sticky, frame } = this;
     let style = `${sticky?.styleBefore ?? ''}${this.picture?.style ?? ''}`;
@@ -1671,6 +2093,50 @@ export class NativeNode extends TagMembers {
     }
   }
 
+  /** Its own `style` is `own` now, by which it may be built another way, or stand elsewhere. */
+  private styleChanged(own: string): void {
+    const before = this.shownStyle;
+    this.shownStyle = own;
+    if (this.parentNode !== null && stylesOwnMore(before, own)) {
+      this.renewInherited('itself');
+    }
+    liveStyles?.tellVariables(this, before, own);
+
+    const said = saidByStyle(own);
+    const { position, display, hints } = said;
+    let isPlacedAnew = false;
+    if (position !== this.ownPosition || (isApart(this) && placesDiffer(before, own))) {
+      this.ownPosition = position;
+      isPlacedAnew = true;
+    }
+    if (!this.isOver && said.isOver) {
+      this.isOver = true;
+      isPlacedAnew = true;
+    }
+    if (display !== this.ownDisplay) {
+      this.ownDisplay = display;
+      isPlacedAnew = true;
+    }
+    if (hints !== this.ownHints) {
+      this.ownHints = hints;
+      this.flow?.classesChanged();
+      isPlacedAnew ||= this.flow === undefined;
+    }
+    if (isPlacedAnew) {
+      this.parentNode?.flow?.update(this);
+    }
+
+    this.seeToSize(said.hasClip || before.includes('clip-path'), said.hasEdge || before.includes('border'));
+    if (hasPiles()) {
+      if (said.hasLevel) {
+        levelMayDiffer(this);
+      }
+      if (said.isLayer) {
+        mayBeLayer(this);
+      }
+    }
+  }
+
   /**
    * `style`, which the page worked out in the place of what the rules say of `hint`. It counts over them where they say it with
    * `!important` too, and the element's own `style` counts over both where they do not.
@@ -1686,6 +2152,10 @@ export class NativeNode extends TagMembers {
         return animateShape(this, frames, options);
       }
       throw new TypeError(`auwla: <${this.localName}> is not shown, so it cannot be animated.`);
+    }
+    if (this.bare !== 0) {
+      // What moves has to be there.
+      this.dressNow();
     }
     mayBeLayer(this);
     const animation = new ElementAnimation(this.element, liveStyles?.framesAt(this, frames) ?? frames, options, { ...liveStyles?.movesBeside(this), ...movesIn(this.getAttribute('style') ?? '') });
@@ -1733,7 +2203,12 @@ export class NativeNode extends TagMembers {
   setPlaceClasses(classes: string): void {
     if (classes !== this.placeClasses) {
       this.placeClasses = classes;
-      this.applyClasses();
+      if (this.bare === 1) {
+        // Whatever it shows goes by these too: it is looked at again.
+        this.stood = undefined;
+      } else {
+        this.applyClasses();
+      }
     }
   }
 
@@ -1743,6 +2218,8 @@ export class NativeNode extends TagMembers {
       this.hasClasses = classes;
       if (this.isPage) {
         tellPage(classes);
+      } else if (this.bare !== 0) {
+        this.waitAgain();
       } else {
         this.applyClasses();
       }
@@ -1784,116 +2261,95 @@ export class NativeNode extends TagMembers {
     }
   }
 
-  /**
-   * Lynx classes: scope classes, then the authored class, then `aw-disabled` while disabled, and
-   * `aw-current` while a link leads to the page shown.
-   */
+  /** Something that its classes go by is another now: its state, its place, or what it stands in. */
   applyClasses(): void {
+    if (this.bare === 0) {
+      this.showClasses(this.classesNow());
+    } else if (this.bare === 2) {
+      // What it is built of may have been worked out by now.
+      this.asked |= BUILT;
+      this.knowClasses();
+    }
+  }
+
+  /** Know the classes it is to have. Lynx is told nothing of them yet. */
+  private knowClasses(): void {
+    const all = withStates(this.classesNow());
+    if (all !== this.shownClasses) {
+      this.shownClasses = all;
+      if (this.flow !== undefined || this.localName === DRAWING_TAG) {
+        this.allClasses = all;
+      }
+      insideMayDiffer(this);
+    }
+  }
+
+  /** The classes that it has by now, for whoever goes by those of others (`styles/has.ts`), whether Lynx was told of them or not. */
+  get knownClasses(): string {
+    return this.bare === 1 ? withStates(this.classesNow()) : this.shownClasses;
+  }
+
+  /**
+   * Lynx classes: those of its tag, its scope classes, then the authored class, then `aw-disabled` while disabled, and
+   * `aw-current` while a link leads to the page shown. Then those of its state and of its place.
+   */
+  private classesNow(): string {
     if (this.generatedAs !== undefined) {
-      this.showClasses(this.generatedClasses(this.generatedAs));
-      return;
+      return this.generatedClasses(this.generatedAs);
     }
 
-    const { localName, field } = this;
-    const classes: string[] = [];
-    /** Where the classes of a toggle of our own end, if it is one. */
-    let toggle = 0;
-
-    if (HTML_TAGS.has(localName)) {
-      classes.push(HTML_CLASS, tagClass(localName));
-      if (field !== undefined) {
-        const own = classes.push(...field.classes);
-        toggle = field.isToggle ? own : 0;
-      }
-      if (this.hasAttribute('hidden')) {
-        // Before the app's own classes: one that gives it a `display` shows it all the same, as in a browser.
-        classes.push('aw-hidden');
-      }
-    } else if (localName === DRAWING_TAG) {
-      classes.push(tagClass(localName));
-    }
-
-    for (const name of this.attributes.keys()) {
-      if (name.startsWith(SCOPE_ATTRIBUTE_PREFIX)) {
-        classes.push(`aw-s-${name.slice(SCOPE_ATTRIBUTE_PREFIX.length)}`);
-      }
-    }
-
-    const authored = this.className.trim();
-    if (authored !== '') {
-      classes.push(authored);
-    }
-
-    if (this.disabled) {
-      classes.push(DISABLED_CLASS);
-    }
+    const { attributes, field, localName, template } = this;
+    const written = template !== undefined && attributes === template.attributes ? template.written : writtenIn(attributes, HTML_TAGS.has(localName));
+    let classes = written.first;
     if (this.typing !== undefined) {
-      classes.push(...(this.typing === 'here' ? [FOCUS_CLASS] : []), FOCUS_WITHIN_CLASS);
+      classes += this.typing === 'here' ? ` ${FOCUS_CLASS} ${FOCUS_WITHIN_CLASS}` : ` ${FOCUS_WITHIN_CLASS}`;
     }
-
-    if (this.getAttribute('aria-current') === 'page') {
-      classes.push(CURRENT_CLASS);
-    }
-
-    if (field?.checked === true) {
-      classes.push(CHECKED_CLASS);
-    }
-    if (selectsPlaceholder() && field?.sort === 'text' && this.hasAttribute('placeholder') && field.value === '') {
-      classes.push('aw-placeholder-shown');
+    classes += written.current;
+    if (field !== undefined && field.sort !== 'button') {
+      if (field.checked) {
+        classes += ` ${CHECKED_CLASS}`;
+      }
+      if (field.sort === 'text' && selectsPlaceholder() && this.hasAttribute('placeholder') && field.value === '') {
+        classes += ' aw-placeholder-shown';
+      }
     }
     if (this.placeClasses !== '') {
-      classes.push(this.placeClasses);
+      classes += ` ${this.placeClasses}`;
     }
     if (this.hasClasses !== '') {
-      classes.push(this.hasClasses);
+      classes += ` ${this.hasClasses}`;
     }
     if (this.sizeClasses !== '') {
-      classes.push(this.sizeClasses);
+      classes += ` ${this.sizeClasses}`;
     }
     if (this.isHovered) {
-      classes.push(HOVER_CLASS);
+      classes += ` ${HOVER_CLASS}`;
     }
     if (this.across !== undefined) {
-      classes.push(this.across);
+      classes += ` ${this.across}`;
     }
     if (this.isLaidOut) {
-      classes.push('aw-laid-out');
+      classes += ' aw-laid-out';
     }
-    if (this.isScrollable) {
-      classes.push(HOLDS_LAYERS);
+    if (this.flow?.scrolls !== undefined) {
+      classes += ` ${HOLDS_LAYERS}`;
     }
     if (localName === 'textarea' && this.getAttribute('rows') === '1') {
-      classes.push('aw-one-row');
+      classes += ' aw-one-row';
     }
     if (this.isPiece) {
-      classes.push('aw-piece');
+      classes += ' aw-piece';
     }
-    // An app has a dozen such rules, and an element hardly ever an attribute one of them asks for.
-    if (hasSelectedAttributes() && this.attributes.size > 0) {
-      let hasSelected = false;
-      for (const name of this.attributes.keys()) {
-        if (selectsAttribute(name)) {
-          hasSelected = true;
-          break;
-        }
-      }
-      if (hasSelected) {
-        for (const asked of selectedAttributes()) {
-          if (attributeFits(asked, this.getAttribute(asked.name))) {
-            classes.push(asked.className);
-          }
-        }
-      }
-    }
+    classes += written.last;
 
-    const joined = classes.join(' ');
-    if (toggle > 0 && hintsOf({ allClasses: joined, shownClasses: joined, parentNode: this.parentNode }).plain === true) {
-      // The app draws it itself (`appearance: none`).
-      classes.splice(toggle - 2, 2);
-      this.showClasses(classes.join(' '));
-    } else {
-      this.showClasses(joined);
+    const tag = classesOfTag(localName);
+    if (field === undefined || field.sort === 'button') {
+      return tag === '' ? classes.slice(1) : tag + classes;
     }
+    const own = field.classes;
+    const all = [tag, ...own].join(' ') + classes;
+    // An app may draw a toggle itself (`appearance: none`).
+    return field.isToggle && hintsOf({ allClasses: all, shownClasses: all, parentNode: this.parentNode }).plain === true ? tag + classes : all;
   }
 
   /** Give the Lynx element these classes, and work out what they make of it. */
@@ -1980,6 +2436,10 @@ export class NativeNode extends TagMembers {
    * (`styles/inherited.ts`), which it does only for what is on the page: for the rest, whatever holds it is told.
    */
   renewInherited(reach: Reach): void {
+    if (this.bare !== 0) {
+      // There is no such copy yet.
+      return;
+    }
     let top: NativeNode = this;
     while (top.parentNode !== null) {
       top = top.parentNode;
@@ -2055,6 +2515,15 @@ export class NativeNode extends TagMembers {
         }
         continue;
       }
+      if (child.nodeType !== ELEMENT) {
+        continue;
+      }
+      if (child.bare !== 0) {
+        // It is worked out with all that is in it, once it is looked at again.
+        child.stood = undefined;
+        this.flow?.update(child);
+        continue;
+      }
       if (child.flow === undefined) {
         this.flow?.update(child);
       }
@@ -2078,7 +2547,7 @@ export class NativeNode extends TagMembers {
    * without any style, and each animation and `transition` in it would begin again.
    */
   undress(): void {
-    if (this.kind !== undefined && this.element !== undefined) {
+    if (this.kind !== undefined && this.element !== undefined && this.bare === 0) {
       this.isUndressed = true;
       this.shownClasses = '';
       insideMayDiffer(this);
@@ -2112,6 +2581,8 @@ export class NativeNode extends TagMembers {
       if (this.element !== undefined && stylesChangeLetters()) {
         this.showText();
       }
+    } else if (this.bare !== 0) {
+      this.waitAgain();
     } else if (this.kind !== undefined) {
       // As if they were new: what the page itself makes of the classes may differ too.
       this.isUndressed = true;
@@ -2131,8 +2602,18 @@ export class NativeNode extends TagMembers {
 
   /** The classes of such a box: those of its element, each with the box's place after it. */
   private generatedClasses(place: GeneratedPlace): string {
-    const elements = this.parentNode!.allClasses.split(' ').map((name) => generatedClass(name, place));
-    return [HTML_CLASS, tagClass(this.localName), `aw-${place}`, ...elements].join(' ');
+    const { allClasses } = this.parentNode!;
+    const key = `${place} ${allClasses}`;
+    let classes = knownGenerated.get(key);
+    if (classes === undefined) {
+      const elements = allClasses.split(' ').map((name) => generatedClass(name, place));
+      classes = [HTML_CLASS, tagClass(this.localName), `aw-${place}`, ...elements].join(' ');
+      if (knownGenerated.size >= 128) {
+        knownGenerated.clear();
+      }
+      knownGenerated.set(key, classes);
+    }
+    return classes;
   }
 
   /**
@@ -2140,8 +2621,12 @@ export class NativeNode extends TagMembers {
    * that the app knows nothing of: it is laid out with the children and is none of them.
    */
   generate(place: GeneratedPlace): void {
-    const content = place === 'marker' ? itemMarker(this) && (generatedIn(this, place) ?? itemMarker(this))
-      : generatedIn(this, place) ?? (place === 'before' ? markerOf(this) : undefined);
+    if (this.bare === 1) {
+      // Which rules are for it is not known yet.
+      return;
+    }
+    const marker = place === 'marker' ? itemMarker(this) : place === 'before' ? markerOf(this) : undefined;
+    const content = place === 'marker' && marker === undefined ? undefined : generatedIn(this, place) ?? marker;
     let box = this.generated.get(place);
     if (content === undefined) {
       if (box !== undefined) {
@@ -2155,24 +2640,27 @@ export class NativeNode extends TagMembers {
       return;
     }
 
-    const isNew = box === undefined;
+    const words = content.map((part) => (typeof part === 'string' ? part : this.getAttribute(part.attribute) ?? '')).join('');
     if (box === undefined) {
-      box = NativeNode.element('span', this.pageId!);
+      box = NativeNode.make('span', this.pageId!, words !== '');
       box.generatedAs = place;
       box.parentNode = this;
       this.generated = withEntry(this.generated, place, box);
       this.flow?.update();
     }
-    const words = content.map((part) => (typeof part === 'string' ? part : this.getAttribute(part.attribute) ?? '')).join('');
     if (words !== box.textContent) {
       box.replaceChildren(...(words === '' ? [] : [nativeText(words)]));
     }
     if (place === 'marker') {
       showBeside(this, box);
     }
-    box.applyClasses();
-    if (isNew && this.flow === undefined) {
+    if (box.bare === 0) {
+      box.applyClasses();
+    } else if (this.flow !== undefined) {
+      box.waitAgain();
+    } else {
       // A toggle lays nothing out itself: Lynx has the box straight in it.
+      box.dress();
       __AppendElement(this.element!, box.element!);
     }
   }

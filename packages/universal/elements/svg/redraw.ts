@@ -73,18 +73,24 @@ export function drawText(drawing: NativeNode, text: string): void {
 /** The drawing that `node` is, or is part of, has changed. */
 export function redraw(node: NativeNode): void {
   const drawing = ancestorsOf(node).find(({ kind }) => kind !== undefined);
-  if (drawing?.localName !== DRAWING_TAG || changed.has(drawing)) {
+  // A new one is drawn as it is dressed.
+  if (drawing?.localName !== DRAWING_TAG || drawing.bare !== 0 || changed.has(drawing)) {
     return;
   }
 
   changed.add(drawing);
   beforeFlush(() => {
     changed.delete(drawing);
-    if (!isDestroyed()) {
-      sizeDrawing(drawing);
-      show(drawing, textOf(drawing));
-    }
+    drawNew(drawing);
   });
+}
+
+/** Draw a drawing whose place is known, and all that is in it: a new one, as it is dressed (`NativeNode.endDressing`). */
+export function drawNew(drawing: NativeNode): void {
+  if (!isDestroyed()) {
+    sizeDrawing(drawing);
+    show(drawing, textOf(drawing));
+  }
 }
 
 function show(drawing: NativeNode, text: string): void {
@@ -159,6 +165,10 @@ function withFirstFill(text: string): string {
 
 /** The color of what `node` holds is another now, or the page's theme: draw every drawing in it again. */
 export function redrawWithin(node: NativeNode): void {
+  if (node.bare !== 0) {
+    // Nothing in it is drawn yet.
+    return;
+  }
   if (node.localName === DRAWING_TAG) {
     redraw(node);
     return;

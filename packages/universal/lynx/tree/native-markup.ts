@@ -9,13 +9,17 @@ import { DRAWING_TAG, HTML_TAGS, tagClass } from '../../src/shared/html-tags';
 import { HTML_CLASS } from '../../src/shared/lynx-names';
 import { isFlowTag } from '../layout/flow';
 import { hintsFor, styleNotesVersion } from '../styles/style-notes';
-import { activePageId, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
+import { NONE } from './entries';
+import { activePageId, ElementTemplate, NativeNode, nativeComment, nativeFragment, nativeText } from './native-tree';
 
 /** HTML flow tags whose template children are almost always text rather than layout boxes. */
 const ALWAYS_TEXT_TAGS: ReadonlySet<string> = new Set([
   'abbr', 'b', 'cite', 'code', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'i', 'label', 'mark', 'p', 'q', 's', 'small', 'strong', 'sub', 'sup', 'time', 'u',
 ]);
+
+/** An element of a compiled template: `[tag, attributes, ...children]`. */
+type TemplateElement = Exclude<TemplateNode, string | null>;
 
 /** A compiled template needs no preparation: each clone reads it directly. */
 export function createTemplateCache(roots: readonly TemplateNode[]): readonly TemplateNode[] {
@@ -27,6 +31,11 @@ export function createTemplateCache(roots: readonly TemplateNode[]): readonly Te
  * a string for text, `null` for a placeholder comment. Several roots come in a fragment.
  */
 export function cloneTemplate(roots: readonly TemplateNode[], namespace?: string): NativeNode {
+  if (knownSince !== styleNotesVersion()) {
+    // Which of them are likely to be words goes by the styles.
+    knownSince = styleNotesVersion();
+    known = new WeakMap();
+  }
   const pageId = activePageId();
   // In the SVG namespace the roots are an `<svg>`, or shapes that go into one.
   const drawn = namespace === 'svg';
@@ -37,62 +46,62 @@ export function cloneTemplate(roots: readonly TemplateNode[], namespace?: string
 
   const fragment = nativeFragment();
   for (let i = 0; i < roots.length; i++) {
-    fragment.appendChild(createNode(pageId, roots[i]!, null, drawn));
+    fragment.adopt(createNode(pageId, roots[i]!, null, drawn), null);
   }
 
   return fragment;
 }
 
-/** Cached per-template result of `prefersTextTemplate`, invalidated when style notes change. */
-const textTemplateCache = new WeakMap<readonly unknown[], { readonly version: number; readonly value: boolean }>();
+/** What those that are made from one element of a template have in common, since `knownSince`. */
+let known = new WeakMap<TemplateElement, ElementTemplate>();
+let knownSince = -1;
 
-/**
- * Whether an element template should start directly as a Lynx `<text>` element instead of
- * creating a throwaway `<view>` and swapping it on the first flush.
- */
-function prefersTextTemplate(tag: string, attributes: 0 | readonly (string | number)[], template: readonly unknown[]): boolean {
-  const version = styleNotesVersion();
-  const cached = textTemplateCache.get(template);
-  if (cached !== undefined && cached.version === version) {
-    return cached.value;
+function knownOf(template: TemplateElement): ElementTemplate {
+  let one = known.get(template);
+  if (one === undefined) {
+    // Static attributes come in pairs: class, scope attributes, placeholder.
+    const [tag, pairs] = template;
+    const attributes = pairs === 0 || pairs.length === 0 ? NONE : new Map<string, string>();
+    if (pairs !== 0) {
+      for (let i = 0; i < pairs.length; i += 2) {
+        (attributes as Map<string, string>).set(pairs[i]!, String(pairs[i + 1]));
+      }
+    }
+    one = new ElementTemplate(tag, attributes);
+    one.prefersWords = prefersWords(tag, attributes, template);
+    known.set(template, one);
   }
-  const value = computePrefersTextTemplate(tag, attributes, template);
-  textTemplateCache.set(template, { version, value });
-  return value;
+  return one;
 }
 
-function computePrefersTextTemplate(tag: string, attributes: 0 | readonly (string | number)[], template: readonly unknown[]): boolean {
-  if (template.length <= 2 || !isFlowTag(tag) || tag === 'button') {
+/**
+ * Whether an element of a template is likely to be words, so that it begins as a Lynx `<text>` and not as a `<view>` that is
+ * thrown away once its words are in it. Once one was laid out, the next goes by that (`ElementTemplate.isWords`).
+ */
+function prefersWords(tag: string, attributes: ReadonlyMap<string, string>, template: TemplateElement): boolean {
+  if (template.length <= 2 || !isFlowTag(tag) || tag === 'button' || attributes.has('style') || attributes.has('hidden')) {
     return false;
   }
-  let hasNonEmptyText = false;
+  let hasText = false;
   for (let i = 2; i < template.length; i++) {
     const child = template[i];
     if (typeof child === 'string') {
-      if (child !== '') hasNonEmptyText = true;
+      hasText ||= child !== '';
     } else if (!Array.isArray(child) || child[0] !== 'br') {
       return false;
     }
   }
-  // Check static classes/scope attributes so flex/scroll/blur containers stay `<view>`.
-  let hasClassAttr = false;
-  const classes: string[] = HTML_TAGS.has(tag) ? [HTML_CLASS, tagClass(tag)] : [];
-  if (attributes !== 0) {
-    for (let i = 0; i < attributes.length; i += 2) {
-      const name = attributes[i] as string;
-      if (name === 'class') {
-        hasClassAttr = true;
-        const val = String(attributes[i + 1]).trim();
-        if (val !== '') classes.push(val);
-      } else if (name.startsWith('data-aw-s-')) {
-        classes.push(`aw-s-${name.slice('data-aw-s-'.length)}`);
-      } else if (name === 'style' || name === 'hidden') {
-        return false;
-      }
-    }
-  }
-  if (!hasNonEmptyText && !ALWAYS_TEXT_TAGS.has(tag) && !(tag === 'span' && !hasClassAttr)) {
+  if (!hasText && !ALWAYS_TEXT_TAGS.has(tag) && !(tag === 'span' && !attributes.has('class'))) {
     return false;
+  }
+  // One that is a flexbox, scrolls or blurs what is behind it stays a box.
+  const classes: string[] = HTML_TAGS.has(tag) ? [HTML_CLASS, tagClass(tag)] : [];
+  for (const [name, value] of attributes) {
+    if (name === 'class' && value.trim() !== '') {
+      classes.push(value.trim());
+    } else if (name.startsWith('data-aw-s-')) {
+      classes.push(`aw-s-${name.slice('data-aw-s-'.length)}`);
+    }
   }
   const hints = hintsFor(classes.join(' '));
   return hints.display !== 'flex' && hints.display !== 'inline-flex' && hints.scroll === undefined && !hints.blur && hints.boxed !== true;
@@ -106,28 +115,28 @@ function createNode(pageId: number, template: TemplateNode, parentTag: string | 
   if (template === null) {
     return nativeComment();
   }
-
   if (typeof template === 'string') {
     return nativeText(template);
   }
 
   const tag = template[0];
-  const attributes = template[1];
-  const isShape = drawn && (tag !== DRAWING_TAG || parentTag !== null);
-  const hasAttributes = attributes !== 0 && attributes.length > 0;
+  const one = knownOf(template);
   // An `<svg>` inside another is a shape of the outer one.
-  const node = isShape
-    ? NativeNode.shape(tag)
-    : NativeNode.element(tag, pageId, hasAttributes, prefersTextTemplate(tag, attributes, template));
+  const isShape = drawn && (tag !== DRAWING_TAG || parentTag !== null);
+  const node = isShape ? NativeNode.shape(tag, one) : NativeNode.ofTemplate(one, pageId, one.isWords ?? one.prefersWords);
 
-  // Static attributes come in pairs: class, scope attributes, placeholder.
-  if (hasAttributes) {
-    node.applyInitialAttributes(attributes);
-  }
-
-  const childDrawn = drawn || tag === DRAWING_TAG;
-  for (let i = 2; i < template.length; i++) {
-    node.appendChild(createNode(pageId, template[i] as TemplateNode, tag, childDrawn));
+  if (template.length > 2) {
+    // A few are not made anew each time, but dressed at once (`canWait`). They hear of what comes in.
+    const isDressed = !isShape && node.bare === 0;
+    const childDrawn = drawn || tag === DRAWING_TAG;
+    for (let i = 2; i < template.length; i++) {
+      const child = createNode(pageId, template[i] as TemplateNode, tag, childDrawn);
+      if (isDressed) {
+        node.appendChild(child);
+      } else {
+        node.adopt(child, null);
+      }
+    }
   }
 
   return node;

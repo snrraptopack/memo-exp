@@ -84,7 +84,9 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({
 const { flushPage } = await import('../../lynx/tree/flush');
 const { hintsOf, setStyleNotes } = await import('../../lynx/styles/style-notes');
 const { isApart } = await import('../../lynx/layout/apart');
-const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
+const { attachNativePage, NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
+const { cloneTemplate, createTemplateCache } = await import('../../lynx/tree/native-markup');
+const { createApplicationRuntime, runWithApplicationRuntime } = await import('@auwla/runtime/client');
 await import('../../lynx/styles/gradients');
 const { closeLayer } = await import('../../elements/dialog/layer');
 const { liveStyles } = await import('../../lynx/styles/live-hook');
@@ -923,31 +925,34 @@ it('cancels deferred first-look placement when a list leaves the page', async ()
   expect(fake(list).children).toHaveLength(100);
 });
 
-it('clones text-only flow templates directly as text and still swaps if a descendant rule makes them flex', () => {
+it('makes the next element of a template as words if the last one came to be, and still a box where a rule asks for one', () => {
   setStyleNotes({
     attributes: [], places: [], generated: [], breakpoints: [], schemes: [],
     hints: [{ classes: ['aw-span'], under: [['flex-parent']], display: 'flex' }],
   });
   const { view } = pageWithView();
-  const template = NativeNode.element('span', 1);
-  template.setAttribute('data-aw-s-abc', '');
-  template.setAttribute('class', 'label');
-  template.appendChild(nativeRuntimeDocument.createTextNode('') as never);
+  const app = createApplicationRuntime('templates', { document: nativeRuntimeDocument });
+  attachNativePage(app, 1);
+  // The template does not tell whether there will be words in it.
+  const roots = createTemplateCache([['span', ['data-aw-s-abc', '', 'class', 'label'], '']]);
+  const label = (words: string, parent: typeof view) => {
+    const node = runWithApplicationRuntime(app, () => cloneTemplate(roots));
+    const { tag } = fake(node);
+    node.childNodes[0]!.data = words;
+    parent.appendChild(node);
+    flushPage();
+    return { node, tag };
+  };
 
-  const plain = template.cloneNode(true);
-  plain.childNodes[0]!.data = 'Hello';
-  view.appendChild(plain);
-  // Started directly as a Lynx `<text>` with batched scope + authored classes.
-  expect(fake(plain).tag).toBe('text');
-  expect(fake(plain).classes).toBe('aw-html aw-span aw-s-abc label');
+  const first = label('Hello', view);
+  expect([first.tag, fake(first.node).tag, fake(first.node).classes]).toEqual(['view', 'text', 'aw-html aw-span aw-s-abc label']);
+  const second = label('Good morning', view);
+  expect([second.tag, fake(second.node).tag]).toEqual(['text', 'text']);
+  // One with nothing in it is what the template alone says, whatever the last one was.
+  expect(fake(label('', view).node).tag).toBe('view');
 
-  const flexBox = html('div', 'flex-parent', view);
-  const inFlex = template.cloneNode(true);
-  inFlex.childNodes[0]!.data = 'Inside';
-  flexBox.appendChild(inFlex);
-  flushPage();
-  expect(fake(plain).tag).toBe('text');
-  expect(fake(inFlex).tag).toBe('view');
+  const inFlex = label('Inside', html('div', 'flex-parent', view));
+  expect([inFlex.tag, fake(inFlex.node).tag]).toEqual(['text', 'view']);
 });
 
 it('runs a handler once for a tap that Lynx tells both a button and the page around it of', () => {

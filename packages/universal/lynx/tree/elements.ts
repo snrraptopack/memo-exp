@@ -41,6 +41,16 @@ const KINDS: Record<string, NativeKind> = {
   dialog: htmlDialog,
 };
 
+/**
+ * The kinds whose new elements can wait with all they are told until they are put in their place (`NativeNode.bare`): their
+ * attributes mean nothing beyond their classes, their styles and what a screen reader says.
+ */
+const WAITING_KINDS: ReadonlySet<NativeKind> = new Set([htmlBox, lineBreak, drawing, button]);
+
+export function canWait(kind: NativeKind): boolean {
+  return WAITING_KINDS.has(kind);
+}
+
 /** Have `kind` be behind `tag`, for an element whose code comes only to an app that has one: `<canvas>`. */
 export function addKind(tag: string, kind: NativeKind): void {
   KINDS[tag] = kind;

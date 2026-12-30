@@ -18,6 +18,11 @@
  *
  * What an element is may change with what is in it. It is worked out with the next flush, once for all that
  * changed since the last one, the innermost first (`settle`).
+ *
+ * A new element is dressed as it is laid out (`NativeNode.bare`), in one go for all that came together, such as a row of a
+ * list. From the outside in, each finds out by its classes what it is built like (`beginDressing`). From the inside out, each
+ * gets its Lynx element, with what is in it, and tells Lynx its classes and its styles (`endDressing`). One that shows
+ * nothing, `display: none`, is left as it is until it does, with all that is in it.
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
@@ -28,8 +33,8 @@ import { isPulled, pullAround } from '../../elements/refresh/refresh';
 import type { RowShares } from '../../src/css/css-rows';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
-import { classesForThoseAfter, generatesByPlace, hintsOf, notesSides, selectedPlaces, selectsSiblings, type Hints } from '../styles/style-notes';
-import { beforeFlush, takeOut } from '../tree/flush';
+import { classesForThoseAfter, generatesByPlace, hasRooms, hintsOf, notesSides, selectedPlaces, selectsSiblings, styleNotesVersion, type Hints } from '../styles/style-notes';
+import { beforeFlush, layOutBeforeFlush, takeOut } from '../tree/flush';
 import { noteTaken, putIn } from '../tree/moved-elements';
 import type { NativeNode } from '../tree/native-tree';
 import { isApart, isDrawnOver, keepApart } from './apart';
@@ -41,14 +46,15 @@ import { keepParts, keepTracks } from './rooms';
 import { rowClasses } from './row-shares';
 import { scrollerPads, type ScrollerPads } from './scroller-pads';
 import { keepSnapping } from './snapping';
-import { layersChanged } from './sticky';
+import { hasSticky, layersChanged } from './sticky';
 import { keepSticky } from './sticky-box';
 
 /** The tags whose content this lays out. */
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
-const LINE_TAGS: ReadonlySet<string> = new Set(INLINE_TAGS);
-/** What stands in a line as one piece. */
-const PIECE_TAGS: ReadonlySet<string> = new Set(['button', 'canvas', 'iframe', 'img', 'input', 'select', 'svg', 'textarea', 'video']);
+/** Those that stand in a line with the words beside them: words themselves, and what stands there as one piece. */
+const LINE_TAGS: ReadonlySet<string> = new Set([
+  ...INLINE_TAGS, BREAK_TAG, 'button', 'canvas', 'iframe', 'img', 'input', 'select', 'svg', 'textarea', 'video',
+]);
 
 /** The pieces Lynx has no room for in a text: a line with one is a row of pieces, words among them. */
 const CONTROL_TAGS: ReadonlySet<string> = new Set(['input', 'select', 'textarea']);
@@ -71,22 +77,43 @@ interface Placed {
   readonly inside?: readonly Placed[];
 }
 
+/** How a child stands in the box it is in: it shows nothing, or it is out of the line, or a part of that, or a box by itself. */
+const OFF = 0;
+const OUT = 1;
+const IN_LINE = 2;
+const ALONE = 3;
+
 /**
- * What a child's place in its parent was last worked out from. While all of it is the same, there is nothing to work out
- * again. Each row that comes to a long list has all the others looked at, so what one costs counts as often.
+ * How a child stands in its parent, and what that was last worked out from (`NativeNode.stood`). While all of it is the same,
+ * there is nothing to work out again. Each row that comes to a long list has all the others looked at, so what one costs counts
+ * as often.
  */
-interface StoodBy {
+export interface Stood {
   readonly flow: Flow;
   readonly flex: boolean;
   readonly parentHints: Hints;
   readonly hints: Hints | undefined;
-  readonly style: string | null;
+  readonly style: string | undefined;
+  as: typeof OFF | typeof OUT | typeof IN_LINE | typeof ALONE;
   /** In a box of nothing but boxes: which of them it is, and its place in Lynx's tree. Null for one that is not shown. */
   at: number;
   placed: Placed | null | undefined;
 }
 
-const stoodBy = new WeakMap<NativeNode, StoodBy>();
+/** What the hints of an element are before it was laid out: none that there are. */
+const UNSETTLED: Hints = {};
+const NO_HINTS: Hints = {};
+const NOTHING: readonly Placed[] = [];
+
+/** What some style of the app asks for at all, which most apps have little of. Read once for all that is laid out together. */
+let asks = { notes: -1, byPlace: false, siblings: false, places: false, rooms: false, sides: false };
+
+function readAsks(): void {
+  const notes = styleNotesVersion();
+  if (asks.notes !== notes) {
+    asks = { notes, byPlace: generatesByPlace(), siblings: selectsSiblings(), places: selectedPlaces().length > 0, rooms: hasRooms(), sides: notesSides() };
+  }
+}
 
 /** An element of this file's own: the `<text>` around some words, or a row of pieces. */
 interface Wrapper {
@@ -117,8 +144,21 @@ const LAYS_OUT = /^\s*(?:padding|(?:row-|column-)?gap|display|flex-(?:direction|
 const dirtyFlows = new Set<Flow>();
 let settleScheduled = false;
 
+function settleBeforeFlush(flow: Flow): void {
+  dirtyFlows.add(flow);
+  if (!settleScheduled) {
+    settleScheduled = true;
+    layOutBeforeFlush(settleDirtyFlows);
+  }
+}
+
 function settleDirtyFlows(): void {
   settleScheduled = false;
+  if (isDestroyed()) {
+    dirtyFlows.clear();
+    return;
+  }
+  readAsks();
   while (dirtyFlows.size > 0) {
     const batch = [...dirtyFlows];
     dirtyFlows.clear();
@@ -140,49 +180,88 @@ function settleDirtyFlows(): void {
   }
 }
 
+/**
+ * A page has one of these for each of its boxes, and a list makes twenty for a row. So the fields with `declare` are not
+ * written for each: the prototype has what they start with (`startAlike`), and a set is made once something goes into it.
+ */
 export class Flow implements GrowingBox {
   /** Whether this element is words, and not a box. */
-  isWords = false;
+  declare isWords: boolean;
   /** Which way it scrolls, if it does. */
-  scrolls: 'x' | 'y' | undefined;
+  declare scrolls: 'x' | 'y' | undefined;
   /** How far it blurs what is behind it, if it does. */
-  private blur: string | undefined;
+  declare private blur: string | undefined;
   /** The box in a scroll view, which holds the children. */
-  inner: ElementRef | undefined;
-  private innerStyle = '';
+  declare inner: ElementRef | undefined;
+  declare private innerStyle: string;
 
-  private placed: readonly Placed[] = [];
+  declare private placed: readonly Placed[];
   /** What it is to have: more than `placed` while a long list is still coming. */
-  private wanted: readonly Placed[] = [];
+  declare private wanted: readonly Placed[];
   /** The Lynx element that each one in `placed` is in, once somebody has asked for one. */
-  private holders: ReadonlyMap<ElementRef, ElementRef> | undefined;
+  declare private holders: ReadonlyMap<ElementRef, ElementRef> | undefined;
   /**
    * Those that have left since `placed` was made. They are taken out of it together (`dropGone`): one by one, each row that
    * leaves a long list would go through all the others, and a list of 2,000 stopped the app for a minute as it closed.
    */
-  private readonly gone = new Set<ElementRef>();
-  private readonly wrappers = new Map<NativeNode, Wrapper>();
+  declare private gone: Set<ElementRef> | undefined;
+  declare private wrappers: Map<NativeNode, Wrapper> | undefined;
   /** Elements to take out of here that were emptied just now, as the children they were for have others. */
-  private readonly emptied = new Set<ElementRef>();
-  private changed = false;
+  declare private emptied: Set<ElementRef> | undefined;
+  declare private changed: boolean;
   /** Whether what changed may count for every child, and if not, the children it was. */
-  private isAllTouched = true;
-  private readonly touched = new Set<NativeNode>();
+  declare private isAllTouched: boolean;
+  declare private touched: Set<NativeNode> | undefined;
   /** Whether every child is a box of its own, with nothing else about it (`settleTouched`), and how many there were. */
-  private isPlain = false;
-  private count = 0;
+  declare private isPlain: boolean;
+  declare private count: number;
   /** Whether it left the page with something still to do. */
-  private unfinished = false;
+  declare private unfinished: boolean;
   /** Whether it stands among words, where a box can only be one piece of the line. */
-  private amongWords = false;
-  private hints: Hints = {};
+  declare private amongWords: boolean;
+  declare private hints: Hints;
+  /** Whether its texts were told how many lines they may have (`limitLines`). */
+  declare private hasLimit: boolean;
   /** What the two elements of one that scrolls have for its padding, where the inner one alone cannot have it. */
-  private pads: ScrollerPads | undefined;
+  declare private pads: ScrollerPads | undefined;
   /** The children that the page itself puts where they belong (`apart.ts`). */
-  private apart: readonly NativeNode[] = NOBODY;
+  declare private apart: readonly NativeNode[];
+  /** Whether the children get their places right now, which may well change what the next one gets (`markPlaces`). */
+  declare private marking: boolean;
+
+  static startAlike(): void {
+    const every = Flow.prototype;
+    every.scrolls = undefined;
+    every.blur = undefined;
+    every.inner = undefined;
+    every.innerStyle = '';
+    every.placed = NOTHING;
+    every.wanted = NOTHING;
+    every.holders = undefined;
+    every.gone = undefined;
+    every.wrappers = undefined;
+    every.emptied = undefined;
+    every.changed = false;
+    every.isAllTouched = true;
+    every.touched = undefined;
+    every.isPlain = false;
+    every.count = 0;
+    every.unfinished = false;
+    every.amongWords = false;
+    every.hints = UNSETTLED;
+    every.hasLimit = false;
+    every.pads = undefined;
+    every.apart = NOBODY;
+    every.marking = false;
+  }
 
   constructor(private readonly node: NativeNode, initialWords = false) {
     this.isWords = initialWords;
+  }
+
+  /** Whether it was laid out before. */
+  get isSettled(): boolean {
+    return this.hints !== UNSETTLED;
   }
 
   /** The Lynx element the children go in. */
@@ -195,18 +274,26 @@ export class Flow implements GrowingBox {
    * children is another now, or has come. Null: only which of them there are.
    */
   update(child?: NativeNode | null): void {
+    if (this.node.bare !== 0) {
+      // All of it is looked at as the element is dressed.
+      return;
+    }
     if (child === undefined) {
       this.isAllTouched = true;
     } else if (child !== null) {
-      this.touched.add(child);
+      (this.touched ??= new Set()).add(child);
     }
     if (!this.changed) {
       this.changed = true;
-      dirtyFlows.add(this);
-      if (!settleScheduled) {
-        settleScheduled = true;
-        beforeFlush(settleDirtyFlows);
-      }
+      settleBeforeFlush(this);
+    }
+  }
+
+  /** The element stands straight on the page, where nothing around it lays it out: do so with the next flush, if there is something to do. */
+  settleSoon(): void {
+    if (this.changed || this.node.bare !== 0) {
+      this.changed = true;
+      settleBeforeFlush(this);
     }
   }
 
@@ -217,13 +304,46 @@ export class Flow implements GrowingBox {
 
   /** @internal Settle this flow if it is still dirty. */
   settleIfDirty(): void {
-    if (this.changed) {
-      this.settle(this.amongWords);
+    const { node } = this;
+    if (!this.changed || this.waitsForOuter()) {
+      return;
     }
+    if (node.bare === 0) {
+      this.settle(this.amongWords, hintsOf(node));
+    } else if (node.parentNode?.isPage === true) {
+      node.dress();
+    }
+  }
+
+  /**
+   * Whether something that it is in waits to be dressed. Then all that it goes by is not known yet, and it is laid out with that. So
+   * that it is come to there, all between the two have something changed in them too.
+   */
+  private waitsForOuter(): boolean {
+    let outer = this.node.parentNode;
+    while (outer !== null && outer.bare === 0) {
+      outer = outer.parentNode;
+    }
+    if (outer === null) {
+      return false;
+    }
+    let child = this.node;
+    for (let around = child.parentNode!; around !== outer; around = around.parentNode!) {
+      const { flow } = around;
+      if (flow !== undefined) {
+        flow.changed = true;
+        (flow.touched ??= new Set()).add(child);
+      }
+      child = around;
+    }
+    return true;
   }
 
   /** The classes are others: only one that is built another way by them is news. */
   classesChanged(): void {
+    if (this.node.bare !== 0) {
+      return;
+    }
     this.node.apart?.putAnew();
     this.apart.forEach((child) => child.apart?.putAnew());
     if (this.changed && this.isAllTouched && this.node.parentNode === null) {
@@ -257,7 +377,7 @@ export class Flow implements GrowingBox {
 
   /** The Lynx element that holds `element` now, if one of this node's does. */
   holderOf(element: ElementRef): ElementRef | undefined {
-    if (this.gone.has(element)) {
+    if (this.gone?.has(element) === true) {
       return undefined;
     }
     this.holders ??= parentsOf(this.placed, this.holder);
@@ -266,15 +386,16 @@ export class Flow implements GrowingBox {
 
   /** `element` is out of its place already. */
   forget(element: ElementRef): void {
-    this.gone.add(element);
+    (this.gone ??= new Set()).add(element);
   }
 
   /** Have no more in `placed` and `wanted` what has left. Before either is read, or is another. */
   private dropGone(): void {
-    if (this.gone.size > 0) {
-      this.wanted = without(this.wanted, this.gone);
-      this.nowPlaced(without(this.placed, this.gone));
-      this.gone.clear();
+    const { gone } = this;
+    if (gone !== undefined) {
+      this.gone = undefined;
+      this.wanted = without(this.wanted, gone);
+      this.nowPlaced(without(this.placed, gone));
     }
   }
 
@@ -311,24 +432,35 @@ export class Flow implements GrowingBox {
     isWhole(this);
     this.isPlain = false;
     this.dropGone();
-    for (const [element, parent] of [...parentsOf(this.placed, this.holder)].reverse()) {
-      __RemoveElement(parent, element);
+    if (this.placed.length > 0) {
+      for (const [element, parent] of [...parentsOf(this.placed, this.holder)].reverse()) {
+        __RemoveElement(parent, element);
+      }
+      this.nowPlaced(NOTHING);
     }
-    this.nowPlaced([]);
-    this.wrappers.clear();
+    this.wrappers = undefined;
   }
 
-  /** Work out what this element is, and put its children where they belong. */
-  settle(amongWords: boolean): void {
-    if (isDestroyed() || (!this.changed && amongWords === this.amongWords && hintsOf(this.node) === this.hints)) {
+  /** Lay out what is in an element that nothing around it lays out (`NativeNode.dress`). */
+  settleAlone(): void {
+    if (!isDestroyed()) {
+      readAsks();
+      this.settle(false, hintsOf(this.node));
+    }
+  }
+
+  /** Work out what this element is, and put its children where they belong. `hints`: what is said of how it is built, by now. */
+  settle(amongWords: boolean, hints: Hints): void {
+    if (!this.changed && amongWords === this.amongWords && hints === this.hints) {
       return;
     }
-    if (generatesByPlace()) {
-      this.node.generateByPlace();
+    const { node } = this;
+    const isNew = node.bare !== 0;
+    if (asks.byPlace && !isNew) {
+      node.generateByPlace();
     }
     this.changed = false;
     this.dropGone();
-    const hints = hintsOf(this.node);
     const isAsItWas = !this.isAllTouched && amongWords === this.amongWords && hints === this.hints;
     this.isAllTouched = false;
     if (isAsItWas && this.isPlain && this.settleTouched()) {
@@ -338,125 +470,207 @@ export class Flow implements GrowingBox {
     this.amongWords = amongWords;
     const wasLayer = this.hints.layer === true;
     this.hints = hints;
-    if (wasLayer !== (this.hints.layer === true)) {
+    if (wasLayer !== (hints.layer === true)) {
       layersChanged();
-      boxChangedLayer(this.node);
+      boxChangedLayer(node);
     }
-    if (this.hints.display === 'none' && this.placed.length > 0) {
+    if (hints.display === 'none' && this.placed.length > 0) {
       return;
     }
 
-    if (this.node.localName === 'details') {
-      showMarker(this.node);
-    }
-    this.markItems();
-    const childNodes = unfolded(this.node);
-    let hasWords = false;
+    const childNodes = unfolded(node);
     const shown: NativeNode[] = [];
-    let hasGenerated = false;
+    let hasWords = false;
     for (let i = 0; i < childNodes.length; i++) {
       const child = childNodes[i]!;
       if (child.nodeType === TEXT) {
-        if (child.data !== '') {
-          hasWords = true;
-        }
-      } else if (child.outerElement !== undefined) {
+        hasWords ||= child.data !== '';
+      } else if (child.element !== undefined) {
         shown.push(child);
-        if (child.isGenerated) {
-          hasGenerated = true;
-        }
       }
     }
-    if (selectsSiblings() || selectedPlaces().length > 0) {
-      this.markPlaces(hasGenerated ? shown.filter((child) => !child.isGenerated) : shown, childNodes);
+    if (asks.siblings || asks.places) {
+      this.markPlaces(childNodes === node.childNodes ? shown : shown.filter((child) => !child.isGenerated), childNodes);
+    }
+    for (let i = 0; i < shown.length; i++) {
+      this.begin(shown[i]!);
+    }
+    if (node.localName === 'details') {
+      showMarker(node);
+    }
+    if (isList(node)) {
+      markItems(node.childNodes);
     }
 
     const flex = this.isFlex;
-    const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
-    const shares = flex ? rowSharesOf(this.hints) : undefined;
+    const isRow = flex && hints.grid !== true && hints.column !== true;
+    const shares = flex ? rowSharesOf(hints) : undefined;
     const rows = shares === undefined ? undefined : classesByRow(shares, childNodes);
     let hasApart = false;
-    for (const child of shown) {
-      hasApart = this.stand(child, flex, isRow, hasWords, rows) || hasApart;
+    let hasLine = false;
+    for (let i = 0; i < shown.length; i++) {
+      const child = shown[i]!;
+      const { as } = this.stand(child, flex, isRow, hasWords, rows);
+      hasLine ||= as === IN_LINE;
+      hasApart ||= as === OUT || child.apart !== undefined;
+    }
+    if (hasApart || this.apart !== NOBODY) {
+      this.apart = hasApart ? shown.filter((child) => child.apart !== undefined) : NOBODY;
     }
 
-    this.apart = hasApart ? shown.filter((child) => child.apart !== undefined) : NOBODY;
-
-    fillColumns(this.node, this.hints, shown.length);
-    keepRatio(this.node, this.hints);
-    keepOver(this.node, this.hints);
-    keepSticky(this.node, this.hints);
-    this.node.setStanding('isLaidOut', this.node.localName === 'button' && this.hints.display?.endsWith('flex') === true);
-
+    this.keepWhatIsAsked(shown.length, isNew);
     const was = this.isWords;
     this.become(this.canBeWords(shown, hasWords, flex));
-    this.node.setStanding('isPiece', amongWords && !this.isWords);
-    this.keepPads();
-    keepTracks(this.node);
-    keepSnapping(this.node);
-    this.wanted = this.isWords ? this.pieces(childNodes) : this.boxes(hasApart ? inDrawingOrder(childNodes) : childNodes, flex, hasApart ? markedBefore(childNodes) : NO_MARKS);
+    if (node.template !== undefined && (hasWords || shown.length > 0)) {
+      // The next one from the same template is likely to be the same.
+      node.template.isWords = this.isWords;
+    }
+    this.keepWhatScrolls();
+    if (this.isWords) {
+      this.wanted = this.pieces(childNodes);
+    } else if (hasWords || hasApart || (hasLine && !flex)) {
+      this.wanted = this.boxes(hasApart ? inDrawingOrder(childNodes) : childNodes, flex, hasApart ? markedBefore(childNodes) : NO_MARKS);
+    } else {
+      this.wanted = this.boxesAlone(childNodes);
+    }
     this.limitLines();
     this.placeFirst(shown);
-    if (was !== this.isWords) {
-      this.node.parentNode?.flow?.update(this.node);
+    if (was !== this.isWords && !isNew) {
+      node.parentNode?.flow?.update(node);
     }
-    if (!hasApart && rows === undefined) {
-      this.notePlain(childNodes, shown);
+    if (shown.length >= MANY && !hasApart && rows === undefined) {
+      this.notePlain(childNodes, shown, flex);
     }
     this.lookedAtAll();
   }
 
   /** What was heard of single children while all of them were looked at is worked in already. */
   private lookedAtAll(): void {
-    this.touched.clear();
+    this.touched = undefined;
     if (this.changed && !this.isAllTouched) {
       this.changed = false;
       dirtyFlows.delete(this);
     }
   }
 
-  /** Have `child` stand where the parent and its own styles say. Whether it is out of the line. */
-  private stand(child: NativeNode, flex: boolean, isRow: boolean, hasWords: boolean, rows: ReadonlyMap<NativeNode, string> | undefined): boolean {
-    const own = child.allClasses === '' ? undefined : hintsOf(child);
-    const style = child.getAttribute('style');
-    const was = stoodBy.get(child);
+  /**
+   * Have a child find out which rules are for it, if it is still to be dressed. One that showed nothing as it was looked at
+   * last is left alone, until something of it is another (`NativeNode.waitAgain`).
+   */
+  private begin(child: NativeNode): void {
+    if (child.bare === 1 && child.stood?.flow !== this) {
+      child.beginDressing();
+    }
+  }
+
+  /** Have `child` stand where the parent and its own styles say, and dress it if it is new. */
+  private stand(child: NativeNode, flex: boolean, isRow: boolean, hasWords: boolean, rows: ReadonlyMap<NativeNode, string> | undefined): Stood {
+    const was = child.stood;
+    if (child.bare === 1) {
+      // It shows nothing, and there is no news of it.
+      return was!;
+    }
+    const isNew = child.bare !== 0;
+    if (!isNew && was?.flow !== this) {
+      child.seeWhereItIs();
+    }
+    let own = child.allClasses === '' ? undefined : hintsOf(child);
+    const style = child.attributes.get('style');
+    const as = standsAs(child, own ?? NO_HINTS);
     if (
       rows === undefined && was !== undefined && was.hints === own && was.parentHints === this.hints && was.flow === this
-      && was.flex === flex && was.style === style && !isApart(child) && child.apart === undefined
+      && was.flex === flex && was.style === style && as !== OUT && child.apart === undefined
     ) {
-      child.flow?.settle(hasWords && !flex);
-      return false;
+      child.flow?.settle(hasWords && !flex, own!);
+      was.as = as;
+      return was;
     }
+    if (isNew && as === OFF) {
+      // Nobody sees any of it, so that nothing has to be made of it for now.
+      child.bare = 1;
+      return child.stood = { flow: this, flex, parentHints: this.hints, hints: own, style, as, at: -1, placed: undefined };
+    }
+
     if (child.localName === 'input') {
       child.setStanding('isInRow', isRow);
     }
-    const beside = flex ? undefined : besideWidth(child);
-    const across = flex ? (this.hints.stack === true ? acrossStack(child, this.hints.items) : undefined) : acrossOf(child, beside);
+    const beside = flex || own === undefined ? undefined : besideWidth(child, own);
+    const across = flex ? (this.hints.stack === true ? acrossStack(child, as, own ?? NO_HINTS, this.hints.items) : undefined) : acrossOf(child, as, own ?? NO_HINTS, beside);
     const row = rows?.get(child);
-    child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
-    child.flow?.settle(hasWords && !flex);
-    keepApart(child, this.node, flex);
-    keepParts(child, this.node);
-    stoodBy.set(child, { flow: this, flex, parentHints: this.hints, hints: own, style, at: -1, placed: undefined });
-    return isApart(child) || child.apart !== undefined;
+    if (!isNew || across !== undefined || row !== undefined || beside !== undefined) {
+      child.setAcross(across === undefined || row === undefined ? across ?? row : `${across} ${row}`, beside);
+      own = child.allClasses === '' ? undefined : hintsOf(child);
+    }
+    child.flow?.settle(hasWords && !flex, own!);
+    if (as === OUT || child.apart !== undefined || (as === OFF && isApart(child))) {
+      keepApart(child, this.node, flex);
+    }
+    if (asks.rooms) {
+      keepParts(child, this.node);
+    }
+    if (isNew) {
+      child.endDressing();
+    }
+    return child.stood = { flow: this, flex, parentHints: this.hints, hints: own, style, as, at: -1, placed: undefined };
+  }
+
+  /** What only a few boxes have, and what only they need the page for. */
+  private keepWhatIsAsked(count: number, isNew: boolean): void {
+    const { node, hints } = this;
+    if ((hints.columns !== undefined && hints.columns !== null) || node.filledGrid !== undefined) {
+      fillColumns(node, hints, count);
+    }
+    if (hints.ratio !== undefined || node.ratioBox !== undefined) {
+      keepRatio(node, hints);
+    }
+    if (hints.fixed === true || node.ownPosition !== undefined || node.raisedTo !== undefined || node.isFixedOver) {
+      keepOver(node, hints);
+    }
+    if (node.sticky !== undefined || (hints.sticky === true && !hasSticky())) {
+      if (isNew) {
+        // What it is in may come to scroll only now, with all that is in it in its place.
+        beforeFlush(() => keepSticky(node, node.isConnected ? hintsOf(node) : NO_HINTS));
+      } else {
+        keepSticky(node, hints);
+      }
+    }
+    if (node.localName === 'button') {
+      node.setStanding('isLaidOut', hints.display?.endsWith('flex') === true);
+    }
+  }
+
+  /** The same, once it is known what Lynx element it has: what one that scrolls has, or one that stands among words. */
+  private keepWhatScrolls(): void {
+    const { node } = this;
+    if (this.amongWords || node.bare === 0) {
+      node.setStanding('isPiece', this.amongWords && !this.isWords);
+    }
+    if (this.scrolls !== undefined) {
+      this.keepPads();
+    }
+    if (asks.rooms) {
+      keepTracks(node);
+    }
+    if (this.scrolls !== undefined || node.snapping !== undefined) {
+      keepSnapping(node);
+    }
   }
 
   // ---- A box of many boxes ---------------------------------------------------------------------
 
   /** See whether this is a box of many boxes, such as a list, and note how each one stands for `settleTouched`. */
-  private notePlain(childNodes: readonly NativeNode[], shown: readonly NativeNode[]): void {
-    const flex = this.isFlex;
+  private notePlain(childNodes: readonly NativeNode[], shown: readonly NativeNode[], flex: boolean): void {
     if (
-      shown.length < MANY || this.isWords || this.wrappers.size > 0 || childNodes !== this.node.childNodes || isGrowing(this)
-      || this.node.localName === 'details' || selectsSiblings() || wantedPlaces().hasTypes || !shown.every((child) => flex || !isInLine(child))
+      this.isWords || this.wrappers !== undefined || childNodes !== this.node.childNodes || isGrowing(this)
+      || this.node.localName === 'details' || asks.siblings || wantedPlaces().hasTypes || (!flex && shown.some(({ stood }) => stood!.as === IN_LINE))
     ) {
       return;
     }
     const far = farBefore(childNodes);
     shown.forEach((child, index) => {
-      const stood = stoodBy.get(child)!;
+      const stood = child.stood!;
       stood.at = index + (far?.get(child) ?? 0);
-      stood.placed = child.isUnshown ? null : { element: child.outerElement! };
+      stood.placed = stood.as === OFF ? null : { element: child.outerElement! };
     });
     this.count = shown.length + (far?.get(undefined) ?? 0);
     this.isPlain = true;
@@ -468,21 +682,20 @@ export class Flow implements GrowingBox {
    * Whether it could. If not, nothing is lost: all of them are looked at then.
    */
   private settleTouched(): boolean {
-    const { node, touched, holdsGaps } = this;
+    const { node, holdsGaps } = this;
     const { childNodes } = node;
     if (unfolded(node) !== childNodes || isGrowing(this)) {
       return false;
     }
-    const isKnown = (child: NativeNode, stood: StoodBy | undefined): stood is StoodBy & { placed: Placed | null } => (
-      stood !== undefined && stood.placed !== undefined && stood.flow === this && !touched.has(child)
-    );
 
     // Which of them each one is.
-    const fresh = new Map<NativeNode, number>();
+    const fresh: NativeNode[] = [];
+    const places: number[] = [];
     let count = 0;
     let far = 0;
     let hasMoved = false;
-    for (const child of childNodes) {
+    for (let i = 0; i < childNodes.length; i++) {
+      const child = childNodes[i]!;
       if (child.gap !== undefined) {
         far += child.gap.count;
       }
@@ -490,13 +703,14 @@ export class Flow implements GrowingBox {
         if (child.data !== '') {
           return false;
         }
-      } else if (child.outerElement !== undefined) {
-        const stood = stoodBy.get(child);
+      } else if (child.element !== undefined) {
+        const { stood } = child;
         const at = count + far;
-        if (!isKnown(child, stood)) {
-          fresh.set(child, at);
-        } else if (stood.at !== at) {
-          stood.at = at;
+        if (!this.isKnown(child)) {
+          fresh.push(child);
+          places.push(at);
+        } else if (stood!.at !== at) {
+          stood!.at = at;
           hasMoved = true;
         }
         count += 1;
@@ -507,81 +721,87 @@ export class Flow implements GrowingBox {
     const areOthers = hasMoved || (hasLast && all !== this.count);
     this.count = all;
     if (wanted.length > 0 && areOthers) {
-      this.markPlaces(childNodes.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined), childNodes);
+      this.markPlaces(childNodes.filter((child) => child.nodeType !== TEXT && child.element !== undefined), childNodes);
     } else if (wanted.length > 0) {
-      fresh.forEach((at, child) => child.setPlaceClasses(classesOfPlace(child, at, all)));
+      fresh.forEach((child, index) => child.setPlaceClasses(classesOfPlace(child, places[index]!, all)));
     }
-    this.markItems(areOthers ? undefined : fresh);
+    const mayBeOthers = areOthers ? childNodes : fresh;
+    for (let i = 0; i < mayBeOthers.length; i++) {
+      this.begin(mayBeOthers[i]!);
+    }
+    if (isList(node)) {
+      markItems(mayBeOthers);
+    }
 
     const flex = this.isFlex;
     const isRow = flex && this.hints.grid !== true && this.hints.column !== true;
     const placed: Placed[] = [];
-    for (const child of childNodes) {
-      if (child.gap !== undefined && holdsGaps) {
-        placed.push({ element: child.gap.element });
+    let at = 0;
+    for (let i = 0; i < childNodes.length; i++) {
+      const child = childNodes[i]!;
+      if (child.gap !== undefined) {
+        at += child.gap.count;
+        if (holdsGaps) {
+          placed.push({ element: child.gap.element });
+        }
       }
-      if (child.nodeType === TEXT || child.outerElement === undefined) {
+      if (child.nodeType === TEXT || child.element === undefined) {
         continue;
       }
-      let stood = stoodBy.get(child);
-      if (!isKnown(child, stood)) {
-        const at = fresh.get(child) ?? stood!.at;
-        if (this.stand(child, flex, isRow, false, undefined) || (!flex && isInLine(child))) {
+      // One that has other classes for its place by now is asked for again too.
+      if (!this.isKnown(child)) {
+        const stood = this.stand(child, flex, isRow, false, undefined);
+        if (stood.as === OUT || child.apart !== undefined || (!flex && stood.as === IN_LINE)) {
           return false;
         }
-        stood = stoodBy.get(child)!;
         stood.at = at;
-        stood.placed = child.isUnshown ? null : { element: this.elementIn('box', child) };
+        stood.placed = stood.as === OFF ? null : { element: this.elementIn('box', child) };
       }
-      if (stood.placed !== null) {
-        placed.push(stood.placed!);
+      const { placed: one } = child.stood!;
+      if (one !== null) {
+        placed.push(one!);
       }
+      at += 1;
     }
-    fillColumns(node, this.hints, count);
+    if (node.filledGrid !== undefined) {
+      fillColumns(node, this.hints, count);
+    }
     this.wanted = placed;
     this.placeAll();
     this.lookedAtAll();
     return true;
   }
 
-  /** Give the items of a list their bullets or numbers: all of them, or those in `only`. */
-  private markItems(only?: ReadonlyMap<NativeNode, number>): void {
-    if (isList(this.node)) {
-      numberedOnce(() => {
-        for (const item of only?.keys() ?? this.node.childNodes) {
-          if (item.localName === 'li') {
-            item.generate('marker');
-          }
-        }
-      });
-    }
+  /** Whether nothing happened to a child since it was given its place among the boxes. */
+  private isKnown(child: NativeNode): boolean {
+    const { stood } = child;
+    return stood !== undefined && stood.placed !== undefined && stood.flow === this && this.touched?.has(child) !== true;
   }
 
   /** Tell the texts how many lines they have at most (`line-clamp`). */
   private limitLines(): void {
     const { lines } = this.hints;
+    if (lines === undefined && !this.hasLimit) {
+      return;
+    }
+    this.hasLimit = true;
+    const most = lines === undefined || lines === 0 ? '-1' : String(lines);
     if (this.isWords) {
       const text = this.node.element!;
       if (lines !== linesOf.get(text)) {
         linesOf.set(text, lines);
-        __SetAttribute(text, 'text-maxline', lines === undefined || lines === 0 ? '-1' : String(lines));
+        __SetAttribute(text, 'text-maxline', most);
       }
       return;
     }
-    if (this.wrappers.size === 0) {
-      return;
-    }
-    for (const wrapper of this.wrappers.values()) {
-      if (wrapper.sort === 'words') {
-        const text = wrapper.element;
-        if (lines !== linesOf.get(text)) {
-          linesOf.set(text, lines);
-          __SetAttribute(text, 'text-maxline', lines === undefined || lines === 0 ? '-1' : String(lines));
-          // Its own element has that from the rule.
-          __AddInlineStyle(text, 'text-overflow', 'ellipsis');
-        }
+    this.wrappers?.forEach(({ sort, element }) => {
+      if (sort === 'words' && lines !== linesOf.get(element)) {
+        linesOf.set(element, lines);
+        __SetAttribute(element, 'text-maxline', most);
+        // Its own element has that from the rule.
+        __AddInlineStyle(element, 'text-overflow', 'ellipsis');
       }
-    }
+    });
   }
 
   /** Put what this element is to have in its place, or of a long list that is new, the first ones (`first-look.ts`). */
@@ -616,18 +836,25 @@ export class Flow implements GrowingBox {
   }
 
   private canBeWords(shown: readonly NativeNode[], hasWords: boolean, flex: boolean): boolean {
-    const { hints } = this;
-    if (flex || hints.scroll !== undefined || Boolean(hints.blur) || shown.some(({ localName }) => CONTROL_TAGS.has(localName)) || (this.amongWords && hints.boxed === true)) {
+    const { hints, node } = this;
+    if (flex || hints.scroll !== undefined || Boolean(hints.blur) || (this.amongWords && hints.boxed === true)) {
       return false;
     }
-    if (hasWords) {
-      return shown.every(isInLine);
-    }
     if (shown.length === 0) {
-      // Empty for now: what it was, as the words may be back in a moment.
-      return this.isWords;
+      // Empty for now: what it was, as the words may be back in a moment. A new one was nothing yet, and the one before it that
+      // was made from the same template says nothing of it.
+      return hasWords || (node.bare !== 0 && node.template !== undefined ? node.template.prefersWords : this.isWords);
     }
-    return shown.every((child) => child.localName === BREAK_TAG || (child.flow?.isWords === true && isInLine(child) && child.flow.hints.boxed !== true));
+    for (let i = 0; i < shown.length; i++) {
+      const { localName, stood, flow } = shown[i]!;
+      if (localName === BREAK_TAG && !hasWords) {
+        continue;
+      }
+      if (stood!.as !== IN_LINE || CONTROL_TAGS.has(localName) || (!hasWords && (flow?.isWords !== true || flow.hints.boxed === true))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Have the Lynx element that words, a box, one that blurs what is behind it, or a scroll view needs. */
@@ -666,7 +893,7 @@ export class Flow implements GrowingBox {
   /** See to the padding of one that scrolls, as its classes are others now. */
   private keepPads(): void {
     const was = this.pads;
-    if (this.scrolls !== undefined && (this.readPads()?.outer !== was?.outer || this.pads?.inner !== was?.inner)) {
+    if (this.readPads()?.outer !== was?.outer || this.pads?.inner !== was?.inner) {
       this.node.showStyle();
     }
   }
@@ -716,11 +943,12 @@ export class Flow implements GrowingBox {
     for (let i = 0; i < children.length; i++) {
       const child = children[i]!;
       if (child.nodeType === TEXT) {
-        const element = this.rawText(child);
+        const element = rawText(child);
         if (element !== undefined) {
           out.push({ element });
         }
-      } else if (child.outerElement !== undefined && !child.isUnshown) {
+      } else if (child.element !== undefined && child.stood !== undefined && child.stood.as !== OFF) {
+        // One that is new since this was laid out has its place with the next time.
         out.push({ element: this.pieceIn('words', child) });
       }
     }
@@ -729,17 +957,33 @@ export class Flow implements GrowingBox {
 
   /** What stands in a line for `child`: its own element, or the marker of one that is out of the line. */
   private pieceIn(place: 'words' | 'box', child: NativeNode): ElementRef {
-    return isApart(child) ? child.apart!.markerIn(place) : this.elementIn(place, child);
+    return child.stood!.as === OUT ? child.apart!.markerIn(place) : this.elementIn(place, child);
   }
 
   /** The Lynx element of a child that goes in a line of words, or in a box: a new one, if it stood in the other. */
   private elementIn(place: 'words' | 'box', child: NativeNode): ElementRef {
-    const before = child.outerElement!;
-    child.standIn(place);
-    if (child.outerElement !== before) {
-      this.emptied.add(before);
+    const left = child.standIn(place);
+    if (left !== undefined) {
+      (this.emptied ??= new Set()).add(left);
     }
     return child.outerElement!;
+  }
+
+  /** The children of a box where each that shows is a box of its own. So it is in most. */
+  private boxesAlone(children: readonly NativeNode[]): Placed[] {
+    this.wrappers = undefined;
+    const { holdsGaps } = this;
+    const placed: Placed[] = [];
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
+      if (child.gap !== undefined && holdsGaps) {
+        placed.push({ element: child.gap.element });
+      }
+      if (child.element !== undefined && child.nodeType !== TEXT && child.stood!.as !== OFF) {
+        placed.push({ element: this.elementIn('box', child) });
+      }
+    }
+    return placed;
   }
 
   /**
@@ -763,8 +1007,8 @@ export class Flow implements GrowingBox {
         return;
       }
       const words = line.some(isWord);
-      let pieces = line.filter((child) => child.nodeType !== TEXT && child.outerElement !== undefined);
-      if (!words && pieces.every(isApart)) {
+      let pieces = line.filter((child) => child.nodeType !== TEXT && child.element !== undefined);
+      if (!words && pieces.every(isOut)) {
         // Nothing but markers is no line.
         under = [...pieces, ...under];
         pieces = [];
@@ -814,7 +1058,7 @@ export class Flow implements GrowingBox {
 
     const hasMarked = marked !== NO_MARKS;
     // Those out of the line that come last begin nothing: a marker may stand behind the words before them.
-    const last = hasMarked ? children.findLastIndex((child) => child.nodeType === TEXT || !isApart(child)) : -2;
+    const last = hasMarked ? children.findLastIndex((child) => child.nodeType === TEXT || !isOut(child)) : -2;
     const { holdsGaps } = this;
     for (let index = 0; index < children.length; index++) {
       const child = children[index]!;
@@ -830,12 +1074,13 @@ export class Flow implements GrowingBox {
       }
       if (child.nodeType === TEXT) {
         line.push(child);
-      } else if (child.outerElement !== undefined) {
+      } else if (child.element !== undefined) {
+        const { as } = child.stood!;
         // Lynx's grid would keep the room of one that is only hidden until the window has another size.
-        if (child.isUnshown) {
+        if (as === OFF) {
           continue;
         }
-        if (!flex && isInLine(child)) {
+        if (!flex && as === IN_LINE) {
           line.push(child);
         } else {
           endLine();
@@ -848,14 +1093,12 @@ export class Flow implements GrowingBox {
     }
     endLine();
 
-    if (this.wrappers.size > 0) {
-      if (used === undefined) {
-        this.wrappers.clear();
-      } else {
-        for (const key of this.wrappers.keys()) {
-          if (!used.has(key)) {
-            this.wrappers.delete(key);
-          }
+    if (used === undefined) {
+      this.wrappers = undefined;
+    } else {
+      for (const key of this.wrappers!.keys()) {
+        if (!used.has(key)) {
+          this.wrappers!.delete(key);
         }
       }
     }
@@ -864,7 +1107,7 @@ export class Flow implements GrowingBox {
 
   /** The element around the line that begins with `first`: the one it had, if it is of the same sort. */
   private wrapper(first: NativeNode, sort: Wrapper['sort']): ElementRef {
-    const known = this.wrappers.get(first);
+    const known = this.wrappers?.get(first);
     if (known?.sort === sort) {
       return known.element;
     }
@@ -873,7 +1116,7 @@ export class Flow implements GrowingBox {
     if (sort === 'row') {
       __SetInlineStyles(element, `${ROW} justify-content: ${this.alignment()};`);
     }
-    this.wrappers.set(first, { sort, element });
+    (this.wrappers ??= new Map()).set(first, { sort, element });
     return element;
   }
 
@@ -888,46 +1131,34 @@ export class Flow implements GrowingBox {
     return 'flex-start';
   }
 
-  /** The Lynx text of a text node, made the first time it has a place. */
-  private rawText(node: NativeNode): ElementRef | undefined {
-    // Each time, as the classes around it may be others now, and ask for other letters.
-    node.showText();
-    return node.element;
-  }
-
   /** Have exactly `next` in this element, moving as little as can be. */
   private place(next: readonly Placed[]): void {
-    // Those at the start and at the end that stay as they are cost no more than a look. Often that is all but one.
     const { placed } = this;
-    const shorter = Math.min(placed.length, next.length);
-    let start = 0;
-    while (start < shorter && isSame(placed[start]!, next[start]!)) {
-      start += 1;
+    if (placed.length === 0) {
+      putAllIn(this.holder, next, undefined);
+    } else if (placed !== next) {
+      // Those at the start and at the end that stay as they are cost no more than a look. Often that is all but one.
+      const shorter = Math.min(placed.length, next.length);
+      let start = 0;
+      while (start < shorter && isSame(placed[start]!, next[start]!)) {
+        start += 1;
+      }
+      let end = 0;
+      while (end < shorter - start && isSame(placed.at(-1 - end)!, next.at(-1 - end)!)) {
+        end += 1;
+      }
+      if (start + end < placed.length || start + end < next.length) {
+        this.move(placed.slice(start, placed.length - end), next.slice(start, next.length - end), next[next.length - end]?.element);
+      }
     }
-    let end = 0;
-    while (end < shorter - start && isSame(placed.at(-1 - end)!, next.at(-1 - end)!)) {
-      end += 1;
-    }
-    if (start + end < placed.length || start + end < next.length) {
-      this.move(placed.slice(start, placed.length - end), next.slice(start, next.length - end), next[next.length - end]?.element);
-    }
-    this.emptied.clear();
+    this.emptied = undefined;
     this.nowPlaced(next);
   }
 
   /** Put `next` where `had` is, before `behind`. */
   private move(had: readonly Placed[], next: readonly Placed[], behind: ElementRef | undefined): void {
     if (had.length === 0) {
-      const fillFresh = (parent: ElementRef, wanted: readonly Placed[], before: ElementRef | undefined) => {
-        for (let i = 0; i < wanted.length; i++) {
-          const { element, inside } = wanted[i]!;
-          if (inside !== undefined) {
-            fillFresh(element, inside, undefined);
-          }
-          putIn(parent, element, before);
-        }
-      };
-      fillFresh(this.holder, next, behind);
+      putAllIn(this.holder, next, behind);
       return;
     }
     const before = parentsOf(had, this.holder);
@@ -938,7 +1169,7 @@ export class Flow implements GrowingBox {
     for (const [element, parent] of [...before].reverse()) {
       if (after.get(element) !== parent) {
         // A wrapper was emptied just now, so Lynx has to show that first (`flush.ts`).
-        takeOut(parent, element, wrappers.has(element) || this.emptied.has(element));
+        takeOut(parent, element, wrappers.has(element) || this.emptied?.has(element) === true);
         noteTaken(parent, element);
       }
     }
@@ -967,9 +1198,6 @@ export class Flow implements GrowingBox {
     fill(this.holder, next, had);
   }
 
-  /** Whether the children get their places right now, which may well change what the next one gets. */
-  private marking = false;
-
   /** A child has other classes now, and some style selects those after it by them: `input:checked + .chip`. */
   siblingChanged(): void {
     if (!this.marking) {
@@ -979,10 +1207,8 @@ export class Flow implements GrowingBox {
 
   /** Tell each child which of the places it has that some style selects by, and what stands before it. */
   private markPlaces(shown: readonly NativeNode[], childNodes: readonly NativeNode[]): void {
-    if (!selectsSiblings()) {
-      if (selectedPlaces().length > 0) {
-        this.markOwnPlaces(shown, childNodes, (child, own) => child.setPlaceClasses(own));
-      }
+    if (!asks.siblings) {
+      this.markOwnPlaces(shown, childNodes, (child, own) => child.setPlaceClasses(own));
       return;
     }
     this.marking = true;
@@ -991,6 +1217,7 @@ export class Flow implements GrowingBox {
     this.markOwnPlaces(shown, childNodes, (child, own) => {
       child.setPlaceClasses([own, next, ...every].filter((name) => name !== '').join(' '));
       // With the classes it has just been given: in `.a + .b + .c` the third asks for them.
+      this.begin(child);
       const given = classesForThoseAfter(child.allClasses);
       next = given.next;
       if (given.every !== '') {
@@ -1008,6 +1235,59 @@ export class Flow implements GrowingBox {
       const child = shown[index]!;
       give(child, placeClassesOf(index, shown, far?.get(child), far?.get(undefined), types));
     }
+  }
+}
+
+Flow.startAlike();
+
+/**
+ * How `child` stands in what it is in, by its rules and its own `style` (`hints`): the same as `isUnshown`, `isApart` and its
+ * `display` say one by one.
+ */
+function standsAs(child: NativeNode, hints: Hints): Stood['as'] {
+  const { display } = hints;
+  const isShown = child.modal === undefined && child.ownDisplay === undefined
+    ? (display === undefined ? !child.attributes.has('hidden') : display !== 'none')
+    : !child.isUnshown;
+  if (!isShown) {
+    return OFF;
+  }
+  if (child.ownPosition === undefined ? hints.fixed === true || hints.apart === true : isApart(child)) {
+    return OUT;
+  }
+  return (display === undefined ? LINE_TAGS.has(child.localName) : display !== 'flex' && display !== 'block') ? IN_LINE : ALONE;
+}
+
+function isOut({ stood }: NativeNode): boolean {
+  return stood !== undefined && stood.as === OUT;
+}
+
+/** Give the items among `children`, of a list, their bullets or numbers. */
+function markItems(children: readonly NativeNode[]): void {
+  numberedOnce(() => {
+    for (const child of children) {
+      if (child.localName === 'li') {
+        child.generate('marker');
+      }
+    }
+  });
+}
+
+/** The Lynx text of a text node, made the first time it has a place. */
+function rawText(node: NativeNode): ElementRef | undefined {
+  // Each time, as the classes around it may be others now, and ask for other letters.
+  node.showText();
+  return node.element;
+}
+
+/** Put all of `placed` into `parent`, where none of it is yet, with what is in each. */
+function putAllIn(parent: ElementRef, placed: readonly Placed[], behind: ElementRef | undefined): void {
+  for (let i = 0; i < placed.length; i++) {
+    const { element, inside } = placed[i]!;
+    if (inside !== undefined) {
+      putAllIn(element, inside, undefined);
+    }
+    putIn(parent, element, behind);
   }
 }
 
@@ -1035,27 +1315,18 @@ function farBefore(children: readonly NativeNode[]): ReadonlyMap<NativeNode | un
  * over them too, by a `position` or as the knob of a slider that a `transform` moves (`isDrawnOver`).
  */
 function inDrawingOrder(children: readonly NativeNode[]): readonly NativeNode[] {
-  let hasApart = false;
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i]!;
-    if (child.nodeType !== TEXT && isApart(child)) {
-      hasApart = true;
-      break;
-    }
-  }
-  if (!hasApart) {
+  if (!children.some(isOut)) {
     return children;
   }
   const ordered: NativeNode[] = [];
   let over: NativeNode[] = [];
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    const isText = child.nodeType === TEXT;
-    if (!isText && isApart(child)) {
+    if (isOut(child)) {
       over.push(child);
       continue;
     }
-    if (!isText && over.length > 0 && isDrawnOver(child)) {
+    if (over.length > 0 && child.nodeType !== TEXT && isDrawnOver(child)) {
       ordered.push(...over);
       over = [];
     }
@@ -1069,9 +1340,10 @@ function markedBefore(children: readonly NativeNode[]): ReadonlyMap<NativeNode |
   let marked: Map<NativeNode | undefined, readonly NativeNode[]> | undefined;
   let waiting: NativeNode[] = [];
   for (const child of children) {
-    if (child.apart?.standing === 'line' && child.outerElement !== undefined && !child.isUnshown) {
+    const as = child.nodeType === TEXT || child.element === undefined ? undefined : child.stood!.as;
+    if (child.apart?.standing === 'line' && as !== undefined && as !== OFF) {
       waiting.push(child);
-    } else if (waiting.length > 0 && (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined && !isApart(child) && !child.isUnshown)) {
+    } else if (waiting.length > 0 && (child.nodeType === TEXT ? child.data !== '' : as !== undefined && as !== OUT && as !== OFF)) {
       (marked ??= new Map()).set(child, waiting);
       waiting = [];
     }
@@ -1088,9 +1360,8 @@ const NO_MARKS: ReadonlyMap<NativeNode | undefined, readonly NativeNode[]> = new
  * The classes that put a box with `auto` margins where a browser does, in a parent that is no flexbox. Lynx forgets the
  * parent's padding as it works such margins out, so the box would stand that much too far to the right.
  */
-function acrossOf(node: NativeNode, beside: string | undefined): string | undefined {
-  const { across, wide } = node.flow === undefined ? {} as Hints : hintsOf(node);
-  if (isApart(node) || (across !== 'center' && across !== 'end')) {
+function acrossOf(node: NativeNode, as: Stood['as'], { across, wide }: Hints, beside: string | undefined): string | undefined {
+  if ((across !== 'center' && across !== 'end') || node.flow === undefined || as === OUT || (as === OFF && isApart(node))) {
     return undefined;
   }
   const width = wide === true || WIDE_AS_CONTENT.has(node.localName) ? '' : beside === undefined ? ' aw-across-full' : ' aw-across-beside';
@@ -1113,12 +1384,8 @@ const SIDES_OF_TAG: Readonly<Record<string, Hints>> = {
  * What a box in the middle has beside its width, all of it together: that much less of the room is left for its width.
  * Undefined for one that has nothing, and for one that is not as wide as there is room.
  */
-function besideWidth(node: NativeNode): string | undefined {
-  if (!notesSides() || node.flow === undefined) {
-    return undefined;
-  }
-  const hints = hintsOf(node);
-  if ((hints.across !== 'center' && hints.across !== 'end') || hints.wide === true || hints.sidesWithin === true) {
+function besideWidth(node: NativeNode, hints: Hints): string | undefined {
+  if (!asks.sides || (hints.across !== 'center' && hints.across !== 'end') || node.flow === undefined || hints.wide === true || hints.sidesWithin === true) {
     return undefined;
   }
   const { padLeft, padRight, edgeLeft, edgeRight } = { ...SIDES_OF_TAG[node.localName], ...hints };
@@ -1137,10 +1404,9 @@ const SELF: Readonly<Record<string, string>> = {
  * (`stackPlainGrids`, `src/css/css-grids.ts`). Across such a column it is `align-self` that does. One that the element has
  * itself is meant for down the grid's row, where there is no more room than it takes, so it must not count.
  */
-function acrossStack(node: NativeNode, items: string | undefined): string | undefined {
-  const { self, selfDown } = node.allClasses === '' ? {} as Hints : hintsOf(node);
+function acrossStack(node: NativeNode, as: Stood['as'], { self, selfDown }: Hints, items: string | undefined): string | undefined {
   const said = (self === 'auto' ? undefined : self) ?? items ?? '';
-  if (isApart(node) || (said === '' && selfDown === undefined)) {
+  if ((said === '' && selfDown === undefined) || as === OUT || (as === OFF && isApart(node))) {
     return undefined;
   }
   // Without a word of its own, it stands where the grid's rule has it.
@@ -1158,11 +1424,13 @@ function rowSharesOf({ rows, tracks }: Hints): RowShares | undefined {
 /** The classes that give each child its row of a grid that is a column of flexbox here (`row-shares.ts`). */
 function classesByRow(rows: RowShares, children: readonly NativeNode[]): Map<NativeNode, string> {
   // Words between the elements stand in a row of their own.
-  const inRows = children.filter((child) => (child.nodeType === TEXT ? child.data !== '' : child.outerElement !== undefined));
+  const inRows = children.filter((child) => (child.nodeType === TEXT ? child.data !== '' : child.element !== undefined));
   const classes = rowClasses(rows, inRows.map((child) => {
-    const hints = child.nodeType === TEXT || child.allClasses === '' ? {} as Hints : hintsOf(child);
+    const hints = child.nodeType === TEXT || child.allClasses === '' ? NO_HINTS : hintsOf(child);
+    // One that is still bare by now shows nothing (`Flow.begin`).
+    const as = child.nodeType === TEXT ? ALONE : child.bare === 1 ? OFF : standsAs(child, hints);
     return {
-      isOut: child.nodeType !== TEXT && (isApart(child) || child.isUnshown),
+      isOut: as === OUT || as === OFF,
       row: hints.row,
       down: hints.selfDown,
       givesWay: hints.scroll !== undefined || hints.heightAtLeast === false,
@@ -1180,6 +1448,10 @@ function* textsInEach(nodes: readonly NativeNode[]): Generator<number> {
 }
 
 function textsIn(node: NativeNode): number {
+  if (node.bare !== 0) {
+    // It shows nothing.
+    return 0;
+  }
   // Words are one text to Lynx, whatever is in them.
   return node.nodeType === TEXT || node.flow?.isWords === true ? 1 : node.shownNodes.reduce((sum, child) => sum + (child.isMarker ? 0 : textsIn(child)), 0);
 }
@@ -1197,18 +1469,10 @@ function isScrolledByApp(node: NativeNode): boolean {
   return false;
 }
 
-/** Whether `node` stands in a line, with the words beside it. */
-function isInLine(node: NativeNode): boolean {
-  return isPartOfLine(node) && !isApart(node);
-}
-
-/** The same, but for one that is taken out of the line: whether it would. */
+/** Whether one that is taken out of the line would stand in it, with the words beside it. */
 function isPartOfLine(node: NativeNode): boolean {
   const { display } = hintsOf(node);
-  if (display === undefined ? !LINE_TAGS.has(node.localName) && !PIECE_TAGS.has(node.localName) && node.localName !== BREAK_TAG : display === 'flex' || display === 'block') {
-    return false;
-  }
-  return !node.isUnshown;
+  return display === undefined ? LINE_TAGS.has(node.localName) : display !== 'flex' && display !== 'block';
 }
 
 /** Whether one piece alone in a box would be drawn wider than it is, without a row around it. */
@@ -1343,7 +1607,10 @@ function classesOfPlace(node: NativeNode, at: number, count: number, typeAt = at
   let classes = '';
   for (let i = 0; i < wanted.length; i += 1) {
     const place = wanted[i]!;
-    if (place.isEmpty ? isEmpty(node) : place.isOfType ? isAt(place, typeAt, typeCount) : isAt(place, at, count)) {
+    if (place.isEmpty) {
+      node.wasEmpty = isEmpty(node);
+    }
+    if (place.isEmpty ? node.wasEmpty === true : place.isOfType ? isAt(place, typeAt, typeCount) : isAt(place, at, count)) {
       classes = classes === '' ? place.className : `${classes} ${place.className}`;
     }
   }

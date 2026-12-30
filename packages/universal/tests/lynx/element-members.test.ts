@@ -125,9 +125,11 @@ it('gives an element the class that the rules for its `#id` ask for', () => {
     expect(main.getAttribute('id')).toBe('main');
     expect(hasClass(main)).toBe(true);
 
-    // A template is made once and copied for each element of the page.
+    // A copy is told what it is once it is laid out with what it stands in.
     const copy = main.cloneNode(true);
     expect(copy.element).not.toBe(main.element);
+    NativeNode.element('div', 0).appendChild(copy);
+    flushPage();
     expect(hasClass(copy)).toBe(true);
 
     main.removeAttribute('id');

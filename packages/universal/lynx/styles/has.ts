@@ -51,14 +51,16 @@ function look(): void {
 }
 
 function matcherOf(classes: readonly string[]): (node: NativeNode) => boolean {
-  return ({ shownClasses }) => {
+  return (node) => {
     if (classes.length === 0) {
       return true;
     }
-    if (!shownClasses.includes(classes[0]!)) {
+    // One that shows nothing counts too, whose Lynx element was told of no classes.
+    const { knownClasses } = node;
+    if (!knownClasses.includes(classes[0]!)) {
       return false;
     }
-    const own = shownClasses.split(' ');
+    const own = knownClasses.split(' ');
     return classes.every((name) => own.includes(name));
   };
 }

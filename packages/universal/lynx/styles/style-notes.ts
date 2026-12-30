@@ -152,6 +152,7 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
   pageRules = pageRulesByName();
   attributeNames = new Set(notes.attributes.map(({ name }) => name));
+  asksForEmpty = notes.places.some((place) => place.endsWith('empty'));
   telling = new Set([
     ...[...notes.hints, ...(notes.colors ?? []), ...(notes.drawn ?? []), ...(notes.scopedVars ?? []), ...notes.generated].flatMap(({ under = [] }) => under.flat()),
     // What sets a variable tells all that is in it.
@@ -1083,6 +1084,13 @@ interface PageSize {
 export function selectedPlaces(): readonly string[] {
   return notes.places;
 }
+
+/** Whether one of those is `:empty`, which goes by what is in an element. */
+export function selectsEmpty(): boolean {
+  return asksForEmpty;
+}
+
+let asksForEmpty = false;
 
 /** Whether some rule asks for a field that shows its `placeholder`. */
 export function selectsPlaceholder(): boolean {
