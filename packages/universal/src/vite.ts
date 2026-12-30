@@ -10,6 +10,6 @@ import { readNativeConfig } from './build/native-config.ts';
  * `native.config.ts` names built in, for a host that names none itself.
  */
 export async function buildNative(options: NativeBuildOptions): Promise<NativeBuild> {
-  const { leaveOut, keepData, server } = await readNativeConfig(options.root);
-  return await buildBundle({ leaveOut, keepData, ...(server === undefined ? {} : { serverURL: server }), ...options });
+  const { leaveOut, plugins, keepData, server } = await readNativeConfig(options.root);
+  return await buildBundle({ leaveOut, plugins, keepData, ...(server === undefined ? {} : { serverURL: server }), ...options });
 }

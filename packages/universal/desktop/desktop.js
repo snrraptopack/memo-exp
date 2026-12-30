@@ -10,6 +10,7 @@
  * `app-host.js`'s.
  */
 import { app } from '@lynx-js/lynxtron';
+import { loadPlugins } from '../apis/plugins/desktop.js';
 import { hostApp } from './app-host.js';
 import { openReport, reportMistakes, reportWindow } from './report.js';
 
@@ -42,7 +43,13 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  try {
+    await loadPlugins(bundle);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+    return;
+  }
   const host = hostApp({
     name: argumentAfter('--name') ?? 'app',
     bundle,

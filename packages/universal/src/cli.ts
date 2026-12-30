@@ -89,7 +89,7 @@ export async function runPhone(asked: PhoneOptions): Promise<void> {
   }
 
   const settings = await readNativeConfig(asked.root);
-  const { leaveOut, keepData } = settings;
+  const { leaveOut, plugins, keepData } = settings;
   const options = onDevelopmentServer(asked, settings);
   await buildApp(options);
   const serverPort = options.port ?? DEFAULT_SERVER_PORT;
@@ -105,6 +105,7 @@ export async function runPhone(asked: PhoneOptions): Promise<void> {
     ...(serverURL === undefined ? {} : { serverURL }),
     networkLog: options.logNetwork === true,
     leaveOut,
+    plugins,
     keepData,
     outDir: join('dist', 'native-phone'),
     // It is given the bundle, and no files beside it.

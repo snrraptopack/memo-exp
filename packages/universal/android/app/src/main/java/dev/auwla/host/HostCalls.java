@@ -53,6 +53,20 @@ final class HostCalls {
         return states;
     }
 
+    /** The app was left. */
+    void pause() {
+        for (NativeApi api : apis.values()) {
+            api.onPause();
+        }
+    }
+
+    /** The app is in front, at its start or again. */
+    void resume() {
+        for (NativeApi api : apis.values()) {
+            api.onResume();
+        }
+    }
+
     /** The page has gone. */
     void close() {
         for (NativeApi api : apis.values()) {

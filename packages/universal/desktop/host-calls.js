@@ -14,6 +14,7 @@ import * as locales from '../apis/locales/desktop.js';
 import * as notification from '../apis/notification/desktop.js';
 import * as permissions from '../apis/permissions/desktop.js';
 import * as pictures from '../apis/pictures/desktop.js';
+import * as plugins from '../apis/plugins/desktop.js';
 import * as random from '../apis/random/desktop.js';
 
 /** The channels of `lynx/host/host-calls.ts` and `lynx/page.ts`. */
@@ -32,8 +33,9 @@ const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
  *                `tell(value)`, which sends the page something of that API later, and the app's
  *                cookies (`cookies.js`)
  *     state()    what a page must know of it as it starts, if anything
+ *     closed()   if it has something to end with the window
  */
-const APIS = { clipboard, notification, permissions, files, locales, random, download, pictures, letters };
+const APIS = { clipboard, notification, permissions, files, locales, random, download, pictures, letters, plugins };
 
 /** The names of the APIs this host has, for the page's start data. */
 export const HOST_APIS = Object.keys(APIS);
@@ -49,6 +51,7 @@ export function serveHostCalls(window, cookies) {
   let closed = false;
   window.once('closed', () => {
     closed = true;
+    Object.values(APIS).forEach((api) => api.closed?.());
   });
 
   window.on('-lynx-message', async (channel, message) => {
@@ -76,7 +79,7 @@ async function answerTo({ id, api, method, value }, window, tell, cookies) {
     }
     return { id, value: await run(value, window, tell, cookies) ?? null };
   } catch (error) {
-    return { id, error: { name: 'NotAllowedError', message: error instanceof Error ? error.message : String(error) } };
+    return { id, error: { name: error instanceof Error && error.name !== 'Error' ? error.name : 'NotAllowedError', message: error instanceof Error ? error.message : String(error) } };
   }
 }
 

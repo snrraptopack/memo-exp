@@ -95,7 +95,32 @@ found. A person is asked at the first use, by the API itself.
 - **It can change while the app is open.** `navigator.permissions` and `Notification.permission` ask the host again as the app comes
   back to the front, which is when the person may come from the phone's settings.
 - **A permission that shows people something they would not expect**, such as contacts, the microphone or the place in the background, is not to go in
-  by itself, since a library could bring it. No API here needs one. A plugin's will take a line in `native.config.ts`.
+  by itself, since a library could bring it. No API here needs one. A plugin's takes a line in `native.config.ts`.
+
+## Plugins
+
+An app's own native code, or a package's ([how to write one](../docs-next/native/plugins.md)). It is one more API, `plugins`
+([apis/plugins/](../packages/universal/apis/plugins)), whose host side has the app's classes in it.
+
+- **Found by its import.** As the bundler reads the app's modules, [native-plugins.ts](../packages/universal/src/build/native-plugins.ts)
+  marks the name in each `hostPlugin('torch')` and notes its file. The names left in the finished code are the plugins the app
+  uses, so one that nothing calls leaves nothing behind. Its folders are beside that file, or at the root of its package.
+- **On Android each is a Gradle module** ([android-plugins.ts](../packages/universal/src/android/android-plugins.ts)), so Android merges
+  its manifest, keeps its resources apart and builds Kotlin. It may bring no Gradle file, which would run on the developer's PC.
+- **It cannot make the page stutter.** Each runs on a thread of its own ([PluginRunner.java](../packages/universal/apis/plugins/android/plugin/PluginRunner.java)).
+  Only `isHere()` runs as the app starts, and is named in the log past 5 ms.
+- **Only marked methods open to the page**: `@FromPage`, and `fromPage` on the desktop, whose classes are bundled to `plugins.mjs`
+  beside the app and run in Lynxtron's own process.
+- **Permissions come from the code, with no XML**: the build reads the names in a plugin's Java and Kotlin (`permissionsInCode`) and puts
+  them in the app. One that Android does not give by itself also needs a line in `native.config.ts` (`android.permissions`). That is checked
+  before Gradle runs, and again on the manifest Android merged, since a library can bring one too.
+- **A call always ends.** What a method goes on with after `ask` or `startActivity` still belongs to its call, so an error there rejects it
+  (`goOn`). When Android refuses for want of a permission that the code never named, the error ends with the line to add (`lacking`).
+- **Under `--watch`** a change of its native code installs the app again (`androidParts`).
+
+Checks: `tests/native-plugins.test.ts`, `tests/lynx/plugins.test.ts`, and the app `tests/fixtures/plugins`, which the desktop's smoke
+check opens. On a phone (2026-12-30) its calls, errors, events and the torch worked. Not built: a plugin that draws in the page, and the
+iPhone's side.
 
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
 lines and no permission.
@@ -146,27 +171,28 @@ These need no call to the host, so every app has them.
 
 ## Later
 
-Recording and playing sound, a camera inside the page, a local database, contacts, calendars, Bluetooth, NFC, sensors, maps, payments, work in the background, and
-home screen widgets.
+**What people ask for often is built in, as plain JavaScript** (the user, 2026-12-30): an app's developer writes the web's own name, as with
+`navigator.geolocation`, and no Java. An app that doesn't use one has nothing of it, so there may be many. A plugin is the way out for what
+no other app needs, such as a company's card reader.
 
-These are many, and few apps need any one of them. So they should be plugins, which need a way to
-write one first:
+Most have a name on the web already:
 
-## Plugins
+| What | What the app writes | Permission on Android |
+| --- | --- | --- |
+| Keep the screen on | `navigator.wakeLock.request('screen')` | none |
+| Choose a contact | `navigator.contacts.select(['name', 'tel'])` | none: the phone's own list is opened |
+| The battery | `navigator.getBattery()` | none |
+| Which way the phone is held, and its movements | `deviceorientation`, `devicemotion`, `screen.orientation` | none |
+| Scan a code | `BarcodeDetector` | none for a photo |
+| Camera, torch and microphone in the page | `navigator.mediaDevices.getUserMedia()`, `MediaRecorder`, a track's `torch` | the person is asked |
+| Speak and listen | `speechSynthesis`, `SpeechRecognition` | asked for listening |
+| NFC | `NDEFReader` | given |
+| Bluetooth | `navigator.bluetooth` | the person is asked |
 
-A package, or a folder of the app, holds the Android and desktop code with its TypeScript side, and
-`native.config.ts` turns it on. It needs:
-
-1. The calls and answers above, open to names of its own.
-2. A place for a plugin's Java, its Android libraries and its permissions in the project
-   `auwla android` builds.
-3. Asking the person for a permission, once, when it is first needed.
-
-The app's own APIs are built on the same three, so that they are tried before anyone else depends on
-them.
+Without a name there, each a small module: a local database, calendars, payments, work in the background, home screen widgets.
 
 ## Order
 
 1. Links that open the app.
 2. Notifications from the server.
-3. Plugins for other people to write.
+3. The table above, from the top.

@@ -52,6 +52,18 @@
       "import": "./dist/permissions.js",
       "default": "./dist/permissions.js"
     },
+    "./plugin": {
+      "bun": "./apis/plugins/app.ts",
+      "types": "./apis/plugins/app.ts",
+      "import": "./dist/plugin.js",
+      "default": "./dist/plugin.js"
+    },
+    "./desktop": {
+      "bun": "./apis/plugins/desktop-app.ts",
+      "types": "./apis/plugins/desktop-app.ts",
+      "import": "./dist/desktop.js",
+      "default": "./dist/desktop.js"
+    },
     "./unlock": {
       "bun": "./apis/unlock/app.ts",
       "types": "./apis/unlock/app.ts",

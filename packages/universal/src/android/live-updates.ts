@@ -12,7 +12,10 @@ import { basename, join } from 'node:path';
 // ---- The files that are saved ----------------------------------------------------------
 
 /** The files an app is made of. A database or a log that its server writes is none. */
-const SOURCE_FILE = /\.(?:auwla|[cm]?[jt]sx?|json|css|svg|png|jpe?g|gif|webp|ttf|otf|woff2?)$/i;
+const SOURCE_FILE = /\.(?:auwla|[cm]?[jt]sx?|json|css|svg|png|jpe?g|gif|webp|ttf|otf|woff2?|java|kt)$/i;
+
+/** What a plugin's `android/` folder has besides its code (`android-plugins.ts`). Elsewhere a `.txt` or an `.xml` is no source. */
+const PLUGIN_FILE = /(?:^|\/)android\/(?:libraries\.txt|AndroidManifest\.xml|res\/.+)$/;
 
 /** Folders of the project that hold no source: what is built, and what is installed. */
 const OTHER_FOLDERS = new Set(['node_modules', 'dist']);
@@ -34,8 +37,8 @@ function holdsSource(name: string): boolean {
 
 /** Whether `path`, in the project, is one of the files the app is made of. */
 export function isSourceFile(path: string): boolean {
-  const parts = path.replaceAll('\\', '/').split('/');
-  return SOURCE_FILE.test(path) && parts.every(holdsSource);
+  const written = path.replaceAll('\\', '/');
+  return (SOURCE_FILE.test(written) || PLUGIN_FILE.test(written)) && written.split('/').every(holdsSource);
 }
 
 /** Whether the system itself follows a folder with all in it. On Linux, Node loses files it follows so. */

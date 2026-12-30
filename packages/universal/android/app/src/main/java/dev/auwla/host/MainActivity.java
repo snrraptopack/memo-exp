@@ -476,10 +476,12 @@ public final class MainActivity extends Activity implements PageHost {
         if (page != null) {
             page.onEnterForeground();
         }
+        calls.resume();
     }
 
     @Override
     protected void onPause() {
+        calls.pause();
         if (page != null) {
             page.onEnterBackground();
         }

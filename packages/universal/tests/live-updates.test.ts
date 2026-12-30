@@ -49,6 +49,15 @@ describe('the files that are saved', () => {
     }
   });
 
+  it('knows the files of a plugin\'s native code, and takes no other text for one', () => {
+    for (const path of ['android/Torch.java', 'android/Torch.kt', 'android/libraries.txt', 'android\\AndroidManifest.xml', 'android/res/raw/beep.ogg', 'desktop/Torch.ts']) {
+      expect([path, isSourceFile(`src/plugins/torch/${path}`)]).toEqual([path, true]);
+    }
+    for (const path of ['libraries.txt', 'data/feed.xml', '.auwla/android/app/src/main/AndroidManifest.xml', 'node_modules/a/android/libraries.txt']) {
+      expect([path, isSourceFile(path)]).toEqual([path, false]);
+    }
+  });
+
   it('gives the files saved together, once', async () => {
     const { changes, save } = followedProject();
     save('src/pages/Home.auwla', 'second');

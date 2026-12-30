@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NativeConfig } from '../src/config.ts';
-import { nativeSettings, readNativeConfig } from '../src/build/native-config.ts';
+import { checkReasons, nativeSettings, readNativeConfig } from '../src/build/native-config.ts';
 import { onDevelopmentServer } from '../src/commands/run-app.ts';
 
 const folders: string[] = [];
@@ -48,6 +48,8 @@ it('gives an app without the file its defaults', async () => {
     edgeToEdge: false,
     keepData: true,
     leaveOut: [],
+    plugins: [],
+    androidPermissions: [],
     reasons: {},
   });
 });
@@ -76,6 +78,8 @@ it('reads the settings from the file', async () => {
     edgeToEdge: true,
     keepData: true,
     leaveOut: [],
+    plugins: [],
+    androidPermissions: [],
     reasons: {},
   });
 });
@@ -126,12 +130,28 @@ it.each([
   [{ background: 'white' }, '`background` must be a color'],
   [{ background: { light: '#ffffff' } }, '`background` must be a color'],
   [{ edgeToEdge: 'yes' }, '`edgeToEdge` must be true or false'],
+  [{ plugins: 'auwla-contacts' }, '`plugins` must be a list of packages'],
+  [{ android: { permissions: 'READ_CONTACTS' } }, '`android.permissions` must be a list of Android\'s names'],
+  [{ android: { permissions: ['READ_CONTACTS" />'] } }, '`android.permissions` must be a list of Android\'s names'],
   [{ leaveOut: ['camera'] }, '`leaveOut` names "camera", which is no native API'],
-  [{ reasons: { vibrate: 'To buzz.' } }, '`reasons` names "vibrate", which asks the person for nothing. There are: location, notification.'],
+  [{ reasons: { vibrate: 'To buzz.' } }, '`reasons` names "vibrate", which asks the person for nothing. There are: location, notification, and the app\'s plugins.'],
   [{ reasons: { location: ' ' } }, '`reasons.location` must be a sentence'],
   [{ icon: './none.png' }, 'there is no icon at ./none.png'],
 ])('refuses %j', (config, message) => {
   expect(() => check(config as NativeConfig)).toThrow(`auwla: native.config.ts: ${message}`);
+});
+
+it('takes Android\'s permissions by either of their names, each once', () => {
+  expect(check({ android: { permissions: ['READ_CONTACTS', 'android.permission.READ_CONTACTS', 'android.permission.NFC'] } }).androidPermissions)
+    .toEqual(['READ_CONTACTS', 'NFC']);
+});
+
+it('takes a reason for a plugin, and refuses one for something the finished app has not', () => {
+  const settings = check({ reasons: { contacts: 'To find the people you know.', location: 'To show what is near.' } });
+  expect(() => checkReasons(settings, ['contacts'])).not.toThrow();
+  expect(() => checkReasons(settings, ['torch'])).toThrow(
+    'auwla: native.config.ts: `reasons` names "contacts", which asks the person for nothing. There are: location, notification, torch.',
+  );
 });
 
 it('takes a square PNG of 512 pixels or more as the icon', () => {

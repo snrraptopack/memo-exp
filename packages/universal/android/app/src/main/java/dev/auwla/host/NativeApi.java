@@ -20,6 +20,11 @@ interface NativeApi {
         return null;
     }
 
+    /** The app was left, or come back to. The second is said as it opens, too. */
+    default void onPause() {}
+
+    default void onResume() {}
+
     /** The page has gone: stop what is still going on. */
     default void close() {}
 

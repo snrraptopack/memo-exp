@@ -64,6 +64,7 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
   notification: { notYet: 'comes with the phone features' },
   permissions: { notYet: 'comes with the phone features' },
   pictures: { notYet: 'comes with the phone features' },
+  plugins: { notYet: 'an app\'s own native code: `isHere` is false for each. It needs `HostCalls` first, then `ios/Torch.swift` beside `android/Torch.java`, and a line for what Apple wants in the app\'s `Info.plist`' },
   random: { notYet: 'comes with the phone features' },
   share: { notYet: 'comes with the phone features' },
   unlock: { notYet: 'comes with the phone features' },

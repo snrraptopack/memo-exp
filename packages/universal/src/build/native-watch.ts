@@ -21,6 +21,7 @@ import type { Application } from '@auwla/compiler';
 import { asOnDisk } from './disk-path.ts';
 import { namedLocales, neededPermissions, usedNativeApis, usesNetwork } from './native-apis.ts';
 import { usedNativeElements } from './native-elements.ts';
+import { pluginNames } from './native-plugins.ts';
 
 /** A native build that stays. */
 export interface NativeWatch {
@@ -203,10 +204,11 @@ export function watchNative(options: NativeBuildOptions): NativeWatch {
 
   /** Whether `code`, the modules a save changed, may use something the app has not been given. */
   function usesMore(code: string, app: CompiledApp, { found, known }: Warm): boolean {
-    const { apis, permissions, elements, network } = found;
+    const { apis, permissions, plugins, elements, network } = found;
     return usedNativeApis(code, options.leaveOut).some((api) => !apis.includes(api))
       // Another use of one it has may need a permission more.
       || neededPermissions(apis, code).some(({ name }) => !permissions.some((has) => has.name === name))
+      || pluginNames(code).some((name) => !plugins.some((plugin) => plugin.name === name))
       || usedNativeElements(code + app.madeByCall, app.usedByStyles, app.drawsText).some((element) => !elements.includes(element))
       || (!network && usesNetwork(code))
       // Another language, for an app that carries some.
