@@ -85,6 +85,15 @@ and runs their cleanup.
   what it assigns (`s = s || {}` never replays when `s` changes), and what it edits of other
   state unless the edit was guarded and read again (`handlers.md`, "Edits are not reads"). `mutations.test.ts` checks
   `[0, 1, 3]`.
+- **State an effect makes** is not its input. A local that a callback shares is state (`n` in `let n = 0;
+  button.onclick = () => n++`), and an effect that read it while it ran followed it: at each later change it ran again, and
+  made another. An effect that made a map, with a callback that asks the map for its zoom, made a new map at every
+  zoom (2026-12-30). As the call that made the state ends, the state's reads are forgotten
+  (`features/state/shared-dom.ts`, `settled`; `runtime/src/shared-writes.ts`): at a return, an `await`, a jump out of
+  the block and the end, for the effect and for each function that it calls. What is read of the state afterwards counts as ever, so
+  a store that a function makes at its first use is an input of whoever reads it. The component's own variable is an
+  input also where the effect wrote it: `view = make(); view.on(…)` reads `view`. Cases:
+  `tests/cases/effects.own-state.test.ts`.
 - An effect belongs to the app it was made in, and so does the condition around it. What they read may be written while
   no app is active, or another one: on a native page a timer, an answer or a socket's message runs in none. So both are
   put on their own app's list (`notify` in `runtime/src/effect.ts`, `Activation` in `effect-scope.ts`), as a write batch

@@ -269,6 +269,16 @@ export function untracked<T>(read: () => T): T {
   }
 }
 
+/**
+ * The running computation read these states, and does not depend on them: a function it called made them for that call,
+ * and the call is over (`SharedWrites.settled`).
+ */
+export function forgetReads(keys: readonly object[]): void {
+  const dependencies = store().current?.dependencies;
+  if (dependencies == null) return;
+  for (const key of keys) dependencies.delete(key);
+}
+
 export function trackRead<T>(version: Version, value: T, key: object = version): T {
   const state = (known.runtime ?? getActiveApplicationRuntime()).state.computation as ComputationStore | undefined;
   if (state === undefined || state.current === null) return value;

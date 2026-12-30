@@ -1,5 +1,5 @@
 /** Shared version notifications retain native module/factory values. */
-import { publishVersion, publishVersions, trackRead } from './computation';
+import { forgetReads, publishVersion, publishVersions, trackRead } from './computation';
 import { unchangedWrite } from './write-batch';
 import { writeEpoch } from './write-epoch';
 
@@ -15,6 +15,12 @@ export interface SharedWrites {
   check(): void;
   /** Register an additional cell key created after this batch (`createSharedCell`). */
   addKey(key: object): void;
+  /**
+   * The call that made this state is over, and gives `value`. What ran the call does not depend on the state for having
+   * read it meanwhile: run again, it would make another. An effect that makes a map, and has a callback that asks the map
+   * for its zoom, made a new map at each zoom (2026-12-30). What is read of the state from here on counts as ever.
+   */
+  settled<T>(value: T): T;
   /** Internal hook called by `watchSharedRoots` (`mutation.ts`) so `shared-writes.ts` never imports `mutation.ts`. */
   attachWatched(roots: readonly WatchedSharedRoot[], checker: (watched: readonly WatchedSharedRoot[]) => void): readonly WatchedSharedRoot[];
 }
@@ -66,6 +72,10 @@ export function createSharedWrites(keys: readonly object[] = [], recomputed: rea
     },
     addKey(key: object) {
       allKeys.push(key);
+    },
+    settled(value) {
+      forgetReads(allKeys);
+      return value;
     },
     attachWatched(roots, checker) {
       watched.push(...roots);
