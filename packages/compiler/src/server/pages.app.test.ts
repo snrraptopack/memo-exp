@@ -147,7 +147,7 @@ it('ships the interactive page component to the browser, and no server code or p
 it.skipIf(chrome === undefined)('binds the page in a browser, and keeps its local state across a POST', async () => {
   const app = await built;
   host = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) });
-  const browser = await puppeteer.launch({ executablePath: chrome!, headless: true });
+  const browser = await puppeteer.launch({ executablePath: chrome!, args: ['--no-sandbox'], headless: true });
   const errors: string[] = [];
   try {
     const tab = await browser.newPage();
