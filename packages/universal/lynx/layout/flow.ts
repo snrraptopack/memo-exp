@@ -33,7 +33,7 @@ import { isPulled, pullAround } from '../../elements/refresh/refresh';
 import type { RowShares } from '../../src/css/css-rows';
 import { BLOCK_TAGS, BREAK_TAG, INLINE_TAGS, placeClass } from '../../src/shared/html-tags';
 import { NO_LIMIT } from '../../src/shared/lynx-names';
-import { classesForThoseAfter, generatesByPlace, hasRooms, hintsOf, notesSides, selectedPlaces, selectsSiblings, styleNotesVersion, type Hints } from '../styles/style-notes';
+import { classesForThoseAfter, countsForThoseAfter, generatesByPlace, hasRooms, hintsOf, notesSides, selectedPlaces, selectsSiblings, styleNotesVersion, type Hints } from '../styles/style-notes';
 import { beforeFlush, layOutBeforeFlush, takeOut } from '../tree/flush';
 import { noteTaken, putIn } from '../tree/moved-elements';
 import type { NativeNode } from '../tree/native-tree';
@@ -658,21 +658,40 @@ export class Flow implements GrowingBox {
 
   // ---- A box of many boxes ---------------------------------------------------------------------
 
-  /** See whether this is a box of many boxes, such as a list, and note how each one stands for `settleTouched`. */
+  /**
+   * See whether this is a box of many boxes, such as a list, and note how each one stands for `settleTouched`.
+   *
+   * It goes by the children it has, and not by what some rule of the app asks for elsewhere: one `input:checked + .chip` on the page
+   * of the settings had every list of the app look at all its rows for each one that came.
+   */
   private notePlain(childNodes: readonly NativeNode[], shown: readonly NativeNode[], flex: boolean): void {
     if (
       this.isWords || this.wrappers !== undefined || childNodes !== this.node.childNodes || isGrowing(this)
-      || this.node.localName === 'details' || asks.siblings || wantedPlaces().hasTypes || (!flex && shown.some(({ stood }) => stood!.as === IN_LINE))
+      || this.node.localName === 'details'
     ) {
       return;
     }
-    const far = farBefore(childNodes);
-    shown.forEach((child, index) => {
-      const stood = child.stood!;
-      stood.at = index + (far?.get(child) ?? 0);
-      stood.placed = stood.as === OFF ? null : { element: child.outerElement! };
-    });
-    this.count = shown.length + (far?.get(undefined) ?? 0);
+    const { hasTypes } = wantedPlaces();
+    const tag = shown[0]!.localName;
+    for (let i = 0; i < shown.length; i++) {
+      const child = shown[i]!;
+      if ((!flex && child.stood!.as === IN_LINE) || (hasTypes && child.localName !== tag) || (asks.siblings && countsForThoseAfter(child.allClasses))) {
+        return;
+      }
+    }
+    let index = 0;
+    let far = 0;
+    for (let i = 0; i < childNodes.length; i++) {
+      const child = childNodes[i]!;
+      far += child.gap?.count ?? 0;
+      if (child === shown[index]) {
+        const stood = child.stood!;
+        stood.at = index + far;
+        stood.placed = stood.as === OFF ? null : { element: child.outerElement! };
+        index += 1;
+      }
+    }
+    this.count = index + far;
     this.isPlain = true;
   }
 
@@ -689,11 +708,13 @@ export class Flow implements GrowingBox {
     }
 
     // Which of them each one is.
+    const { wanted, hasLast, hasTypes } = wantedPlaces();
     const fresh: NativeNode[] = [];
     const places: number[] = [];
     let count = 0;
     let far = 0;
     let hasMoved = false;
+    let tag: string | undefined;
     for (let i = 0; i < childNodes.length; i++) {
       const child = childNodes[i]!;
       if (child.gap !== undefined) {
@@ -706,6 +727,9 @@ export class Flow implements GrowingBox {
       } else if (child.element !== undefined) {
         const { stood } = child;
         const at = count + far;
+        if (hasTypes && child.localName !== (tag ??= child.localName)) {
+          return false;
+        }
         if (!this.isKnown(child)) {
           fresh.push(child);
           places.push(at);
@@ -716,18 +740,24 @@ export class Flow implements GrowingBox {
         count += 1;
       }
     }
-    const { wanted, hasLast } = wantedPlaces();
     const all = count + far;
     const areOthers = hasMoved || (hasLast && all !== this.count);
     this.count = all;
     if (wanted.length > 0 && areOthers) {
       this.markPlaces(childNodes.filter((child) => child.nodeType !== TEXT && child.element !== undefined), childNodes);
-    } else if (wanted.length > 0) {
-      fresh.forEach((child, index) => child.setPlaceClasses(classesOfPlace(child, places[index]!, all)));
+    } else if (wanted.length > 0 || asks.siblings) {
+      // One that comes from elsewhere may still have the classes of its place there.
+      for (let i = 0; i < fresh.length; i++) {
+        fresh[i]!.setPlaceClasses(classesOfPlace(fresh[i]!, places[i]!, all));
+      }
     }
     const mayBeOthers = areOthers ? childNodes : fresh;
     for (let i = 0; i < mayBeOthers.length; i++) {
-      this.begin(mayBeOthers[i]!);
+      const child = mayBeOthers[i]!;
+      this.begin(child);
+      if (asks.siblings && child.element !== undefined && countsForThoseAfter(child.allClasses)) {
+        return false;
+      }
     }
     if (isList(node)) {
       markItems(mayBeOthers);
@@ -1144,7 +1174,7 @@ export class Flow implements GrowingBox {
         start += 1;
       }
       let end = 0;
-      while (end < shorter - start && isSame(placed.at(-1 - end)!, next.at(-1 - end)!)) {
+      while (end < shorter - start && isSame(placed[placed.length - 1 - end]!, next[next.length - 1 - end]!)) {
         end += 1;
       }
       if (start + end < placed.length || start + end < next.length) {
@@ -1207,34 +1237,45 @@ export class Flow implements GrowingBox {
 
   /** Tell each child which of the places it has that some style selects by, and what stands before it. */
   private markPlaces(shown: readonly NativeNode[], childNodes: readonly NativeNode[]): void {
-    if (!asks.siblings) {
-      this.markOwnPlaces(shown, childNodes, (child, own) => child.setPlaceClasses(own));
-      return;
-    }
-    this.marking = true;
+    const { siblings } = asks;
+    const asksPlaces = wantedPlaces().wanted.length > 0;
+    const types = asksPlaces ? typesOf(shown) : undefined;
+    const allFar = asksPlaces ? farIn(childNodes) : 0;
+    /** How many rows that are not made come before the child, and how far `childNodes` was gone through for that. */
+    let far = 0;
+    let at = 0;
+    /** The classes that those before it give it: the one right before, and all of them. */
     let next = '';
-    const every = new Set<string>();
-    this.markOwnPlaces(shown, childNodes, (child, own) => {
-      child.setPlaceClasses([own, next, ...every].filter((name) => name !== '').join(' '));
-      // With the classes it has just been given: in `.a + .b + .c` the third asks for them.
-      this.begin(child);
-      const given = classesForThoseAfter(child.allClasses);
-      next = given.next;
-      if (given.every !== '') {
-        every.add(given.every);
-      }
-    });
-    this.marking = false;
-  }
+    let every = '';
+    let everyOne: string[] | undefined;
 
-  /** The places alone: `:first-child` and the like. `give` has each child in turn, with the classes for its own. */
-  private markOwnPlaces(shown: readonly NativeNode[], childNodes: readonly NativeNode[], give: (child: NativeNode, classes: string) => void): void {
-    const far = farBefore(childNodes);
-    const types = typesOf(shown);
-    for (let index = 0; index < shown.length; index += 1) {
+    this.marking = siblings;
+    for (let index = 0; index < shown.length; index++) {
       const child = shown[index]!;
-      give(child, placeClassesOf(index, shown, far?.get(child), far?.get(undefined), types));
+      while (far < allFar && childNodes[at - 1] !== child) {
+        far += childNodes[at]!.gap?.count ?? 0;
+        at += 1;
+      }
+      let classes = asksPlaces ? placedAs(child, index, shown.length, far, allFar, types) : '';
+      if (next !== '') {
+        classes = classes === '' ? next : `${classes} ${next}`;
+      }
+      if (every !== '') {
+        classes = classes === '' ? every : `${classes} ${every}`;
+      }
+      child.setPlaceClasses(classes);
+      if (siblings) {
+        // With the classes it has just been given: in `.a + .b + .c` the third asks for them.
+        this.begin(child);
+        const given = classesForThoseAfter(child.allClasses);
+        next = given.next;
+        if (given.every !== '' && everyOne?.includes(given.every) !== true) {
+          (everyOne ??= []).push(given.every);
+          every = everyOne.join(' ');
+        }
+      }
     }
+    this.marking = false;
   }
 }
 
@@ -1292,20 +1333,18 @@ function putAllIn(parent: ElementRef, placed: readonly Placed[], behind: Element
 }
 
 /**
- * How many rows that are not made are before each child (`far-rows.ts`), and under `undefined`, how many there are. A row
- * has its place among all of them: the hundredth is `:nth-child(even)` although it is the third that was made.
+ * How many rows there are among `children` that are not made (`far-rows.ts`). A row has its place among all of them: the
+ * hundredth is `:nth-child(even)` although it is the third that was made.
  */
-function farBefore(children: readonly NativeNode[]): ReadonlyMap<NativeNode | undefined, number> | undefined {
-  if (!children.some(({ gap }) => gap !== undefined)) {
-    return undefined;
-  }
-  const before = new Map<NativeNode | undefined, number>();
+function farIn(children: readonly NativeNode[]): number {
   let count = 0;
-  for (const child of children) {
-    count += child.gap?.count ?? 0;
-    before.set(child, count);
+  for (let i = 0; i < children.length; i++) {
+    const { gap } = children[i]!;
+    if (gap !== undefined) {
+      count += gap.count;
+    }
   }
-  return before.set(undefined, count);
+  return count;
 }
 
 /**
@@ -1545,13 +1584,37 @@ interface WantedPlace {
   readonly start: number;
 }
 
-let read: { readonly places: readonly string[]; readonly wanted: readonly WantedPlace[]; readonly hasTypes: boolean; readonly hasLast: boolean } | undefined;
+/** All of them, and what was found by them. */
+interface WantedPlaces {
+  readonly places: readonly string[];
+  readonly wanted: readonly WantedPlace[];
+  readonly hasTypes: boolean;
+  readonly hasLast: boolean;
+  readonly hasEmpty: boolean;
+  /**
+   * The classes of the places that were asked for. Most boxes have a few children, and a page has thousands of them, so these are the
+   * same ones again and again: that of the third is at 2, and where some rule counts from the end, of the third of five at `5 * SMALL + 2`.
+   */
+  readonly known: (string | undefined)[];
+}
 
-function wantedPlaces(): NonNullable<typeof read> {
+/** A box with no more children than this has its places among the `known` ones, whatever counts there. */
+const SMALL = 16;
+
+let read: WantedPlaces | undefined;
+
+function wantedPlaces(): WantedPlaces {
   const places = selectedPlaces();
   if (read?.places !== places) {
     const wanted = places.map(readPlace);
-    read = { places, wanted, hasTypes: wanted.some(({ isOfType }) => isOfType), hasLast: wanted.some(({ isFromEnd, isOnly }) => isFromEnd || isOnly) };
+    read = {
+      places,
+      wanted,
+      hasTypes: wanted.some(({ isOfType }) => isOfType),
+      hasLast: wanted.some(({ isFromEnd, isOnly }) => isFromEnd || isOnly),
+      hasEmpty: wanted.some((place) => place.isEmpty),
+      known: new Array<string | undefined>((SMALL + 1) * SMALL).fill(undefined),
+    };
   }
   return read!;
 }
@@ -1577,8 +1640,9 @@ interface OfTypes {
   readonly counts: ReadonlyMap<string, number>;
 }
 
+/** Undefined if they are all of one tag too: then each is as many of its tag as it is of all. */
 function typesOf(all: readonly NativeNode[]): OfTypes | undefined {
-  if (!wantedPlaces().hasTypes) {
+  if (!wantedPlaces().hasTypes || isOneTag(all)) {
     return undefined;
   }
   const counts = new Map<string, number>();
@@ -1590,20 +1654,46 @@ function typesOf(all: readonly NativeNode[]): OfTypes | undefined {
   return { at, counts };
 }
 
-/**
- * The classes for where the one at `index` of `all` stands among them, as far as some style asks for it. `farBefore` more
- * are before it that are not made, of `far`. The rows of a list are of one tag.
- */
-export function placeClassesOf(index: number, all: readonly NativeNode[], farBefore = 0, far = 0, types = typesOf(all)): string {
-  const node = all[index]!;
+function isOneTag(all: readonly NativeNode[]): boolean {
+  for (let i = 1; i < all.length; i++) {
+    if (all[i]!.localName !== all[0]!.localName) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The classes for where the one at `index` of `all` stands among them, as far as some style asks for it. */
+export function placeClassesOf(index: number, all: readonly NativeNode[]): string {
+  return placedAs(all[index]!, index, all.length, 0, 0, typesOf(all));
+}
+
+/** The same for one of `count` that are made, where `farBefore` more are before it that are not, of `far`. The rows of a list are of one tag. */
+function placedAs(node: NativeNode, index: number, count: number, farBefore: number, far: number, types: OfTypes | undefined): string {
   return types === undefined
-    ? classesOfPlace(node, index + farBefore, all.length + far)
-    : classesOfPlace(node, index + farBefore, all.length + far, types.at[index]! + farBefore, types.counts.get(node.localName)! + far);
+    ? classesOfPlace(node, index + farBefore, count + far)
+    : classesOfPlace(node, index + farBefore, count + far, types.at[index]! + farBefore, types.counts.get(node.localName)! + far);
 }
 
 /** The same for one that is the `at`-th of `count`, and of its own tag the `typeAt`-th of `typeCount`. */
 function classesOfPlace(node: NativeNode, at: number, count: number, typeAt = at, typeCount = count): string {
-  const { wanted } = wantedPlaces();
+  const { wanted, hasLast, hasEmpty, known } = wantedPlaces();
+  if (hasEmpty || typeAt !== at || typeCount !== count || (hasLast && count > SMALL)) {
+    return findPlaces(wanted, node, at, count, typeAt, typeCount);
+  }
+  const key = hasLast ? count * SMALL + at : at;
+  const found = known[key];
+  if (found !== undefined) {
+    return found;
+  }
+  const classes = findPlaces(wanted, node, at, count, typeAt, typeCount);
+  if (key < known.length) {
+    known[key] = classes;
+  }
+  return classes;
+}
+
+function findPlaces(wanted: readonly WantedPlace[], node: NativeNode, at: number, count: number, typeAt: number, typeCount: number): string {
   let classes = '';
   for (let i = 0; i < wanted.length; i += 1) {
     const place = wanted[i]!;

@@ -1163,6 +1163,11 @@ export function classesForThoseAfter(classes: string): ForThoseAfter {
   return found;
 }
 
+/** Whether an element with these classes gives those after it any. */
+export function countsForThoseAfter(classes: string): boolean {
+  return classesForThoseAfter(classes) !== NOTHING_AFTER;
+}
+
 /** Whether an element whose classes were `before` and are `now` gives those after it other ones. */
 export function tellsThoseAfter(before: string, now: string): boolean {
   const had = classesForThoseAfter(before);

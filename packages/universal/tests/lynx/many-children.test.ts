@@ -23,6 +23,9 @@ const STYLES = {
   'a flexbox': '.box { display: flex; flex-direction: column } .gone { display: none } .line { display: inline } li:nth-last-child(2) { color: red }',
   'a list with places by tag': 'li:nth-of-type(2n) { color: red } .gone { display: none }',
   'a list with siblings that count': '.wide + li { color: red } .gone ~ li { color: blue }',
+  'a list where siblings count at times': '.over + li { color: red } .gone { display: none } li:nth-child(3n) { color: green } li:first-child { color: blue }',
+  'a list where the place counts for the next': 'li:nth-child(25) + li { color: red } .line { display: inline }',
+  'a list where the last of its tag counts': 'li:last-of-type { color: red } .over { position: absolute }',
 };
 
 /** The same numbers in each run. */
@@ -107,27 +110,78 @@ describe('a box of many boxes', () => {
     expect(shown(item)).toContain('on--marker');
   });
 
-  it('looks at the row that comes, and not at the hundreds there are', async () => {
-    const list = html('ul', {}, styled('li:nth-child(2n) { color: red }'));
-    const add = (index: number) => {
+  // The last three are for other parts of the app. One such rule had every list of it look at all of its rows for each one that came.
+  const LONG = {
+    'places that count': 'li:nth-child(2n) { color: red }',
+    'a field that has something after it': 'input:checked + .chip { color: red }',
+    'a class that has something after it': '.action ~ .note { color: red } li:nth-child(2n) { color: red }',
+    'places by tag': 'p:first-of-type { color: red }',
+  };
+  for (const [name, css] of Object.entries(LONG)) {
+    it(`looks at the row that comes, and not at the hundreds there are: ${name}`, async () => {
+      const list = html('ul', {}, styled(css));
+      const add = (index: number) => {
+        const row = html('li', {}, list);
+        row.appendChild(nativeText(`${index}`));
+        return row;
+      };
+      for (let index = 0; index < 400; index += 1) {
+        add(index);
+      }
+      flushPage();
+      await new Promise((resolve) => { setTimeout(resolve, 60); });
+      list.flow!.update();
+      flushPage();
+
+      // To see how a child stands, its own style is asked for.
+      const asked = spyOn(Map.prototype, 'get');
+      const row = add(400);
+      flushPage();
+      const looks = asked.mock.calls.filter(([key]) => key === 'style').length;
+      asked.mockRestore();
+      expect(looks).toBeLessThan(20);
+      expect((list.outerElement as unknown as Shown).children.at(-1)).toBe(row.outerElement as unknown as Shown);
+      expect((list.outerElement as unknown as Shown).children).toHaveLength(401);
+    });
+  }
+
+  it('looks at all of them again once one of them counts for the next', () => {
+    const list = html('ul', {}, styled('.on + li { color: red } .over ~ li { color: blue }'));
+    const rows = Array.from({ length: 20 }, (_, index) => {
       const row = html('li', {}, list);
       row.appendChild(nativeText(`${index}`));
       return row;
-    };
-    for (let index = 0; index < 400; index += 1) {
-      add(index);
+    });
+    flushPage();
+    const marked = () => list.childNodes.flatMap((row, index) => (/aw-next-\d/.test((row.outerElement as unknown as Shown).classes!) ? [index] : []));
+    expect(marked()).toEqual([]);
+
+    // A new one that does, one that comes to, and one that does no more.
+    const on = NativeNode.element('li', 0);
+    on.className = 'on';
+    list.insertBefore(on, rows[5]!);
+    flushPage();
+    expect(marked()).toEqual([6]);
+    rows[10]!.className = 'on';
+    flushPage();
+    expect(marked()).toEqual([6, 12]);
+    on.remove();
+    flushPage();
+    expect(marked()).toEqual([11]);
+    rows[10]!.className = '';
+    rows[17]!.className = 'over';
+    flushPage();
+    expect(marked()).toEqual([18, 19]);
+
+    // Such a one has nothing of it any more in a list where nobody counts.
+    const other = html('ul', {}, list.parentNode!);
+    for (let index = 0; index < 20; index += 1) {
+      html('li', {}, other).appendChild(nativeText(`${index}`));
     }
     flushPage();
-    await new Promise((resolve) => { setTimeout(resolve, 60); });
-    list.flow!.update();
+    other.insertBefore(rows[19]!, other.childNodes[3]!);
     flushPage();
-
-    const asked = spyOn(NativeNode.prototype, 'getAttribute');
-    const row = add(400);
-    flushPage();
-    expect(asked.mock.calls.length).toBeLessThan(60);
-    asked.mockRestore();
-    expect((list.outerElement as unknown as Shown).children.at(-1)).toBe(row.outerElement as unknown as Shown);
-    expect((list.outerElement as unknown as Shown).children).toHaveLength(401);
+    expect((other.outerElement as unknown as Shown).children[3]).toBe(rows[19]!.outerElement as unknown as Shown);
+    expect((rows[19]!.outerElement as unknown as Shown).classes).not.toContain('aw-next');
   });
 });
