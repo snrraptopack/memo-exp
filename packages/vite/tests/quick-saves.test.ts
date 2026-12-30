@@ -114,10 +114,13 @@ it('shows a dev server every save, however soon after another', async () => {
 
     // Each is written as soon as the one before it was passed on, when the watcher tells of no other change yet.
     for (let turn = 1; turn <= 12; turn++) {
-      const next = told.promise;
-      await writeFile(app, component(`Save ${turn}`));
-      await Promise.race([next, quiet().then(quiet)]);
-      expect(shown).toBe(component(`Save ${turn}`));
+      const saved = component(`Save ${turn}`);
+      await writeFile(app, saved);
+
+      // One save can be told of twice, so what is shown counts, and not that something was told.
+      const late = setTimeout(() => told.reject(new Error(`Not shown: ${saved}. Shown: ${shown}`)), 3_000);
+      while (shown !== saved) await told.promise;
+      clearTimeout(late);
     }
   } finally {
     await server.close();
