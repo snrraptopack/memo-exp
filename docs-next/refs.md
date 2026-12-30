@@ -11,13 +11,9 @@ Declare a variable, and pass it to the element's `ref` attribute:
 export function Comment() {
   let input!: HTMLInputElement;
 
-  function startReply() {
-    input.focus();
-  }
-
   return (
     <section>
-      <button onClick=startReply>"Reply"</button>
+      <button @click={input.focus()}>"Reply"</button>
       <input ref=input placeholder="Write a reply" />
     </section>
   );
@@ -40,13 +36,9 @@ export function Details() {
   let open = false;
   let panel: HTMLElement | undefined;
 
-  function toggle() {
-    open = !open;
-  }
-
   return (
     <section>
-      <button onClick=toggle>"Toggle"</button>
+      <button @click={open = !open}>"Toggle"</button>
       <p>panel === undefined ? "Panel is closed" : "Panel is open"</p>
       if (open) {
         <div ref=panel>"Details go here"</div>
@@ -77,14 +69,10 @@ export function Sparkline() {
     }
   });
 
-  function addPoint() {
-    points.push(8);
-  }
-
   return (
     <section>
       <canvas ref=canvas width="200" height="40" />
-      <button onClick=addPoint>"Add point"</button>
+      <button @click={points.push(8)}>"Add point"</button>
     </section>
   );
 }
@@ -106,9 +94,7 @@ export function LoginForm() {
   const fields: Record<string, HTMLInputElement> = {};
   let error = '';
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-
+  function submit() {
     if (fields.email.value === '') {
       error = 'Enter your email.';
       fields.email.focus();
@@ -125,7 +111,7 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit=submit>
+    <form @submit.prevent=submit>
       <input ref={fields.email} type="email" />
       <input ref={fields.password} type="password" />
       <p>error</p>
@@ -160,7 +146,7 @@ export function SearchField() {
   return (
     <section>
       <input aria-label="Search" ref={[input, fields.search, observe]} />
-      <button type="button" onClick={() => input?.focus()}>"Focus search"</button>
+      <button type="button" @click={input?.focus()}>"Focus search"</button>
     </section>
   );
 }
@@ -192,13 +178,9 @@ export function MeasuredPanel() {
     };
   }
 
-  function toggle() {
-    open = !open;
-  }
-
   return (
     <section>
-      <button onClick=toggle>"Toggle panel"</button>
+      <button @click={open = !open}>"Toggle panel"</button>
       if (open) {
         <div ref=observePanel>"Panel width: {width}px"</div>
       }
@@ -272,14 +254,10 @@ import { TextField } from './TextField.auwla';
 export function Signup() {
   let nameInput!: HTMLInputElement;
 
-  function fillExample() {
-    nameInput.value = 'Ama Mensah';
-  }
-
   return (
     <section>
       <TextField label="Name" ref=nameInput />
-      <button onClick=fillExample>"Use example"</button>
+      <button @click={nameInput.value = 'Ama Mensah'}>"Use example"</button>
     </section>
   );
 }

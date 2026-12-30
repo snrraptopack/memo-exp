@@ -50,7 +50,7 @@ element to the page.
 | --- | --- |
 | String | `type="email"` |
 | String with values | `class="card {size}"` |
-| One name | `onClick=save` |
+| One name | `@click=save` |
 | Parentheses | `disabled=(count === 0)` |
 | Braces | `data-id={item.id}` |
 

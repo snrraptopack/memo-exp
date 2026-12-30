@@ -87,8 +87,8 @@ The compiler gives the browser a `joinChat` import in `#server-functions`.
 Calling `joinChat('lobby')` starts a WebSocket connection to the server and
 selects the `['chat', 'lobby']` room. `room.ready` resolves with the initial
 snapshot. This component renders snapshots and broadcasts through one
-`onMessage` handler. Pass `send` to `$forms` so the form reads the fields,
-tracks the pending acknowledgement, and shows submission errors.
+`onMessage` handler. Pass `send` to `$forms` so the form tracks the pending
+acknowledgement and shows submission errors, and bind the input with `bind=text`.
 
 ```auwla
 // src/Chat.auwla
@@ -98,7 +98,7 @@ export function Chat() {
   const lines: string[] = [];
   const room = joinChat('lobby');
   const connection = $track(room);
-  let formElement: HTMLFormElement | undefined;
+  let text = '';
 
   room.onMessage((event) => {
     if (typeof event === 'string') {
@@ -112,15 +112,14 @@ export function Chat() {
     room.close();
   });
 
-  async function send(fields: FormData) {
-    const text = String(fields.get('text') ?? '');
+  async function send() {
     const reply = await room.send(text);
 
     if (typeof reply !== 'string') {
       throw new Error(reply.error);
     }
 
-    formElement?.reset();
+    text = '';
   }
 
   const form = $forms(send);
@@ -133,8 +132,8 @@ export function Chat() {
           <li key=index>line</li>
         }
       </ul>
-      <form ref=formElement onSubmit={form.submit}>
-        <input name="text" />
+      <form @submit={form.submit}>
+        <input name="text" bind=text />
         <button type="submit" disabled=(form.pending || connection.status !== 'open')>
           form.pending ? 'Sending…' : 'Send'
         </button>

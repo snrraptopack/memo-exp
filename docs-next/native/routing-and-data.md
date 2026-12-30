@@ -71,8 +71,17 @@ export default defineNative({
 Prefer loading the initial screen's data with a server function or `$fetch` inside a `<Group>` so users immediately see your app chrome, loading state, and an offline retry button — and reserve `$routed` on `/` for fast gatekeepers like auth redirects:
 
 ```tsx
-import { Group } from '@auwla/data';
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
 import { listMessages } from '#server-functions/chat';
+
+function Failed({ retry }: ErrorPolicyComponentProps) {
+  return (
+    <div>
+      <p>"Could not reach the server."</p>
+      <button @click=retry>"Try again"</button>
+    </div>
+  );
+}
 
 export function HomePage() {
   const messages = listMessages();
@@ -81,21 +90,12 @@ export function HomePage() {
     <main class="page">
       <header><h1>"Inbox"</h1></header>
 
-      <Group>
-        <section>
-          for (const msg of messages.data ?? []) {
+      <Group pending={() => <p class="muted">"Loading messages…"</p>} error=Failed>
+        <section suspend>
+          for (const msg of messages) {
             <article key={msg.id}>msg.text</article>
           }
         </section>
-
-        <slot name="pending">
-          <p class="muted">"Loading messages…"</p>
-        </slot>
-
-        <slot name="error" let:error>
-          <p>"Could not reach the server."</p>
-          <button @click={() => messages.refresh()}>"Try again"</button>
-        </slot>
       </Group>
     </main>
   );

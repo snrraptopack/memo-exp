@@ -39,7 +39,9 @@ if (drawerOpen) {
   .closing {
     animation: drawer-out 180ms ease forwards;
   }
+</style>
 
+<style global>
   @keyframes drawer-out {
     to {
       opacity: 0;
@@ -266,7 +268,7 @@ pages:
 ```auwla
 for (const page of group.pages) {
   <li>
-    <a route-to=page.path>
+    <a href={page.path}>
       if (current === page.path) {
         <span class="current-mark" aria-hidden="true" />
       }
@@ -323,8 +325,8 @@ export function Catalog({ items }: { items: Item[] }) {
   return (
     <section>
       <div class="tabs">
-        <button type="button" onClick=(() => selectCategory('All'))>"All"</button>
-        <button type="button" onClick=(() => selectCategory('Ceramics'))>"Ceramics"</button>
+        <button type="button" @click={selectCategory('All')}>"All"</button>
+        <button type="button" @click={selectCategory('Ceramics')}>"Ceramics"</button>
       </div>
       <Transition name="catalog-grid">
         <div class="grid">

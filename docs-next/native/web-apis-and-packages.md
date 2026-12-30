@@ -51,7 +51,7 @@ export function AutoSizedChart({ values }: { values: number[] }) {
   return (
     <div class="chart" ref=box>
       for (const [i, value] of values.entries()) {
-        <span key=i style={{ width: `${(width * value) / 100}px` }} />
+        <span key=i style="width: {(width * value) / 100}px" />
       }
     </div>
   );

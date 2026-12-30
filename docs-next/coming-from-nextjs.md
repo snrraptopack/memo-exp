@@ -16,6 +16,8 @@ reloading data after every change. Use this page as a map while you port.
 | `useEffect` for a listener on `window`, or a timer that follows a value | `$effect(() => { …; return cleanup; })` | [Effects](./effects.md#cleaning-up) |
 | `useEffect` that waits for a flag a click sets | do it in the click's handler | [You might not need an effect](./you-might-not-need-an-effect.md#answer-something-a-person-did) |
 | `useRef` | `ref=element` | [Refs](./refs.md) |
+| Controlled inputs (`value` + `onChange`) | `bind=value` | [Two-way bindings](./bind.md) |
+| `event.preventDefault()`, debounced / click-outside handlers | `@submit.prevent`, `@input.debounce(300)`, `@click.outside` | [Event modifiers](./event-modifiers.md) |
 | `app/` folders and layouts | `route="/path"` on a component; a route inside a route is nested | [Routing](./routing.md) |
 | `<Link href>` | `<a route-to="/path">`, checked when you build | [Routing](./routing.md) |
 | `router.push`, `router.replace`, `window.location` | `navigate(path, { params, query, replace })` | [Routing](./routing.md#navigating-from-code) |
@@ -45,7 +47,7 @@ navigate('/dashboard', { replace: true });
 ```
 
 `window.location` reloads the whole app. Links are `<a route-to="/path">`, not a
-button that navigates in `onClick`. See [Navigating from code](./routing.md#navigating-from-code).
+button that navigates in `@click`. See [Navigating from code](./routing.md#navigating-from-code).
 
 ## Call your server through server functions
 

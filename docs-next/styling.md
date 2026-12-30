@@ -60,11 +60,11 @@ components:
 ```tsx
 // Buttons.auwla
 export function SaveButton({ onSave }) {
-  return <button class="button primary" onClick=onSave>"Save"</button>;
+  return <button class="button primary" @click=onSave>"Save"</button>;
 }
 
 export function CancelButton({ onCancel }) {
-  return <button class="button" onClick=onCancel>"Cancel"</button>;
+  return <button class="button" @click=onCancel>"Cancel"</button>;
 }
 
 <style>
@@ -147,13 +147,9 @@ Here the button changes a class on the card. The stylesheet sets both sizes.
 export function ProfileCard() {
   let expanded = false;
 
-  function toggle() {
-    expanded = !expanded;
-  }
-
   return (
     <section class={expanded ? 'profile-card expanded' : 'profile-card'}>
-      <button onClick=toggle aria-expanded=expanded>"Toggle details"</button>
+      <button @click={expanded = !expanded} aria-expanded=expanded>"Toggle details"</button>
       if (expanded) {
         <p>"Email and preferences"</p>
       }

@@ -32,7 +32,7 @@ export function SignInForm() {
   });
 
   return (
-    <form @submit.prevent={form.submit}>
+    <form @submit={form.submit}>
       <label>
         "Email"
         <input
@@ -59,7 +59,7 @@ export function SignInForm() {
         <textarea class="bio" placeholder="A short note…" bind=bio />
       </label>
 
-      <button type="submit" disabled={form.pending} @click.cooldown(500)>
+      <button type="submit" disabled={form.pending}>
         "Sign in"
       </button>
     </form>
@@ -183,7 +183,7 @@ export function ComposeSheet() {
 
   return (
     <div>
-      <button @click={() => sheet?.showModal()}>"New note"</button>
+      <button @click={sheet?.showModal()}>"New note"</button>
 
       <dialog ref=sheet class="sheet" aria-label="New note" closedby="any">
         <form method="dialog">
@@ -229,12 +229,17 @@ export function ComposeSheet() {
 export function ActionMenu({ onArchive }: { onArchive: () => void }) {
   let open = false;
 
+  function archive() {
+    open = false;
+    onArchive();
+  }
+
   return (
     <div class="menu-wrap">
       <button @click={open = !open}>"More"</button>
       if (open) {
         <div class="menu" @click.outside={open = false}>
-          <button @click={open = false; onArchive()}>"Archive"</button>
+          <button @click=archive>"Archive"</button>
         </div>
       }
     </div>
@@ -265,7 +270,7 @@ export function SwipeRow({ text, onDone }: { text: string; onDone: () => void })
     pointerId = e.pointerId;
     startX = e.clientX;
     dx = 0;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    row!.setPointerCapture(e.pointerId);
   }
 
   function move(e: PointerEvent) {

@@ -164,7 +164,7 @@ export function SearchPage() {
   return (
     <section>
       <h1>"Results for {query}"</h1>
-      <button onClick=(() => searchFor('waakye'))>"Search waakye"</button>
+      <button @click={searchFor('waakye')}>"Search waakye"</button>
     </section>
   );
 }
@@ -189,12 +189,17 @@ export function Orders() {
   const page = Number(route.query.get('page') ?? '1');
   const orders = getOrders(page, search);
 
-  function searchFor(event: InputEvent) {
-    const value = (event.currentTarget as HTMLInputElement).value;
+  function searchFor(value: string) {
     navigate('/orders', { query: value ? { search: value } : {}, replace: true });
   }
 
-  return <input type="search" value=search onInput=searchFor />;
+  return (
+    <input
+      type="search"
+      value=search
+      @input.debounce(200)={searchFor($event.currentTarget.value)}
+    />
+  );
 }
 ```
 
@@ -228,7 +233,7 @@ function Checkout() {
     navigate('/orders/:id', { params: { id: 'A17' } });
   }
 
-  return <button onClick=pay>"Pay now"</button>;
+  return <button @click=pay>"Pay now"</button>;
 }
 ```
 
@@ -496,10 +501,6 @@ import { blockNavigation } from '@auwla/router';
 function EditPage() {
   let dirty = false;
 
-  function markDirty() {
-    dirty = true;
-  }
-
   const stopBlocking = blockNavigation(() => {
     if (dirty) {
       return false;
@@ -510,7 +511,7 @@ function EditPage() {
 
   return (
     <section>
-      <textarea onInput=markDirty />
+      <textarea @input={dirty = true} />
       <a route-to="/">"Leave"</a>
     </section>
   );

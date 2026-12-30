@@ -149,7 +149,7 @@ function Failed({ error, retry }: ErrorPolicyComponentProps) {
   return (
     <div class="error">
       <p>"Couldn't load the weather: {error.message}"</p>
-      <button onClick=retry>"Try again"</button>
+      <button @click=retry>"Try again"</button>
     </div>
   );
 }
@@ -181,16 +181,12 @@ export function UserCard() {
   let id = 1;
   const user = $fetch<User>(`/api/users/${id}`);
 
-  function next() {
-    id++;
-  }
-
   return (
     <section>
       <Group pending={() => <p role="status">"Loading…"</p>}>
         <h2>user.name</h2>
       </Group>
-      <button onClick=next>"Next user"</button>
+      <button @click={id++}>"Next user"</button>
     </section>
   );
 }
@@ -206,13 +202,9 @@ export function Orders() {
   let customerId: number | null = null;
   const orders = $fetch<Order[]>(customerId === null ? null : `/api/orders?customer=${customerId}`);
 
-  function choose() {
-    customerId = 7;
-  }
-
   return (
     <section>
-      <button onClick=choose>"Show orders for customer 7"</button>
+      <button @click={customerId = 7}>"Show orders for customer 7"</button>
       if (orders === null) {
         <p>"Pick a customer."</p>
       } else {
@@ -255,16 +247,12 @@ type Story = { id: number; title: string; votes: number };
 export function Stories() {
   const stories = $fetch<Story[]>('/api/stories');
 
-  function upvote(story: Story) {
-    story.votes++;
-  }
-
   return (
     <ul>
       for (const story of stories) {
         <li key={story.id}>
           "{story.title} ({story.votes})"
-          <button onClick=(() => upvote(story))>"▲"</button>
+          <button @click={story.votes++}>"▲"</button>
         </li>
       }
     </ul>
@@ -284,15 +272,11 @@ export function Rates() {
   const rates = $fetch<{ usd: number }>('/api/rates');
   const request = $track(rates);
 
-  function reload() {
-    request.refresh();
-  }
-
   return (
     <Group pending={() => <p role="status">"Loading…"</p>}>
       <section>
         <p>"1 USD = {rates.usd} GHS"</p>
-        <button onClick=reload disabled={request.refreshing}>
+        <button @click={request.refresh()} disabled={request.refreshing}>
           request.refreshing ? "Updating…" : "Update"
         </button>
       </section>
@@ -391,7 +375,7 @@ export function Todos() {
           <li key={todo.id}>todo.title</li>
         }
       </ul>
-      <button onClick=add disabled=saving>saving ? "Saving…" : "Add todo"</button>
+      <button @click=add disabled=saving>saving ? "Saving…" : "Add todo"</button>
     </section>
   );
 }
@@ -415,12 +399,8 @@ export function Contact() {
     });
   });
 
-  function send(event: SubmitEvent) {
-    form.submit(event);
-  }
-
   return (
-    <form onSubmit=send>
+    <form @submit={form.submit}>
       <label>
         "Message"
         <textarea name="message" required />
@@ -525,7 +505,7 @@ export function LikeButton({ postId }: { postId: number }) {
   return (
     <Group pending={() => <p role="status">"Loading likes…"</p>}>
       <div suspend>
-        <button onClick=handleClick disabled=saving>"Like ({post.likes})"</button>
+        <button @click=handleClick disabled=saving>"Like ({post.likes})"</button>
         if (failure) {
           <p role="alert">failure</p>
         }

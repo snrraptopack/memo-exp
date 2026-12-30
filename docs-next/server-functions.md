@@ -59,10 +59,6 @@ export function App() {
     return addNote(String(fields.get('text') ?? ''));
   });
 
-  function save(event: SubmitEvent) {
-    form.submit(event);
-  }
-
   return (
     <main>
       <h1>"Notes"</h1>
@@ -75,7 +71,7 @@ export function App() {
         </ul>
       </Group>
 
-      <form onSubmit=save>
+      <form @submit={form.submit}>
         <input name="text" placeholder="New note" />
         <button type="submit" disabled={form.pending}>"Add"</button>
       </form>
@@ -269,7 +265,7 @@ export function VoiceNote({ roomId }: { roomId: string }) {
   }
 
   return (
-    <button disabled=uploading onClick={() => saveClip(new Blob(['...'], { type: 'audio/webm' }), 1200)}>
+    <button disabled=uploading @click={saveClip(new Blob(['...'], { type: 'audio/webm' }), 1200)}>
       uploading ? "Uploading…" : "Send voice note"
     </button>
   );

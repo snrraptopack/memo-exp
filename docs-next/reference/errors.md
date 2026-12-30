@@ -185,10 +185,10 @@ time the component appears. Send it when something happens instead.
 ```tsx
 // Not like this
 saveDraft(draft);
-return <button>Save</button>;
+return <button>"Save"</button>;
 
 // Like this
-return <button onClick={() => saveDraft(draft)}>Save</button>;
+return <button @click={saveDraft(draft)}>"Save"</button>;
 ```
 
 ## `<head>`
@@ -1156,10 +1156,10 @@ Add the `}` after the block's last child.
 
 ```auwla
 // Not like this
-onClick=(() => save()
+disabled=(count === 0
 
 // Like this
-onClick=(() => save())
+disabled=(count === 0)
 ```
 
 ### JPX1009

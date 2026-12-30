@@ -46,7 +46,7 @@ export function ShareButton({ url }: { url: string }) {
   return (
     <div>
       if (canShare) {
-        <button @click={() => void navigator.share({ title: 'Check this out', url })}>
+        <button @click={void navigator.share({ title: 'Check this out', url })}>
           "Share"
         </button>
       }
@@ -270,7 +270,7 @@ export function LocationBlocked() {
     <section>
       <p>"Location access is turned off for this app."</p>
       if (canOpenSettings()) {
-        <button @click={() => void openSettings()}>"Open app settings"</button>
+        <button @click={void openSettings()}>"Open app settings"</button>
       }
     </section>
   );

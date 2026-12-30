@@ -13,23 +13,15 @@ opens:
 function Feedback() {
   let votes = 0;
 
-  function vote() {
-    votes++;
-  }
-
-  return <button onClick=vote>"Helpful ({votes})"</button>;
+  return <button @click={votes++}>"Helpful ({votes})"</button>;
 }
 
 export function Help() {
   let open = true;
 
-  function toggle() {
-    open = !open;
-  }
-
   return (
     <section>
-      <button onClick=toggle>open ? "Hide" : "Show"</button>
+      <button @click={open = !open}>open ? "Hide" : "Show"</button>
       if (open) {
         <Feedback />
       }
@@ -158,17 +150,13 @@ type Song = { id: number; title: string };
 function SongRow({ song }: { song: Song }) {
   let liked = false;
 
-  function like() {
-    liked = true;
-  }
-
   return (
     <li>
       song.title
       if (liked) {
         " ♥"
       }
-      <button onClick=like>"Like"</button>
+      <button @click={liked = true}>"Like"</button>
     </li>
   );
 }
@@ -191,7 +179,7 @@ export function Playlist() {
           <SongRow key={song.id} song=song />
         }
       </ul>
-      <button onClick=shuffle>"Shuffle"</button>
+      <button @click=shuffle>"Shuffle"</button>
     </section>
   );
 }
@@ -228,18 +216,10 @@ export function Products() {
       return a.name.localeCompare(b.name);
     });
 
-  function toggleStock() {
-    onlyInStock = !onlyInStock;
-  }
-
-  function sortByPrice() {
-    sortBy = 'price';
-  }
-
   return (
     <section>
-      <button onClick=toggleStock>"In stock only"</button>
-      <button onClick=sortByPrice>"Sort by price"</button>
+      <button @click={onlyInStock = !onlyInStock}>"In stock only"</button>
+      <button @click={sortBy = 'price'}>"Sort by price"</button>
 
       if (shown.length === 0) {
         <p>"Nothing matches."</p>
@@ -273,14 +253,9 @@ what it shows changes:
 function Composer({ contact }: { contact: string }) {
   let draft = '';
 
-  function updateDraft(event: InputEvent) {
-    const input = event.currentTarget as HTMLInputElement;
-    draft = input.value;
-  }
-
   return (
     <div>
-      <input value=draft onInput=updateDraft />
+      <input bind=draft />
       <p>"To {contact}: {draft}"</p>
     </div>
   );
@@ -289,13 +264,9 @@ function Composer({ contact }: { contact: string }) {
 export function Messages() {
   let contact = 'Ama';
 
-  function switchToKofi() {
-    contact = 'Kofi';
-  }
-
   return (
     <section>
-      <button onClick=switchToKofi>"Message Kofi"</button>
+      <button @click={contact = 'Kofi'}>"Message Kofi"</button>
       <Composer key=contact contact=contact />
     </section>
   );

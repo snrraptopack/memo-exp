@@ -194,7 +194,7 @@ export function LoginPage() {
   });
 
   return (
-    <form onSubmit={form.submit}>
+    <form @submit={form.submit}>
       <input name="email" type="email" />
       <input name="password" type="password" />
       <button type="submit" disabled={form.pending}>"Sign in"</button>
