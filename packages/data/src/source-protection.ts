@@ -1,10 +1,12 @@
 import { isFetchResource, resourceController, fetchResourceUpdates } from './resource';
 import { isModuleSourceRef, resolveModuleSource } from './transparent-module';
+import { installLiveProtection } from './live-protocol';
 import { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from './live-diagnostics';
 
 /** Returns an idempotent release; source identity is the shared entry at call start. */
 export function protectLiveSources(input: unknown): (result?: unknown) => void {
   if (input === undefined) return () => {};
+  installLiveProtection();
   const values = Array.isArray(input) ? input : [input];
   const entries = new Set<NonNullable<ReturnType<typeof resourceController>['entry']>>();
   for (const value of values) {

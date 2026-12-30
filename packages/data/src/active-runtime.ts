@@ -7,7 +7,7 @@
  * before.
  */
 
-import { createStorage } from '@auwla/runtime';
+import { createStorage, currentBuildFrame, getActiveApplicationRuntime } from '@auwla/runtime';
 import { sourceOrigins } from './global-controllers';
 import {
   createCoreDataRuntime,
@@ -23,7 +23,7 @@ let activeOverride: CoreDataRuntime | null = null;
 let syncDataSlot: CoreDataRuntime | LazyDataRuntime | null = null;
 let defaultDataRuntime: CoreDataRuntime | undefined;
 let initializeRuntime: ((runtime: CoreDataRuntime) => void) | undefined;
-/** True once any source provider was registered outside a server-request data runtime. */
+/** True once any source provider was registered outside a server-request data runtime, or such a form made (`noteForm`). */
 let externalSourceRegistered = false;
 let creatingRequestDataRuntime = 0;
 const REQUEST_DATA = Symbol('auwla:request-data');
@@ -51,6 +51,16 @@ export function noteProviderRegistration(runtime: object): void {
     externalSourceRegistered = true;
     noteOrigins();
   }
+}
+
+/**
+ * Record a form, which no data runtime makes. One that a component makes while a server renders it is over with that
+ * request. Any other may outlive the pages that read it, such as a module's, and they have to let go of it.
+ */
+export function noteForm(): void {
+  if (currentBuildFrame() !== null && getActiveApplicationRuntime().state.environment.mode.startsWith('server')) return;
+  externalSourceRegistered = true;
+  noteOrigins();
 }
 
 /** A source may exist outside a request: in the browser's own data runtime, an override's or a standalone one's. */

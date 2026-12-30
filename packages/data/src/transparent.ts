@@ -1,7 +1,6 @@
 import { RequestError } from './errors';
 import { writeFetchResource } from './resource-writes';
-import { isReadResource } from './read-resource';
-import { isFormSource, notifyFormSource } from './forms';
+import { formAdapter, moduleSourceAdapter, readAdapter } from './resource-adapters';
 import {
   getActiveApplicationRuntime,
   getExtensionStore,
@@ -40,11 +39,7 @@ import type {
   ResourceSnapshot,
   TrackedValue,
 } from './types';
-import {
-  isModuleSourceRef,
-  resolveModuleSource,
-  type ModuleSourceRef,
-} from './transparent-module';
+import type { ModuleSourceRef } from './transparent-module';
 
 /**
  * Raised when imperative code reads a transparent value before first commit. `sources` are the
@@ -86,8 +81,8 @@ export function Group(_props: GroupProps): never {
 function resolveTarget<T>(
   value: ResolvedValue<T> | ModuleSourceRef,
 ): FetchResource<T> {
-  if (isModuleSourceRef(value)) {
-    return resolveModuleSource(value) as unknown as FetchResource<T>;
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
+    return moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<T>;
   }
   return value as unknown as FetchResource<T>;
 }
@@ -105,7 +100,8 @@ export function isResolvedSource(value: unknown): boolean {
   // Every read that may be a source is asked this, and most values are text and numbers.
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
   if (!knownSourceObjects.has(value)) return false;
-  return isModuleSourceRef(value) || (isFetchResource(value) && !isExplicitResource(value));
+  return (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value))
+    || (isFetchResource(value) && !isExplicitResource(value));
 }
 
 const isSource = isResolvedSource;
@@ -472,7 +468,7 @@ export function rebindResolvedValueFromFactory<T>(
   value: ResolvedValue<T> | ModuleSourceRef,
   factory: () => ResolvedValue<T>,
 ): void {
-  if (isModuleSourceRef(value)) {
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
     throw new TypeError('Module source references cannot adopt a local source');
   }
   rebindFetchResourceFrom(source(value), source(factory()));
@@ -503,8 +499,8 @@ export function tryResolvedValueSnapshot(
   read: SourceRead = 'payload',
 ): ResourceSnapshot<unknown> | undefined {
   if (typeof value !== 'object' || value === null || !knownSourceObjects.has(value)) return undefined;
-  if (isModuleSourceRef(value)) {
-    const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
+    const resource = moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);
     trackResourceReadWithSnapshot(resource, snapshot, read);
     return snapshot;
@@ -521,8 +517,8 @@ export function tryResolvedValueSnapshot(
  */
 export function readOrTrackSourceValue<T>(value: T, fields?: Fields): T {
   if (typeof value !== 'object' || value === null) return value;
-  if (isModuleSourceRef(value)) {
-    const resource = resolveModuleSource(value) as unknown as FetchResource<unknown>;
+  if (moduleSourceAdapter !== null && moduleSourceAdapter.isModuleSourceRef(value)) {
+    const resource = moduleSourceAdapter.resolveModuleSource(value) as unknown as FetchResource<unknown>;
     const snapshot = fetchResourcePayloadSnapshot(resource);
     trackResourceReadWithSnapshot(resource, snapshot, fields ?? 'payload');
     return unwrapSnapshot(value as unknown as ResolvedValue<T>, snapshot);
@@ -691,8 +687,8 @@ export function notifyResolvedValueMutation<T>(
   const before = tellingOfEdit;
   tellingOfEdit = true;
   try {
-    if (isFormSource(target)) notifyFormSource(target);
-    else if (isReadResource(target)) target.mutate(() => {});
+    if (formAdapter !== null && formAdapter.isFormSource(target)) formAdapter.notifyFormSource(target);
+    else if (readAdapter !== null && readAdapter.isReadResource(target)) target.mutate(() => {});
     else writeFetchResource(target, () => {}, true);
   } finally {
     tellingOfEdit = before;

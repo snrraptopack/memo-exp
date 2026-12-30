@@ -1,6 +1,7 @@
-export { createDataRuntime } from './client';
+export { createDataRuntime, createServerDataRuntime } from './client';
 export { serverFormAction } from './server-form-target';
-export { formIssueErrors, restoreServerForm, type ServerFormState } from './server-form-state';
+export { formIssueErrors } from './server-form-state';
+export { restoreServerForm, type ServerFormState } from './server-form-store';
 export {
   destructureSourceInputs,
   presentSourceValue,
@@ -31,9 +32,10 @@ export {
   finishSourceEvaluation,
   recordSourceWaiting,
 } from './source-readiness';
-export { askSource, captureCreatedSource, describeSourceValue, ownSourceFrame, retainSourceValue } from './source-scope';
+export { askSource, captureCreatedSource, ownSourceFrame, retainSourceValue } from './source-scope';
 export { ownedSourceEffect } from './source-effects';
 export { answerText } from './serialization';
+export { createSourceCompiledValue } from './source-compiled';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';
 export { createStreamingSource } from './streaming';
 export { createSocketConnection } from './socket';
@@ -46,10 +48,11 @@ export type { LiveJsonValue, LivePatchOperation } from './live-patch';
 export { protectLiveSources } from './source-protection';
 export { liveDiagnosticsEnabled, reportLiveDiagnostic, liveDiagnosticName } from './live-diagnostics';
 export { dataRuntimeWaits, followDataRuntimeSources, nextDataRuntimeSettlement } from './runtime-lifetime';
-export { Cancellation } from './request';
+export { Cancellation } from './request-exec';
 export { jsonLoss, type JsonLoss, type JsonLossOptions } from './json-loss';
 export { checkServerFunctionArguments } from './server-function-arguments';
 export { serverFunctionRequest } from './server-function-body';
+export { serverFunctionCallRequest } from './server-function-request';
 export {
   disposeFetchResource,
   isFetchResource,
@@ -68,7 +71,10 @@ export {
 export {
   createBodylessSource,
   createClientSource,
+} from './client-source';
+export {
   describeModuleSource,
+  describeSourceValue,
   followModuleSource,
   resolveModuleSource,
   sourceRef,

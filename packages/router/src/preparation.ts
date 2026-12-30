@@ -1,7 +1,9 @@
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
 import { applicationBasePrefix, getActiveRouteRuntime } from './active-runtime';
-import {installRoutePreparationRunner, installRouteModuleLoader, prepareRoutedMatches,
+import {installRouteModuleLoader} from './module-loader-slot';
+import {installRoutePreparationRunner, installRedirectPathResolver, prepareRoutedMatches,
   type RoutePreparationTransaction} from './preparation-capability';
+import {resolveRoutePath} from './path-build';
 import {prepareRouteModules} from './route-modules';
 import {awaitRouteWork} from './route-work';
 export {prepareRoutedMatches} from './preparation-capability';
@@ -482,6 +484,7 @@ export async function invokeServerRoutedPreparation(
 // Data preparation and public construction retain this capability.
 installRouteModuleLoader(prepareRouteModules);
 installRoutePreparationRunner(createRoutePreparationTransaction);
+installRedirectPathResolver(resolveRoutePath);
 
 interface RouterPreparationBridge {
   restoreState?(state: unknown): void;

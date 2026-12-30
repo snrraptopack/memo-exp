@@ -126,8 +126,14 @@ it('leaves an import that an app shows in its text as it is', () => {
   expect(nativeOf(shown)).toBe(shown);
   expect(nativeOf(`import '@auwla/runtime/hydrate';\nimport a from './a.png';\nexport { b } from "../b.svg";\nimport c from 'c';\n${shown}`))
     .toBe(`import a from "/app/./a.png";\nexport { b } from "/app/../b.svg";\nimport c from 'c';\n${shown}`);
-  // One that the app does ask for is not known here.
-  expect(() => nativeOf(`${shown}import('./later.js');`)).toThrow('import()');
+  // One that the app does ask for is where the module is, as with the others.
+  expect(nativeOf(`${shown}const later = () => import('./later.js');`)).toBe(`${shown}const later = () => import("/app/./later.js");`);
+});
+
+it('names what an import() needs on native, where every module is in one file', () => {
+  expect(() => loadPagesWithTheApp('const page = (name) => import(`./pages/${name}.js`);')).toThrow("import('./later.ts')");
+  // A page that the compiler loads in another way than this knows would be missing at the first address.
+  expect(() => loadPagesWithTheApp('install([{ moduleLoader: () => import("./Home.auwla") }]);')).toThrow('does not know');
 });
 
 it('gives an app the native APIs it uses, and no others', async () => {

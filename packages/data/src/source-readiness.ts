@@ -569,8 +569,9 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
     return builds ? undefined as T : value;
   }
 
-  // While there is no request, no input can be one, or a `WaitingSourceInputs` marker. `top.store.runtime` is at hand, so
-  // asking looks up no `AsyncLocalStorage` where a server renders several pages at once.
+  // While there is no request, no input can be one, or a `WaitingSourceInputs` marker. A form can be there, and is always
+  // ready. `top.store.runtime` is at hand, so asking looks up no `AsyncLocalStorage` where a server renders several pages
+  // at once.
   if (!builds && !sourceOrigins.module && !sourceOrigins.external && top.store.runtime?.state.hasRequestData !== true) {
     return tryBuildScope(compute, onUnresolvedRead, top);
   }

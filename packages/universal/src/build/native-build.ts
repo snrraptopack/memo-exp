@@ -1187,7 +1187,14 @@ export async function lynxBundler(options: LynxPageOptions): Promise<{
         chunkSplit: { strategy: 'all-in-one' },
         printFileSize: false,
       },
-      tools: { lightningcssLoader: false, ...(options.stays === true ? { rspack: { cache: true, incremental: 'advance-silent' as const } } : {}) },
+      tools: {
+        lightningcssLoader: false,
+        rspack: {
+          // A bundle is one file for each thread, so what `import()` asks for is in it, and runs when it is first asked for.
+          module: { parser: { javascript: { dynamicImportMode: 'eager' as const } } },
+          ...(options.stays === true ? { cache: true, incremental: 'advance-silent' as const } : {}),
+        },
+      },
       plugins: [
         pluginLynx({ output: { filename: { bundle: '[name].bundle' } } }),
         pluginLynxConfig(PAGE_CONFIG),

@@ -4,7 +4,7 @@ import { fetchTransferContract, fetchTransferIdentity } from './request-transfer
 import type { FetchStore } from './resource';
 import { fetchStoreForRuntime, installFetchTransferIdentity, type CoreDataRuntime } from './runtime-core';
 import type { DataRuntime, SerializedSourceRecord, SerializedSourceSnapshot } from './types';
-import { serializeServerForm } from './server-form-state';
+import { serializeServerForm } from './server-form-store';
 
 type FetchEntry = FetchStore['allEntries'] extends Set<infer Entry> ? Entry : never;
 
@@ -75,15 +75,21 @@ async function readAnswerText(response: Response): Promise<unknown> {
   return data;
 }
 
+interface AnsweredResponse {
+  [ANSWER]?: { readonly data: object; readonly text: string };
+}
+
 /** `response.json()`, keeping the text. A stand-in for a response, as a test's `fetch` gives, may only have `json`. */
-function readAnswer(response: Response): unknown {
+export function readAnswer(response: Response): unknown {
   if (typeof response.text !== 'function') return response.json();
   // The page's own server function answered in the process, with the value as JSON carries it
   // (`answerToPage`, `server/src/handler-results.ts`). Returning it synchronously skips two
-  // unnecessary microtask hops on every in-process SSR `$fetch`.
-  const own = Reflect.get(response, ANSWER) as { readonly data: object; readonly text: string } | undefined;
+  // unnecessary microtask hops on every in-process SSR `$fetch`. Clear via assignment rather than
+  // `delete` so `PageResponse` never transitions into V8 dictionary mode.
+  const carried = response as unknown as AnsweredResponse;
+  const own = carried[ANSWER];
   if (own !== undefined && !response.bodyUsed) {
-    Reflect.deleteProperty(response, ANSWER);
+    carried[ANSWER] = undefined;
     answers.set(own.data, own.text);
     return own.data;
   }
@@ -101,12 +107,17 @@ export function answerText(snapshot: SerializedSourceSnapshot): string | undefin
 }
 
 function answeredSnapshot(text: string, revalidate: boolean): SerializedSourceSnapshot {
+  let parsed = false;
   let data: unknown;
   const snapshot: SerializedSourceSnapshot = {
     status: 'success',
     // Read only by who wants the payload as an object: a page writes the text.
     get data() {
-      return data ??= JSON.parse(text);
+      if (!parsed) {
+        data = JSON.parse(text);
+        parsed = true;
+      }
+      return data;
     },
     revalidate,
   };
@@ -127,13 +138,18 @@ function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
     isPageContent(snapshot.data) && snapshot.data.progress?.complete === false;
   if (snapshot.status === 'success' && !incompletePageError) {
     const { data, refreshing } = snapshot;
-    const text = data !== null && typeof data === 'object' ? answers.get(data) : undefined;
-    if (text !== undefined && !SPACED.test(text)) serialized = answeredSnapshot(text, refreshing);
-    else {
-      // One written for people is sent without its spaces.
-      const sent = text === undefined ? data : JSON.parse(text) as unknown;
-      if (!isJsonTransferValue(sent)) return undefined;
-      serialized = { status: 'success', data: sent, revalidate: refreshing };
+    if (entry.directAnswerText !== null && entry.directAnswerData === data) {
+      // Direct in-process SSR server function already produced compact JSON.stringify text.
+      serialized = answeredSnapshot(entry.directAnswerText, refreshing);
+    } else {
+      const text = data !== null && typeof data === 'object' ? answers.get(data) : undefined;
+      if (text !== undefined && !SPACED.test(text)) serialized = answeredSnapshot(text, refreshing);
+      else {
+        // One written for people is sent without its spaces.
+        const sent = text === undefined ? data : JSON.parse(text) as unknown;
+        if (!isJsonTransferValue(sent)) return undefined;
+        serialized = { status: 'success', data: sent, revalidate: refreshing };
+      }
     }
   } else if (snapshot.status === 'error' || incompletePageError) {
     const error = snapshot.error;
@@ -162,22 +178,28 @@ function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
 }
 
 
+/** Serialize all active entries on `store` directly without a runtime→store WeakMap lookup. */
+export function serializeStoreState(runtime: CoreDataRuntime, store: FetchStore): import('./types').SerializedDataState {
+  const sources: SerializedSourceRecord[] = [];
+  for (const entry of store.allEntries) {
+    if (entry.consumers.size === 0) continue;
+    const record = serializeEntry(entry);
+    if (record !== undefined) sources.push(record);
+  }
+  const form = serializeServerForm(runtime);
+  return { formatVersion: 1 as const, sources, ...(form === undefined ? {} : { form }) };
+}
+
 /** Public runtimes expose serialization on their existing ownership boundary. */
 export function enableDataSerialization<T extends CoreDataRuntime>(
   runtime: T,
 ): T & Pick<DataRuntime, 'serializeState'> {
   if ('serializeState' in runtime) return runtime as T & Pick<DataRuntime, 'serializeState'>;
   installFetchTransferIdentity(runtime, fetchTransferIdentity, readAnswer);
+  const store = fetchStoreForRuntime(runtime);
   return Object.assign(runtime, {
     serializeState() {
-      const sources: SerializedSourceRecord[] = [];
-      for (const entry of fetchStoreForRuntime(runtime).allEntries) {
-        if (entry.consumers.size === 0) continue;
-        const record = serializeEntry(entry);
-        if (record !== undefined) sources.push(record);
-      }
-      const form = serializeServerForm(runtime);
-      return { formatVersion: 1 as const, sources, ...(form === undefined ? {} : { form }) };
+      return serializeStoreState(runtime, store);
     },
   });
 }

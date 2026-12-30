@@ -20,7 +20,7 @@
  * source has them, and the callback runs with `(value, index, array)`.
  */
 import { createComputation } from './computation';
-import { mutationTime, rowNeedsEvaluation } from './mutation';
+import { mutationTime, rowNeedsEvaluation } from './mutation-clock';
 import { iteratedItems, readListLength } from './list-values';
 import { RenderValue } from './render-capture';
 

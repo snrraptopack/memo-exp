@@ -1,10 +1,12 @@
-import { buildRoutePath } from './path';
+import { buildRoutePath } from './path-build';
 import { routeControlContext } from './control-context';
+import { ensureNavigationEngine } from './navigation-engine';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 import type { NavigateArguments, NavigateOptions, RouteNavigationResult } from './types';
 
 export function enableGeneralNavigation(runtime: CoreRouteRuntime): CoreRouteRuntime & Pick<RouteRuntime, 'navigate'> {
   if ('navigate' in runtime) return runtime as CoreRouteRuntime & Pick<RouteRuntime, 'navigate'>;
+  ensureNavigationEngine(runtime);
   const context = routeControlContext(runtime);
   function navigate<Path extends string>(
     pattern: Path,

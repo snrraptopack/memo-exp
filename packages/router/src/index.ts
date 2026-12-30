@@ -76,6 +76,15 @@ export { createRouteRuntime } from './runtime-full';
 export { supportsNavigationAPI } from './route-environment';
 export { redirectRoute } from './types';
 export { ScrollRestoration } from './scroll-restoration';
+export {
+  enableNavigationEngine,
+  enableScrollRestoration,
+  disableScrollRestoration,
+  enableHistoryHost,
+  enableNavigationHost,
+  enableBrowserHosts,
+  enablePageAnnouncer,
+} from './plugins';
 export type { ScrollContext, ScrollDecision, ScrollPolicy } from './scroll-policy';
 export type { RouteEnvironment } from './route-environment';
 export type { RouteRuntime, RouteRuntimeOptions } from './runtime';
@@ -92,20 +101,11 @@ export type {
   RouteHistoryUpdate,
 } from './history';
 
-export {
-  buildRoutePath,
-  compareRoutePatterns,
-  createRouteMatcher,
-  createRouteQuery,
-  joinRoutePaths,
-  matchRoutePattern,
-  normalizeRoutePath,
-  resolveRoutePath,
-  parseRouteQuery,
-  rankRoutePattern,
-  validateRoutePattern,
-  validateRoutePatterns,
-} from './path';
+export { joinRoutePaths, normalizeRoutePath, validateRoutePattern } from './path-core';
+export { buildRoutePath, resolveRoutePath } from './path-build';
+export { compareRoutePatterns, matchRoutePattern, rankRoutePattern, validateRoutePatterns } from './path-match';
+export { createRouteQuery, parseRouteQuery } from './query';
+export { createRouteMatcher } from './matcher';
 
 export type {
   ApplicationRoutePath,

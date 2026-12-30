@@ -35,4 +35,8 @@ export interface RouteHostContext {
 export interface RouteBrowserHost {
   listen(): void;
   unlisten(): void;
+  /** Navigation API host: navigate the document for an already-prepared navigation. */
+  commit?(next: URL, options: Pick<import('./types').NavigateOptions, 'replace' | 'state'>): boolean;
+  /** History API host: reject any pending traversal retry when superseded or disposed. */
+  supersede?(reason: () => unknown): void;
 }

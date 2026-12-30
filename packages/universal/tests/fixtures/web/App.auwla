@@ -1,7 +1,7 @@
 import { showing } from './theme';
 
 // What an app written for browsers uses beside its tags: a theme on `<html>`, `localStorage`, a `<dialog>`,
-// `confirm()`, `::before` and `::after`, and `querySelector`.
+// `confirm()`, `::before` and `::after`, `querySelector` and `import()`.
 <style global>
   * { box-sizing: border-box; }
   :root { --size: 40px; --accent: #ff0000; --text-size: 10px; }
@@ -63,6 +63,7 @@ export function App() {
       <button id="remove" onClick=remove>"Remove"</button>
       <button id="grow" onClick={() => { document.querySelector('#ring')?.classList.add('big'); }}>"Grow"</button>
       <button id="quiet" onClick={() => { ringing = false; }}>"Quiet"</button>
+      <button id="more" onClick={async () => { hear((await import('./later')).word); }}>"More"</button>
       <button id="low" onClick={() => { bottom?.showModal(); }}>"Low"</button>
       <input id="size" type="range" min="10" max="20" step="5" value={String(size)} onInput={(event) => { size = Number(event.currentTarget.value); }} />
       <audio ref=sound src="/sound.webm" onPlay={() => { hear('play'); }} />

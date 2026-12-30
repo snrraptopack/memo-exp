@@ -70,13 +70,16 @@ function registerCleanup(owner: EntityId, disposer: CleanupDisposer, sites: bool
   }
 }
 
+const EMPTY_OWNERS: EntityId[] = [];
+
 /** Attach a resource now; early disposal also removes its owner's registration. */
 export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupDisposer {
+  const { cleanups } = store();
   let active = true;
   const release = (): void => {
     if (!active) return;
     active = false;
-    const registered = store().cleanups.get(owner);
+    const registered = cleanups.get(owner);
     if (Array.isArray(registered)) {
       const index = registered.indexOf(release);
       if (index >= 0) registered.splice(index, 1);
@@ -89,7 +92,9 @@ export function ownCleanup(owner: EntityId, disposer: CleanupDisposer): CleanupD
 
 /** @internal The owners that still have disposers, the last to register first. */
 export function cleanupOwners(): EntityId[] {
-  return [...peekExtensionStore<CleanupStore>('cleanup')?.cleanups.keys() ?? []].reverse();
+  const cleanups = peekExtensionStore<CleanupStore>('cleanup')?.cleanups;
+  if (cleanups === undefined || cleanups.size === 0) return EMPTY_OWNERS;
+  return [...cleanups.keys()].reverse();
 }
 
 /**

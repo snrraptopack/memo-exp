@@ -115,6 +115,33 @@ it('tells the CSS which way it goes, by the place in the history', async () => {
   disconnect();
 });
 
+it('knows its place in the history on a page that was loaded again', async () => {
+  const addresses = ['/', '/list', '/list/1'];
+  let navigated!: (event: Event) => void;
+  // The second of three pages, in a browser with the Navigation API.
+  const { runtime, types, go } = fixture({}, {
+    location: { href: 'http://localhost/list' },
+    navigation: {
+      currentEntry: { key: 'entry-1', index: 1 },
+      addEventListener(_type: string, listener: (event: Event) => void) { navigated = listener; },
+      removeEventListener() {},
+    },
+  } as unknown as RouteEnvironment);
+  const step = (index: number) => navigated(Object.assign(new Event('navigate'), {
+    canIntercept: true,
+    navigationType: 'traverse',
+    destination: { url: `http://localhost${addresses[index]}`, key: `entry-${index}`, index, getState: () => null },
+    intercept: ({ handler }: { handler(): Promise<void> }) => { void handler(); },
+  }));
+  const disconnect = runtime.connect();
+  await go(() => step(0));
+  expect(runtime.route.pathname).toBe('/');
+  await go(() => step(2));
+  expect(runtime.route.pathname).toBe('/list/1');
+  expect(types).toEqual([['back'], ['forward']]);
+  disconnect();
+});
+
 it('plays nothing over a step that the browser has shown itself, as for a swipe', async () => {
   const { environment, step } = browser();
   const { runtime, pending, types, go, inApplication } = fixture({}, environment);

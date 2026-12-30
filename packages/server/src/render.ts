@@ -8,6 +8,11 @@ import type { RenderOptions, RenderPayload, RenderResult } from './index';
 import type { ServerComponent } from './root-id';
 
 const ROOT_ID_ESCAPE = /[&"<>]/;
+const PLAIN_JSON_STRING = /^[\w:./-]+$/;
+
+function jsonString(value: string): string {
+  return PLAIN_JSON_STRING.test(value) ? `"${value}"` : JSON.stringify(value);
+}
 
 /** `JSON.stringify(payload)`, with each answer whose text is known (`answerText`) written directly. */
 function payloadJson(payload: RenderPayload): string {
@@ -23,7 +28,7 @@ function payloadJson(payload: RenderPayload): string {
       const text = answerText(snapshot);
       if (text !== undefined) {
         const streamed = snapshot.streamed === undefined ? '' : `,"streamed":${snapshot.streamed ? 'true' : 'false'}`;
-        sourcesJson += `{"sourceId":${JSON.stringify(source.sourceId)},"contractId":${JSON.stringify(source.contractId)},"requestFingerprint":${JSON.stringify(source.requestFingerprint)},"snapshot":{"status":"success","data":${text},"revalidate":${snapshot.revalidate ? 'true' : 'false'}${streamed}}}`;
+        sourcesJson += `{"sourceId":${jsonString(source.sourceId)},"contractId":${jsonString(source.contractId)},"requestFingerprint":${jsonString(source.requestFingerprint)},"snapshot":{"status":"success","data":${text},"revalidate":${snapshot.revalidate ? 'true' : 'false'}${streamed}}}`;
         continue;
       }
     }

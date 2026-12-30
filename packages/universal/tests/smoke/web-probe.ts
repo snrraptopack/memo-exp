@@ -39,6 +39,8 @@ async function exercise(root: NativeNode) {
   const dark = await sizeOf(byId('themed'));
   const saved = localStorage.getItem('theme');
   await press('quiet');
+  // A module the app loads as it needs it (`import()`), which says its word in `state`.
+  await press('more');
 
   // What a finger near the end of the slider does (`range.ts`): the checks cannot send Lynx a touch.
   const slider = byId('size');

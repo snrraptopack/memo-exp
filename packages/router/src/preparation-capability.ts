@@ -3,22 +3,30 @@ import { browserWindow } from './route-environment';
 import type { RouteMatch } from './types';
 import type { RoutedPreparationInput, RoutedPreparationOutcome, RoutedPreparationMetadata } from './preparation';
 import type { CoreRouteRuntime as RouteRuntime } from './runtime';
+import { getRouteModuleLoader } from './module-loader-slot';
 
 export interface RoutePreparationTransaction {
   prepare(match: RouteMatch): Promise<RoutedPreparationOutcome | undefined>;
   commit(): void;
 }
 type PreparationRunner = (runtime: RouteRuntime, input: RoutedPreparationInput) => RoutePreparationTransaction;
-type ModuleLoader = (matches: readonly RouteMatch[], signal: AbortSignal) => Promise<void>;
+type RedirectPathResolver = (fromPathname: string, to: string) => string;
 let runner: PreparationRunner | undefined;
-let loadModules: ModuleLoader | undefined;
+let redirectResolver: RedirectPathResolver | undefined;
 
 export function installRoutePreparationRunner(preparation: PreparationRunner): void {
   runner = preparation;
 }
 
-export function installRouteModuleLoader(loader: ModuleLoader): void {
-  loadModules = loader;
+export function installRedirectPathResolver(resolve: RedirectPathResolver): void {
+  redirectResolver = resolve;
+}
+
+export function resolveRedirectPath(fromPathname: string, to: string): string {
+  if (redirectResolver !== undefined) return redirectResolver(fromPathname, to);
+  if (to.startsWith('/')) return to;
+  const base = fromPathname.endsWith('/') ? fromPathname : `${fromPathname}/`;
+  return new URL(to, `http://auwla.local${base}`).pathname;
 }
 
 export function hasRoutedPreparations(matches: readonly RouteMatch[]): boolean {
@@ -57,6 +65,7 @@ export async function prepareRoutedMatches(
 ): Promise<RoutedPreparationOutcome> {
   input.signal.throwIfAborted();
   let transaction: RoutePreparationTransaction | undefined;
+  const loadModules = getRouteModuleLoader();
   for (const match of matches) {
     if (loadModules !== undefined) {
       const loaded = await loadModules([match], input.signal).then(() => true, (error: unknown) => {

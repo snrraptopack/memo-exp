@@ -20,8 +20,15 @@ interface Change {
  * module that `specifierFor` has one for: a picture is not where the compiled module now is.
  */
 export function withNativeImports(code: string, specifierFor: (specifier: string) => string | undefined): string {
+  const { program } = parse(code, { lang: 'ts', sourceType: 'module' });
   const changes: Change[] = [];
-  for (const node of parse(code, { lang: 'ts', sourceType: 'module' }).program.body) {
+  const pointTo = ({ value, start, end }: { readonly value: string; readonly start: number; readonly end: number }) => {
+    const specifier = specifierFor(value);
+    if (specifier !== undefined) {
+      changes.push({ start, end, text: JSON.stringify(specifier) });
+    }
+  };
+  for (const node of program.body) {
     if (node.type !== 'ImportDeclaration' && node.type !== 'ExportNamedDeclaration' && node.type !== 'ExportAllDeclaration') {
       continue;
     }
@@ -33,10 +40,16 @@ export function withNativeImports(code: string, specifierFor: (specifier: string
       changes.push({ start: node.start, end: afterLine(code, node.end), text: '' });
       continue;
     }
-    const specifier = specifierFor(source.value);
-    if (specifier !== undefined) {
-      changes.push({ start: source.start, end: source.end, text: JSON.stringify(specifier) });
-    }
+    pointTo(source);
+  }
+  if (IMPORTS_LATER.test(code)) {
+    walk(program, {
+      ImportExpression: ({ source }) => {
+        if (source.type === 'Literal' && typeof source.value === 'string') {
+          pointTo({ value: source.value, start: source.start, end: source.end });
+        }
+      },
+    });
   }
   return changed(code, changes);
 }
@@ -63,6 +76,9 @@ export function broughtBy(code: string): string[] {
   return [...importedBy(code), ...[...code.matchAll(LOADER)].map(([, , specifier]) => JSON.parse(specifier!) as string)];
 }
 
+/** `import('./later.ts')`, or something that looks like it: whether the code is worth a walk. */
+const IMPORTS_LATER = /\bimport\s*\(/;
+
 /** How the compiler writes the loading of a page's module (`moduleLoader`). */
 const LOADER = /componentKey: ("[^"]+"), moduleLoader: \(\) => import\(("[^"]+")\)\.then\(\(m\) => \[m\[("[^"]+")\]\]\)/g;
 
@@ -87,14 +103,18 @@ const WAITS_FOR_FIRST_PAGES = /\bawait\b[^]*\$prepareInitialRoute(?:Modules)?\(\
  *
  * The pages come after all that the module imports itself. In a browser they are loaded later too, and their styles
  * win over the app's where both weigh the same.
+ *
+ * An `import()` that the app itself has stays. Its module is in the bundle, and runs when it is first asked for
+ * (`dynamicImportMode`, `native-build.ts`).
  */
 export function loadPagesWithTheApp(code: string): string {
-  if (!/\bimport\s*\(|\$prepareInitialRoute/.test(code)) {
+  if (!IMPORTS_LATER.test(code) && !code.includes('$prepareInitialRoute')) {
     return code;
   }
   const { program } = parse(code, { lang: 'ts', sourceType: 'module' });
-  const loads = new Set<number>();
-  walk(program, { ImportExpression: (node) => { loads.add(node.start); } });
+  /** Whether the path of each `import()` is written out, by where it starts. */
+  const loads = new Map<number, boolean>();
+  walk(program, { ImportExpression: ({ start, source }) => { loads.set(start, source.type === 'Literal'); } });
 
   const imports: string[] = [];
   const registrations: string[] = [];
@@ -108,8 +128,13 @@ export function loadPagesWithTheApp(code: string): string {
     registrations.push(`__awRegisterRoute(${key}, ${local}[${exportName}]);`);
     changes.push({ start: index, end: index + loader.length, text: `componentKey: ${key}, moduleLoader: () => Promise.resolve([${local}[${exportName}]])` });
   }
-  if (loads.size > 0) {
-    throw new Error('auwla: a compiled module loads a module with import() in a way the native build does not know.');
+  for (const [start, isWrittenOut] of loads) {
+    if (code.slice(0, start).endsWith('moduleLoader: () => ')) {
+      throw new Error('auwla: a compiled module loads a page with import() in a way the native build does not know.');
+    }
+    if (!isWrittenOut) {
+      throw new Error("auwla: a native app has every module in one file, so an import() has to name its own: import('./later.ts'), not import(path).");
+    }
   }
 
   // Where the module waited for the first pages, it now registers every page. A module that loads

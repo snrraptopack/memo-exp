@@ -1,45 +1,10 @@
 /** Request-local state for an HTML submission and its hydration handoff. */
 import { formActionField, formInstanceField } from '@auwla/runtime';
 import type { FormError } from './forms';
+import { restoreServerForm, serializeServerForm, serverFormRuntimeState, type ServerFormState } from './server-form-store';
 import type { StandardSchemaIssue } from './types';
 
-export interface ServerFormState {
-  readonly path: string;
-  readonly instance: number;
-  readonly errors: readonly FormError[];
-  readonly hasResult: boolean;
-  readonly result?: unknown;
-  readonly values?: Readonly<Record<string, string>>;
-}
-
-interface ServerFormRuntimeState {
-  readonly counts: Map<string, number>;
-  state?: ServerFormState;
-  fields?: FormData;
-}
-
-const runtimes = new WeakMap<object, ServerFormRuntimeState>();
-
-function runtimeState(runtime: object): ServerFormRuntimeState {
-  let state = runtimes.get(runtime);
-  if (state === undefined) {
-    state = { counts: new Map() };
-    runtimes.set(runtime, state);
-  }
-  return state;
-}
-
-export function restoreServerForm(runtime: object, state: ServerFormState, fields?: FormData): void {
-  const target = runtimeState(runtime);
-  target.state = state;
-  target.fields = fields;
-}
-
-export function serializeServerForm(runtime: object): ServerFormState | undefined {
-  const entry = runtimes.get(runtime);
-  // Only matched forms have filtered the input through their authored allowlist.
-  return entry?.fields === undefined ? entry?.state : undefined;
-}
+export { restoreServerForm, serializeServerForm, type ServerFormState };
 
 /** The fields the author wrote, without the two that name the form to the server. */
 export function authoredFields(fields: FormData): FormData {
@@ -80,7 +45,7 @@ export interface AllocatedForm {
 }
 
 export function allocateServerForm(runtime: object, path: string): AllocatedForm {
-  const entry = runtimeState(runtime);
+  const entry = serverFormRuntimeState(runtime);
   const instance = entry.counts.get(path) ?? 0;
   entry.counts.set(path, instance + 1);
   const state = entry.state;

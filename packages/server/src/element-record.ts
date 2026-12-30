@@ -143,6 +143,33 @@ function validateForeignAttributeName(name: string): string {
   return name;
 }
 
+/**
+ * Pre-validates and normalizes static template `[name, value, ...]` attribute pairs once per
+ * template hole so `Plan.element(k)` can seed `ViewElement` with a flat array slice instead of
+ * allocating a `Map` and re-normalizing static attribute names on every request.
+ */
+export function normalizeAttributePairs(statics: readonly string[], namespaceURI: string = HTML_NAMESPACE): string[] {
+  const isHtml = namespaceURI === HTML_NAMESPACE;
+  const out: string[] = [];
+  for (let index = 0; index < statics.length; index += 2) {
+    const raw = statics[index]!;
+    const key = isHtml ? normalizeHtmlAttributeName(raw) : validateForeignAttributeName(raw);
+    const val = String(statics[index + 1]!);
+    let found = false;
+    for (let i = 0; i < out.length; i += 2) {
+      if (out[i] === key) {
+        out[i + 1] = val;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      out.push(key, val);
+    }
+  }
+  return out;
+}
+
 export function assertAttributeName(name: string): string {
   if (name.length === 0 || INVALID_ATTRIBUTE_NAME.test(name)) {
     throw new DOMException(`Invalid attribute name: ${JSON.stringify(name)}`, 'InvalidCharacterError');
@@ -199,7 +226,9 @@ export class ViewElement implements ServerNode {
   private replacedText = '';
   /** What a program appended after the template's children, in order. */
   private appended: ServerNode[] | null = null;
-  // Most elements carry neither attributes nor inline style; allocate lazily.
+  // Most elements carry few attributes; keep them in a flat `[k, v, ...]` pair array to avoid
+  // allocating a `Map` per element during SSR. Materialized lazily only if `.attributes` is read.
+  private ownPairs: string[] | null = null;
   private ownAttributes: Map<string, string> | null = null;
   private ownStyle: Style | null = null;
   /** A `<select>` value has no attribute; it selects a descendant option (`view.ts`). */
@@ -207,8 +236,14 @@ export class ViewElement implements ServerNode {
   private selectValues: ReadonlySet<string> | undefined;
 
   /** `info`: the tag's, when the caller already has it (`tagInfo`), as a written row's plan does. */
-  constructor(readonly tagName: string, readonly namespaceURI: string = HTML_NAMESPACE, info?: TagInfo) {
+  constructor(
+    readonly tagName: string,
+    readonly namespaceURI: string = HTML_NAMESPACE,
+    info?: TagInfo,
+    initialPairs?: string[],
+  ) {
     this.info = info ?? tagInfo(tagName, namespaceURI);
+    if (initialPairs !== undefined && initialPairs.length > 0) this.ownPairs = initialPairs;
   }
 
   /** Normalized tag name and whether it is void. */
@@ -217,7 +252,16 @@ export class ViewElement implements ServerNode {
   }
 
   get attributes(): Map<string, string> {
-    return this.ownAttributes ??= new Map();
+    if (this.ownAttributes === null) {
+      const map = new Map<string, string>();
+      const pairs = this.ownPairs;
+      if (pairs !== null) {
+        for (let i = 0; i < pairs.length; i += 2) map.set(pairs[i]!, pairs[i + 1]!);
+        this.ownPairs = null;
+      }
+      this.ownAttributes = map;
+    }
+    return this.ownAttributes;
   }
 
   get style(): Style {
@@ -280,6 +324,7 @@ export class ViewElement implements ServerNode {
     this.ownStyle = null;
     this.selectValue = undefined;
     this.selectValues = undefined;
+    if (this.ownPairs !== null) this.ownPairs.length = 0;
     if (this.ownAttributes !== null && this.ownAttributes.size > 0) {
       this.ownAttributes.clear();
     }
@@ -296,7 +341,23 @@ export class ViewElement implements ServerNode {
     // HTML attribute names are case-insensitive; foreign (SVG/MathML) names
     // such as `viewBox` are not.
     const key = this.isHtml ? normalizeHtmlAttributeName(name) : validateForeignAttributeName(name);
-    this.attributes.set(key, String(value));
+    const str = String(value);
+    if (this.ownAttributes !== null) {
+      this.ownAttributes.set(key, str);
+      return;
+    }
+    const pairs = this.ownPairs;
+    if (pairs === null) {
+      this.ownPairs = [key, str];
+      return;
+    }
+    for (let i = 0; i < pairs.length; i += 2) {
+      if (pairs[i] === key) {
+        pairs[i + 1] = str;
+        return;
+      }
+    }
+    pairs.push(key, str);
   }
 
   private get isHtml(): boolean {
@@ -309,17 +370,43 @@ export class ViewElement implements ServerNode {
 
   getAttribute(name: string): string | null {
     if (!validAttributeName(name)) return null;
-    return this.ownAttributes?.get(this.isHtml ? name.toLowerCase() : name) ?? null;
+    const key = this.isHtml ? name.toLowerCase() : name;
+    if (this.ownAttributes !== null) return this.ownAttributes.get(key) ?? null;
+    const pairs = this.ownPairs;
+    if (pairs === null) return null;
+    for (let i = 0; i < pairs.length; i += 2) {
+      if (pairs[i] === key) return pairs[i + 1]!;
+    }
+    return null;
   }
 
   removeAttribute(name: string): void {
     if (!validAttributeName(name)) return;
-    this.ownAttributes?.delete(this.isHtml ? name.toLowerCase() : name);
+    const key = this.isHtml ? name.toLowerCase() : name;
+    if (this.ownAttributes !== null) {
+      this.ownAttributes.delete(key);
+      return;
+    }
+    const pairs = this.ownPairs;
+    if (pairs === null) return;
+    for (let i = 0; i < pairs.length; i += 2) {
+      if (pairs[i] === key) {
+        pairs.splice(i, 2);
+        return;
+      }
+    }
   }
 
   hasAttribute(name: string): boolean {
     if (!validAttributeName(name)) return false;
-    return this.ownAttributes?.has(this.isHtml ? name.toLowerCase() : name) ?? false;
+    const key = this.isHtml ? name.toLowerCase() : name;
+    if (this.ownAttributes !== null) return this.ownAttributes.has(key);
+    const pairs = this.ownPairs;
+    if (pairs === null) return false;
+    for (let i = 0; i < pairs.length; i += 2) {
+      if (pairs[i] === key) return true;
+    }
+    return false;
   }
 
   /**
@@ -379,8 +466,15 @@ export class ViewElement implements ServerNode {
     const tag = this.info.tag;
     const className = this.className;
     const cssText = this.ownStyle?.cssText;
+    const pairs = this.ownPairs;
+    const map = this.ownAttributes;
     // Nothing to write but the tag: a form is left to the rest, which may guard its submit.
-    if (className === '' && !cssText && (this.ownAttributes === null || this.ownAttributes.size === 0) && selected !== true && tag !== 'form') return this.info.open;
+    if (
+      className === '' && !cssText &&
+      (pairs === null || pairs.length === 0) &&
+      (map === null || map.size === 0) &&
+      selected !== true && tag !== 'form'
+    ) return this.info.open;
     let out = '<' + tag;
 
     if (className !== '') {
@@ -390,8 +484,18 @@ export class ViewElement implements ServerNode {
       out += ' style="' + escapeAttribute(cssText) + '"';
     }
     const guarded = markers && tag === 'form' && awaitsSubmitListener(this);
-    if (this.ownAttributes !== null) {
-      for (const [key, val] of this.ownAttributes) {
+    if (pairs !== null) {
+      for (let i = 0; i < pairs.length; i += 2) {
+        const key = pairs[i]!;
+        if (guarded && key === 'method') continue;
+        if (key === 'class' && className !== '') continue;
+        if (key === 'style' && cssText) continue;
+        if (key === 'selected' && selected !== undefined) continue;
+        const val = pairs[i + 1]!;
+        out += val === '' ? ' ' + key : ' ' + key + '="' + escapeAttribute(val) + '"';
+      }
+    } else if (map !== null) {
+      for (const [key, val] of map) {
         if (guarded && key === 'method') continue;
         if (key === 'class' && className !== '') continue;
         if (key === 'style' && cssText) continue;

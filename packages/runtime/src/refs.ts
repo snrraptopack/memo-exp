@@ -17,39 +17,10 @@
  * processing.
  */
 
-import { getActiveApplicationRuntime, getActiveEnvironment, getExtensionStore, holdScheduling, releaseScheduling, runWithApplicationRuntime } from './kernel';
+import { getActiveApplicationRuntime, getActiveEnvironment, holdScheduling, releaseScheduling, runWithApplicationRuntime } from './kernel';
+import { afterRefs, finishRef, hasPendingRefs, isRefNode, markRefNode, refQueue } from './ref-queue';
 
-function refQueue(): { pending: Set<object>; ready: Set<() => void> } {
-  return getExtensionStore('aw:pending-refs', () => ({ pending: new Set<object>(), ready: new Set<() => void>() }));
-}
-
-/** Effects wait for authored ref callbacks, including refs installed by an update. */
-export function hasPendingRefs(): boolean {
-  return refQueue().pending.size > 0;
-}
-
-/** Queue once after the current creation stack and its deferred ref callbacks. */
-export function afterRefs(callback: () => void): () => void {
-  const queue = refQueue();
-  const runtime = getActiveApplicationRuntime();
-  let active = true;
-  const run = () => {
-    if (active) runWithApplicationRuntime(runtime, callback);
-  };
-  queue.ready.add(run);
-  queueMicrotask(() => {
-    if (queue.pending.size === 0 && queue.ready.delete(run)) run();
-  });
-  return () => { active = false; queue.ready.delete(run); };
-}
-
-function finishRef(queue: ReturnType<typeof refQueue>, ticket: object): void {
-  queue.pending.delete(ticket);
-  if (queue.pending.size > 0) return;
-  const ready = [...queue.ready];
-  queue.ready.clear();
-  for (const run of ready) queueMicrotask(run);
-}
+export { afterRefs, hasPendingRefs, isRefNode };
 
 export type RefCallback<T extends Node = Node> = (
   node: T,
@@ -63,12 +34,6 @@ export type RefValue<T extends Node = Node> =
 
 /** Flags compiler-emitted assignable-target adapters and eager event refs as creation-time safe. */
 const REF_ASSIGN = Symbol.for('auwla.refAssign');
-const refNodes = new WeakSet<object>();
-
-/** Mounted ref nodes are imperative DOM handles, not traversable state roots. */
-export function isRefNode(value: unknown): boolean {
-  return value !== null && (typeof value === 'object' || typeof value === 'function') && refNodes.has(value);
-}
 
 /**
  * Mark a compiler-emitted adapter that only assigns its node to a source
@@ -143,7 +108,7 @@ export function mountRef<T extends Node>(
   }
 
   if (value == null || value === false) return () => {};
-  refNodes.add(node);
+  markRefNode(node);
 
   const eager: RefValue<T>[] = [];
   const deferred: RefValue<T>[] = [];

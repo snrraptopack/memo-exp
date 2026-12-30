@@ -1,12 +1,11 @@
 /** Source creation borrows the compiler's existing execution and cleanup owners. */
 import {
-  cleanupSites, createBuildScope, createComputation, currentBuildFrame, getExtensionStore, isEffectInvocation, type BuildFrame,
+  cleanupSites, createComputation, currentBuildFrame, getExtensionStore, isEffectInvocation, type BuildFrame,
 } from '@auwla/runtime';
-import { describeModuleSource, isModuleSourceRef, sourceRef, type ModuleSourceRef } from './transparent-module';
-import { isResolvedSource, rebindResolvedValueFromFactory, tryResolvedValueSnapshot, UnresolvedDataReadError } from './transparent';
 import { askingFor } from './asking';
+import { moduleSourceAdapter } from './resource-adapters';
+import { isResolvedSource, rebindResolvedValueFromFactory, tryResolvedValueSnapshot } from './transparent';
 import { disposeFetchResource, isFetchResource } from './resource';
-import { WaitingSourceInputs } from './source-readiness';
 import type { ResolvedValue } from './types';
 
 interface SourceOwner {
@@ -24,7 +23,7 @@ interface SourceOwner {
 const EMPTY_INPUTS: readonly unknown[] = [];
 
 /** A declaration that names a request. */
-interface Declaration {
+export interface Declaration {
   /** Who asks for the requests that its value needs, until it has the value (`askSource`). */
   asker: object | undefined;
 }
@@ -141,6 +140,15 @@ function declaredValue(owner: SourceOwner, declaration: Declaration, create: () 
   }
 }
 
+/** `declaredValue` for a module's declaration, made in `frame`: no component owns it (`describeSourceValue`). */
+export function moduleDeclaredValue(frame: BuildFrame, declaration: Declaration, create: () => unknown): unknown {
+  const owner = createOwner(null, false);
+
+  setOwner(frame.owner, owner);
+
+  return declaredValue(owner, declaration, create);
+}
+
 /** A declaration retains its holder while its request inputs change. */
 export function retainSourceValue(site: string, readInputs: () => readonly unknown[], create: () => unknown): unknown {
   const owner = currentOwner();
@@ -200,7 +208,7 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   retained.computation.share();
 
   if (isResolvedSource(retained.value) && isResolvedSource(value)
-    && !isModuleSourceRef(retained.value) && !isModuleSourceRef(value)) {
+    && !(moduleSourceAdapter?.isModuleSourceRef(retained.value)) && !(moduleSourceAdapter?.isModuleSourceRef(value))) {
     rebindResolvedValueFromFactory(retained.value as ResolvedValue<unknown>, () => value as ResolvedValue<unknown>);
   } else {
     retained.value = value;
@@ -289,34 +297,4 @@ export function claimCreatedSource(value: unknown, fallback?: string): void {
   if (owner !== undefined) {
     attachOwnedSource(owner, value as object);
   }
-}
-
-/** A module's declaration, one in each application: what one page of a server asked for is not another's. */
-function moduleDeclaration(key: string): Declaration {
-  const declarations = getExtensionStore<Map<string, Declaration>>('aw:source-declarations', () => new Map());
-  let declaration = declarations.get(key);
-  if (declaration === undefined) declarations.set(key, declaration = { asker: undefined });
-  return declaration;
-}
-
-/**
- * Module descriptions stay lazy and their resources belong to the application.
- *
- * One that needs another request first (`const team = $fetch('/teams/' + me.teamId)`) can't be made until that one has its data.
- * `create` then gives what it waits for, and a read of this one waits for the same (`waitingSourceInputs`).
- */
-export function describeSourceValue(key: string, create: () => unknown): ModuleSourceRef {
-  describeModuleSource(key, () => {
-    const scope = createBuildScope();
-    const frame = scope.enter();
-    const owner = createOwner(null, false);
-
-    setOwner(frame.owner, owner);
-
-    const value = scope.finish(frame, declaredValue(owner, moduleDeclaration(key), create));
-    if (value instanceof WaitingSourceInputs) throw new UnresolvedDataReadError(undefined, undefined, value.sources);
-    return value as ResolvedValue<unknown>;
-  });
-
-  return sourceRef(key);
 }

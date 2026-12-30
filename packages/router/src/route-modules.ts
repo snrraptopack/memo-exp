@@ -2,7 +2,7 @@
 import type {CoreRouteRuntime as RouteRuntime} from './runtime';
 import type {RouteMatch} from './types';
 import type {RoutedPreparationMetadata} from './preparation';
-import {installRouteModuleLoader} from './preparation-capability';
+import {installRouteModuleLoader} from './module-loader-slot';
 import {awaitRouteWork} from './route-work';
 
 const routeComponents = new Map<string, unknown>();

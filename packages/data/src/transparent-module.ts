@@ -20,16 +20,32 @@
  * empties the underlying store.
  */
 
-import { createComputation, getExtensionStore } from '@auwla/runtime';
+import { createBuildScope, createComputation, getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
+import { createBodylessSource, createClientSource } from './client-source';
 import { markKnownSourceObject, sourceOrigins } from './global-controllers';
-import { installActiveDataRestoration } from './active-restoration';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
-import type { FetchOptions, FetchResource, ResolvedValue } from './types';
+import { registerModuleSourceAdapter } from './resource-adapters';
+import { WaitingSourceInputs } from './source-readiness';
+import { moduleDeclaredValue, type Declaration } from './source-scope';
+import type { FetchResource, ResolvedValue } from './types';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
-import { sourcesNotReady } from './transparent';
+import { sourcesNotReady, UnresolvedDataReadError } from './transparent';
 
 type Computation = ReturnType<typeof createComputation>;
+
+export { createBodylessSource, createClientSource };
+
+let moduleAdapterInstalled = false;
+
+function ensureModuleAdapter(): void {
+  if (moduleAdapterInstalled) return;
+  moduleAdapterInstalled = true;
+  registerModuleSourceAdapter({
+    isModuleSourceRef,
+    resolveModuleSource: ref => resolveModuleSource(ref as ModuleSourceRef),
+  });
+}
 
 /** Stable lazy handle placed in the authored binding. */
 export interface ModuleSourceRef {
@@ -67,6 +83,7 @@ export function describeModuleSource<T>(
   key: string,
   create: () => ResolvedValue<T>,
 ): void {
+  ensureModuleAdapter();
   const existing = describedSources.get(key);
   sourceOrigins.module = true;
   describedSources.set(key, {
@@ -157,31 +174,12 @@ export function isModuleSourceRef(value: unknown): value is ModuleSourceRef {
 
 /** Compiled form of an authored module-scope declaration. */
 export function sourceRef(key: string): ModuleSourceRef {
+  ensureModuleAdapter();
   const ref: ModuleSourceRef = { __awModuleSource: true, key };
   hasModuleSourceRefs = true;
   moduleSourceRefs.add(ref);
   markKnownSourceObject(ref);
   return ref;
-}
-
-/** Compiler-proved requests without body inputs share the same fetch engine. */
-export function createBodylessSource<T>(
-  target: string | URL | null,
-  options?: FetchOptions,
-): ResolvedValue<T> {
-  installActiveDataRestoration();
-  return createClientSource(target, options);
-}
-
-/** Host-proved client delivery omits transfer setup on the same request engine. */
-export function createClientSource<T>(
-  target: string | URL | null,
-  options?: FetchOptions,
-): ResolvedValue<T> {
-  return getActiveDataRuntime().$fetch(
-    target,
-    options,
-  ) as unknown as ResolvedValue<T>;
 }
 
 /** Keys whose declaration has run: a later run is the declaration following a changed input. */
@@ -211,4 +209,30 @@ export function followModuleSource(ref: ModuleSourceRef): ModuleSourceRef {
     }
   }
   return ref;
+}
+
+/** A module's declaration, one in each application: what one page of a server asked for is not another's. */
+function moduleDeclaration(key: string): Declaration {
+  const declarations = getExtensionStore<Map<string, Declaration>>('aw:source-declarations', () => new Map());
+  let declaration = declarations.get(key);
+  if (declaration === undefined) declarations.set(key, declaration = { asker: undefined });
+  return declaration;
+}
+
+/**
+ * Module descriptions stay lazy and their resources belong to the application.
+ *
+ * One that needs another request first (`const team = $fetch('/teams/' + me.teamId)`) can't be made until that one has its data.
+ * `create` then gives what it waits for, and a read of this one waits for the same (`waitingSourceInputs`).
+ */
+export function describeSourceValue(key: string, create: () => unknown): ModuleSourceRef {
+  describeModuleSource(key, () => {
+    const scope = createBuildScope();
+    const frame = scope.enter();
+    const value = scope.finish(frame, moduleDeclaredValue(frame, moduleDeclaration(key), create));
+    if (value instanceof WaitingSourceInputs) throw new UnresolvedDataReadError(undefined, undefined, value.sources);
+    return value as ResolvedValue<unknown>;
+  });
+
+  return sourceRef(key);
 }

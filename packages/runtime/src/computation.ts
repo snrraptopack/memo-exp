@@ -4,8 +4,8 @@ import { advanceWriteEpoch } from './write-epoch';
 import { recoveryHooks } from './recovery-hooks';
 import type { WriteBatch } from './write-batch';
 
-type Version = () => number;
-interface Dependency {
+export type Version = () => number;
+export interface Dependency {
   readonly read: Version;
   seen: number;
   /** A keyed dependency: only whether `value() === equals` matters (`trackEquals`). */
@@ -18,15 +18,27 @@ interface Dependency {
  * a publish notifies those keyed by the new value plus those that matched
  * before (`matched`), not every reader: selecting one of 10k rows wakes two.
  */
-interface KeyedIndex {
+export interface KeyedIndex {
   readonly value: () => unknown;
   readonly byValue: Map<unknown, Set<Computation>>;
   readonly matched: Set<Computation>;
 }
-const keyedIndexes = new WeakMap<object, KeyedIndex>();
+
+export interface KeyedTrackHook {
+  has(key: object): boolean;
+  collect(key: object, notifications: Set<Computation>): void;
+  subscribe(computation: Computation, key: object, dependency: Dependency): { readonly index: KeyedIndex; readonly equals: unknown };
+  unsubscribe(computation: Computation, entries: readonly { readonly index: KeyedIndex; readonly equals: unknown }[]): void;
+}
+
+let keyedHook: KeyedTrackHook | null = null;
+
+export function installKeyedTrackHook(hook: KeyedTrackHook): void {
+  keyedHook = hook;
+}
 
 /** A running computation. Maps and sets are created on first use: most sites track nothing. */
-interface Frame {
+export interface Frame {
   /** A saved scope can refer to this frame again after the current read. */
   captured?: boolean;
   dependencies: Map<object, Dependency> | null;
@@ -46,7 +58,7 @@ function noteReadAfterEdit(frame: Frame, key: object): void {
   if (frame.edited?.has(key) === true) (frame.readAfterEdit ??= new Set()).add(key);
 }
 
-interface ComputationStore {
+export interface ComputationStore {
   current: Frame | null;
   spareSite?: Computation | undefined;
   notifying: Set<Computation> | null;
@@ -74,6 +86,9 @@ function store(): ComputationStore {
   const runtime = known.runtime ?? getActiveApplicationRuntime();
   return (runtime.state.computation as ComputationStore | undefined) ?? storeOf(runtime);
 }
+
+/** For the parts that have a file of their own: `keyed-track.ts`, `text-reads.ts`. */
+export { store as computationStore };
 
 const subscribers = new WeakMap<object, Set<Computation>>();
 
@@ -153,14 +168,14 @@ export function publishVersion(key: object, written?: object): void {
   advanceWriteEpoch();
   if (written !== undefined) noteOwnEdit(written);
   const subs = subscribers.get(key);
-  const keyed = keyedIndexes.get(key);
-  if ((subs === undefined || subs.size === 0) && keyed === undefined) return;
+  const hasKeyed = keyedHook !== null && keyedHook.has(key);
+  if ((subs === undefined || subs.size === 0) && !hasKeyed) return;
   const state = store();
   const outer = state.notifying === null && state.singleNotifying === null;
   if (outer) {
     scheduleRecovery(state);
   }
-  if (keyed === undefined && subs !== undefined && subs.size === 1) {
+  if (!hasKeyed && subs !== undefined && subs.size === 1) {
     const computation = subs.values().next().value!;
     if (state.singleNotifying === computation || state.notifying?.has(computation) === true) {
       return;
@@ -211,14 +226,7 @@ function publishVersionsInternal(keys: readonly object[], state: ComputationStor
         notifications.add(computation);
       }
     }
-    const keyed = keyedIndexes.get(key);
-    if (keyed !== undefined) {
-      for (const computation of keyed.matched) notifications.add(computation);
-      const matchedByValue = keyed.byValue.get(keyed.value());
-      if (matchedByValue !== undefined) {
-        for (const computation of matchedByValue) notifications.add(computation);
-      }
-    }
+    keyedHook?.collect(key, notifications);
   }
   for (const computation of notifications) {
     if (notified.has(computation)) {
@@ -279,50 +287,12 @@ export function trackRead<T>(version: Version, value: T, key: object = version):
 }
 
 /**
- * Module namespaces reached by `import()`, and how to observe each. A native namespace reports
- * no reads and can sit in any variable, so a property read of a value the compiler cannot
- * identify asks here first (`wiki/compiler/linking.md`, "A namespace from import()").
- */
-const namespaces = new WeakMap<object, () => void>();
-
-export function observeNamespace(namespace: object, observe: () => void): void {
-  namespaces.set(namespace, observe);
-}
-
-/** Returns `value`. A `WeakMap` gives nothing for a key that is not an object. */
-export function readNamespace<T>(value: T): T {
-  namespaces.get(value as object)?.();
-  return value;
-}
-
-/**
- * `value === other`, where `value` was just read from `peek` (the binding behind
- * `key`). The running computation depends only on the result, so it is notified
- * only when the value becomes or stops being `other` (`KeyedIndex`). A second
- * comparison with another `other`, or a plain read, of the same key in one
- * computation falls back to a plain dependency on `version`.
- */
-export function trackEquals(value: unknown, other: unknown, peek: () => unknown, version: Version, key: object): boolean {
-  const result = value === other;
-  const current = store().current;
-  if (current === null) return result;
-  // A plain dependency on the key already covers this comparison (`depend`),
-  // so thousands of rows comparing one key allocate nothing after the merge.
-  const existing = current.dependencies?.get(key);
-  if (existing !== undefined && existing.keyed === undefined) return result;
-  depend(current, key, {
-    read: () => (peek() === other ? 1 : 0), seen: result ? 1 : 0, keyed: { value: peek, equals: other, version },
-  });
-  return result;
-}
-
-/**
  * Add `dependency` on `key` to `frame`. One frame holds one dependency per key:
  * a plain read replaces it, a keyed read adds nothing to an existing plain one,
  * and keyed reads of two different values merge into a plain dependency on the
  * key's version, which wakes on any change.
  */
-function depend(frame: Frame, key: object, dependency: Dependency): void {
+export function depend(frame: Frame, key: object, dependency: Dependency): void {
   noteReadAfterEdit(frame, key);
   const dependencies = frame.dependencies ??= new Map();
   const existing = dependencies.get(key);
@@ -578,8 +548,8 @@ class Computation implements Frame {
     if (!this.ownSubscriptions()) return;
     const subscriptions: object[] = [];
     for (const [key, dependency] of dependencies) {
-      if (dependency.keyed !== undefined) {
-        this.subscribeKeyed(key, dependency);
+      if (dependency.keyed !== undefined && keyedHook !== null) {
+        (this.keyedSubscriptions ??= []).push(keyedHook.subscribe(this, key, dependency));
         continue;
       }
       let listeners = subscribers.get(key);
@@ -608,17 +578,6 @@ class Computation implements Frame {
     list.add(this);
     this.owner = list;
     return true;
-  }
-
-  private subscribeKeyed(key: object, dependency: Dependency): void {
-    const { value, equals } = dependency.keyed!;
-    let index = keyedIndexes.get(key);
-    if (index === undefined) keyedIndexes.set(key, index = { value, byValue: new Map(), matched: new Set() });
-    let readers = index.byValue.get(equals);
-    if (readers === undefined) index.byValue.set(equals, readers = new Set());
-    readers.add(this);
-    if (dependency.seen === 1) index.matched.add(this);
-    (this.keyedSubscriptions ??= []).push({ index, equals });
   }
 
   /** A row can lend its finished collector to the next item only if no
@@ -673,12 +632,7 @@ class Computation implements Frame {
       this.subscriptions = null;
     }
     if (this.keyedSubscriptions !== null) {
-      for (const { index, equals } of this.keyedSubscriptions) {
-        const readers = index.byValue.get(equals);
-        readers?.delete(this);
-        if (readers?.size === 0) index.byValue.delete(equals);
-        index.matched.delete(this);
-      }
+      keyedHook?.unsubscribe(this, this.keyedSubscriptions);
       this.keyedSubscriptions = null;
     }
   }
@@ -726,46 +680,8 @@ export function createSiteComputation(batch: WriteBatch, entity: Entity) {
 
 export type { Computation };
 
-/** What the running computation is, held by a page written as text: its views ask for it at each site. */
-export type TextReads = ComputationStore;
-
-export function textReads(): TextReads {
-  return store();
-}
-
-/**
- * A guarded site of such a page (`TextView.same`), which asks whether what it read changed
- * (`changed`) and is never notified. `known`: the frame of its last run, which holds what it edited
- * then; without one it borrows a frame, and keeps it only when something was read.
- */
-export function beginTextRead(state: TextReads, known: Computation | null): Computation {
-  if (known !== null) {
-    known.begin();
-    return known;
-  }
+export function borrowComputation(state: ComputationStore): Computation {
   return Computation.borrow(state);
-}
-
-export function endTextRead(state: TextReads, frame: Computation, known: boolean): Computation | null {
-  if (!known && frame.giveBack(state)) return null;
-  frame.end();
-  return frame;
-}
-
-/** The running computation takes a value evaluated before it began: what `frame` read is its own from here on. */
-export function followReads(state: TextReads, frame: Computation): void {
-  (state.current as Computation | null)?.follow(frame);
-}
-
-/** Leaves the running computation until `resumeReads`: what is read meanwhile is not its own. */
-export function pauseReads(state: TextReads): unknown {
-  const { current } = state;
-  state.current = null;
-  return current;
-}
-
-export function resumeReads(state: TextReads, current: unknown): void {
-  state.current = current as Frame | null;
 }
 
 /** Internal site-frame hooks used by `leaf-computation.ts`. */

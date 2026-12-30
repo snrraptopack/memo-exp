@@ -533,9 +533,9 @@ async function exerciseHuddle(browser: Browser, origin: string): Promise<void> {
   await page.waitForFunction(() => document.querySelector('.badge-letters')?.textContent === 'W');
   expect(await page.$eval('.identity-input', (input) => (input as HTMLInputElement).value)).toBe('Web');
   await page.click('.channel');
-  await page.waitForSelector('.room');
+  // The page is there at once, and says "Loading…" until the server has answered.
+  await page.waitForFunction(() => document.querySelector('.room')?.textContent === '#general');
   expect(new URL(page.url()).pathname).toBe('/channels/general');
-  expect(await page.$eval('.room', (node) => node.textContent)).toBe('#general');
   await waitForMessages(page, 2);
 
   // Send a message with Enter: it shows once the server has it, as one of this page's own.

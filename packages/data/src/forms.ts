@@ -1,4 +1,5 @@
 import { nativeFormTarget, registerNativeFormAction, type NativeFormAction } from '@auwla/runtime';
+import { noteForm } from './active-runtime';
 import { RequestError } from './errors';
 import { markKnownSourceObject } from './global-controllers';
 import {
@@ -6,6 +7,7 @@ import {
   type AllocatedForm,
 } from './server-form-state';
 import { SnapshotNotifier } from './notifications';
+import { registerFormAdapter } from './resource-adapters';
 import { fetchResourceSnapshot, isFetchResource, subscribeFetchResource } from './resource';
 import type {
   FetchResource,
@@ -284,9 +286,21 @@ function createForm<TFields, TResult>(
     get values() { return values; },
     submit,
   });
-  hasFormSources = true;
+  if (!hasFormSources) {
+    hasFormSources = true;
+    registerFormAdapter({
+      isFormSource,
+      formSourceVersion: form => formSourceVersion(form as FormSource<unknown>),
+      formSourceSnapshot: form => formSourceSnapshot(form as FormSource<unknown>),
+      subscribeFormSource: (form, listener) => subscribeFormSource(form as FormSource<unknown>, listener as ResourceListener<FormSource<unknown>>),
+      formSourceOperationId: form => formSourceOperationId(form as FormSource<unknown>),
+      disposeFormSource: form => disposeFormSource(form as FormSource<unknown>),
+      notifyFormSource: form => notifyFormSource(form as FormSource<unknown>),
+    });
+  }
   controllers.set(form, controller as FormController<unknown>);
   markKnownSourceObject(form);
+  noteForm();
   if (server !== undefined) registerNativeFormAction(form, { path: server.path, instance: server.instance, submit });
   return form;
 }

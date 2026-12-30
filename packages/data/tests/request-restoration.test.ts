@@ -2,7 +2,8 @@ import {expect, it, vi} from 'bun:test';
 import {Window} from 'happy-dom';
 import {createApplicationRuntime, runWithApplicationRuntime} from '@auwla/runtime';
 import {createCoreDataRuntime, fetchStoreForRuntime} from '../src/runtime-core';
-import {enableDataRestoration, resumeDataHydration, cancelDataHydration, deliverStreamedDataState} from '../src/restoration';
+import {enableDataRestoration, resumeDataHydration, cancelDataHydration} from '../src/restoration';
+import {deliverStreamedDataState} from '../src/stream-restoration';
 import {exposeDataRuntime} from '../src/client';
 import {disposeFetchResource} from '../src/resource';
 

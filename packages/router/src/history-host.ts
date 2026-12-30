@@ -4,7 +4,7 @@
  * the browser has already moved, so a traversal that is blocked or fails moves the browser back
  * to the entry it left, and its retry moves it forward again.
  */
-import { sameOrigin } from './path';
+import { sameOrigin } from './path-core';
 import { hasRoutedPreparations } from './preparation-capability';
 import { unwrapHistoryState } from './history-state';
 import type { RouteBrowserHost, RouteHostContext } from './route-host';
@@ -32,7 +32,7 @@ interface TraversalRetry {
 }
 
 export function createHistoryHost(host: RouteHostContext): HistoryHost {
-  const { controls, environment, scroll, position, applicationPathname, setPreparation } = host;
+  const { controls, environment, position, applicationPathname, setPreparation } = host;
   const { finishNavigation, navigateToURL, supersedePreparation } = controls;
   /**
    * The entry the host is moving the browser back to, after a traversal it could not take: the
@@ -51,7 +51,7 @@ export function createHistoryHost(host: RouteHostContext): HistoryHost {
 
   function prepareTraversal(destination: URL, userState: unknown, key: string | null, index: number | null, isSeen = false): RouteNavigationResult {
     const previousIndex = position.index;
-    scroll.capture(position.key);
+    host.scroll.capture(position.key);
     supersedePreparation();
     const prepared = controls.prepareNavigation(destination, { replace: true, state: userState }, 'pop');
     if (prepared.status === 'blocked') {

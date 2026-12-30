@@ -3,6 +3,7 @@ import { askedOf, type AskedStore } from './asking';
 import { RequestError } from './errors';
 import { markKnownSourceObject } from './global-controllers';
 import { SnapshotNotifier } from './notifications';
+import { registerReadAdapter } from './resource-adapters';
 import { registerDataRuntimeProvider } from './runtime-lifetime';
 import { isSameObject, keepEqual } from './same-data';
 import type { CoreDataRuntime } from './runtime-core';
@@ -273,14 +274,42 @@ export function isReadResource(value: unknown): boolean {
   return hasReadResources && typeof value === 'object' && value !== null && controllers.has(value);
 }
 
-export function createReadResource<T>(
+/** `$read(promise)`. Whoever asks for the same promise again gets the read it has of it already (`askingFor`). */
+export function askRead<T>(
+  store: ReadStore,
+  promise: PromiseLike<T>,
+  replay?: () => PromiseLike<T>,
+): FetchResource<T> {
+  const asked = askedOf(store);
+  const held = asked?.get(promise) as FetchResource<T> | undefined;
+  if (held !== undefined && readResourceIsLive(held)) return held;
+
+  const resource = createReadResource(store, promise, replay);
+  asked?.set(promise, resource);
+  return resource;
+}
+
+function createReadResource<T>(
   store: ReadStore,
   promise: PromiseLike<T>,
   replay?: () => PromiseLike<T>,
 ): FetchResource<T> {
   const state = new ReadController(store, promise, replay);
   const resource = new ReadResourceHandle(state) as unknown as FetchResource<T>;
-  hasReadResources = true;
+  if (!hasReadResources) {
+    hasReadResources = true;
+    registerReadAdapter({
+      isReadResource,
+      readResourceIsLive,
+      subscribeReadResource,
+      disposeReadResource,
+      adoptReadResource,
+      readResourceSnapshot,
+      tryReadResourcePayloadSnapshot,
+      readResourceOperationId,
+      readResourceWritten,
+    });
+  }
   controllers.set(resource, state as ReadController<unknown>);
   markKnownSourceObject(resource);
   return resource;
@@ -343,14 +372,7 @@ export function enableDataReads<T extends CoreDataRuntime>(runtime: T): T & Pick
         store = new ReadStore();
         registerDataRuntimeProvider(runtime, store);
       }
-
-      const asked = askedOf(store);
-      const held = asked?.get(promise) as FetchResource<T> | undefined;
-      if (held !== undefined && readResourceIsLive(held)) return held;
-
-      const resource = createReadResource(store, promise, replay);
-      asked?.set(promise, resource);
-      return resource;
+      return askRead(store, promise, replay);
     },
   });
 }

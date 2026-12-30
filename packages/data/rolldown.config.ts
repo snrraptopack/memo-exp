@@ -8,6 +8,7 @@ export default defineConfig({
     // Imports nothing, so a server that only answers `json()` loads no runtime with its
     // development check (`@auwla/server`'s `json-check.ts`).
     'json-loss': './src/json-loss.ts',
+    plugins: './src/plugins.ts',
   },
   platform: 'neutral',
   transform: { target: 'es2022' },

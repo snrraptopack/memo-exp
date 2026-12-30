@@ -11,7 +11,7 @@ import {
 import { isReadResource, readResourceOperationId, readResourceSnapshot } from '../src/read-resource';
 import { isModuleSourceRef } from '../src/transparent-module';
 import { isResolvedSource, readOrTrackSourceValue, tryResolvedValueSnapshot } from '../src/transparent';
-import { decodeResponse } from '../src/request';
+import { decodeResponse } from '../src/request-exec';
 import type {
   FetchResource,
   StandardSchemaV1,
@@ -617,5 +617,58 @@ describe('$fetch', () => {
 
     const noContent = new Response(null, { status: 204, headers: { 'content-type': 'application/json' } });
     await expect(decodeResponse(noContent, undefined, () => ({ shouldNotRun: true })) as Promise<unknown>).resolves.toBeUndefined();
+  });
+
+  it('preserves headers and abort signal when custom fetch spreads { ...init }', async () => {
+    const seen: { auth: string | null; signal: AbortSignal | undefined } = {
+      auth: null,
+      signal: undefined,
+    };
+    let resolvePending!: (response: Response) => void;
+    const client = createDataRuntime({
+      fetch: ((_url: RequestInfo | URL, init?: RequestInit) => {
+        const copied = { ...init, credentials: 'include' as const };
+        seen.auth = new Headers(copied.headers).get('authorization');
+        seen.signal = copied.signal ?? undefined;
+        return new Promise<Response>((resolve, reject) => {
+          resolvePending = resolve;
+          copied.signal?.addEventListener('abort', () => reject(copied.signal?.reason ?? new DOMException('Aborted', 'AbortError')));
+        });
+      }) as FetchStub,
+    });
+
+    const resource = client.$fetch('/api/me', {
+      headers: { authorization: 'Bearer secret' },
+    });
+    expect(seen.auth).toBe('Bearer secret');
+    expect(seen.signal).toBeDefined();
+    expect(seen.signal?.aborted).toBe(false);
+
+    resource.abort();
+    expect(seen.signal?.aborted).toBe(true);
+    resolvePending(json({ ok: true }));
+    client.clear();
+  });
+
+  it('percent-encodes scientific notation numbers in single-parameter queries like URLSearchParams', async () => {
+    const requested: string[] = [];
+    const client = createDataRuntime({
+      fetch: (async (url: RequestInfo | URL) => {
+        requested.push(String(url));
+        return json({ ok: true });
+      }) as FetchStub,
+    });
+
+    const large = client.$fetch('/x', { query: { n: 1e21 } });
+    const small = client.$fetch('/x', { query: { n: 1e-7 } });
+    const plain = client.$fetch('/x', { query: { n: 42 } });
+    await Promise.all([settled(large), settled(small), settled(plain)]);
+
+    expect(requested).toEqual([
+      '/x?n=1e%2B21',
+      '/x?n=1e-7',
+      '/x?n=42',
+    ]);
+    client.clear();
   });
 });

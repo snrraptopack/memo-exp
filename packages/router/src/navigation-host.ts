@@ -4,7 +4,7 @@
  * The host intercepts the ones inside the application: those the runtime did not start are
  * prepared like `navigate()` calls; those it started (`commit`) are published as they are.
  */
-import { sameOrigin } from './path';
+import { sameOrigin } from './path-core';
 import { hasRoutedPreparations } from './preparation-capability';
 import { generateHistoryKey } from './history-state';
 import type { NavigationEventLike } from './route-environment';
@@ -30,7 +30,7 @@ export interface NavigationHost extends RouteBrowserHost {
 }
 
 export function createNavigationHost(host: RouteHostContext): NavigationHost {
-  const { controls, environment, scroll, position, setLocation } = host;
+  const { controls, environment, position, setLocation } = host;
   const { executePreparedNavigation, finishNavigation, supersedePreparation } = controls;
   /** Counts `navigate` events, so a commit learns whether the browser sent one for it. */
   let navigateEvents = 0;
@@ -51,7 +51,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
     const key = environment.navigation?.currentEntry?.key;
     if (!key) return;
     position.key = key;
-    scroll.retarget(key);
+    host.scroll.retarget(key);
   }
 
   const onNavigate: EventListener = event => {
@@ -113,7 +113,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
       if (!controls.isHashOnlyDestination(destination, destinationState) && hasRoutedPreparations(destinationMatches.matches)) {
         if (type !== 'pop') return takeOver();
 
-        scroll.capture(position.key);
+        host.scroll.capture(position.key);
         supersedePreparation();
         let entryCommitted = false;
         const traversal = controls.prepareRouteEntry({ ...prepared, isSeen }, destinationMatches, probe, () => {
@@ -143,7 +143,7 @@ export function createNavigationHost(host: RouteHostContext): NavigationHost {
         });
         return;
       }
-      scroll.capture(position.key);
+      host.scroll.capture(position.key);
       supersedePreparation();
       let published = false;
       const result = controls.publishNavigation({ ...prepared, isSeen }, () => {

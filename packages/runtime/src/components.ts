@@ -6,27 +6,14 @@
  * the same component and key again sends the new props through that cell. A
  * string tag (`<Tag>` holding `'h1'`) is a host element set generically.
  */
-import { getEntity, getExtensionStore, registerEntity, unregisterSubtree, type Entity } from './kernel';
-import { cleanup, ownCleanup } from './cleanup';
-import { mountRef, refreshRef, type RefValue } from './refs';
-import { patchDomProps } from './dom-props';
-import { cloneTemplate, createTemplateCache } from './markup';
-import { rendersViews } from './view';
-import { serverViews } from './view-bridge';
-import { createContentHolder } from './content-holder';
-import { createComputation } from './computation';
-import { mutationTime } from './mutation';
-import { setSelectValue } from './setters';
-import { createWriteBatch } from './write-batch';
-import { createBuildScope } from './build-scope';
+import { getExtensionStore, unregisterSubtree } from './kernel';
+import { mutationTime } from './mutation-clock';
 import { aliasRoot, registerRootFactory, rootFactoryStore } from './mount-core';
 import {
   createRenderValue,
-  createValueSlot,
   type RenderEntry,
   type RenderOwner,
   type RenderProgram,
-  type ValueSlot,
 } from './render-value';
 
 /** What a compiled component receives as `_props`: the current props, and how to hear new ones. */
@@ -40,7 +27,7 @@ export interface PropsCell {
 }
 
 type Props = Record<string, unknown>;
-type Component = (
+export type Component = (
   id: string,
   parent: string | null,
   props: PropsCell,
@@ -48,7 +35,7 @@ type Component = (
   setupOnly?: boolean,
 ) => unknown;
 
-function asProps(value: unknown): Props {
+export function asProps(value: unknown): Props {
   if (value !== null && typeof value === 'object') {
     return value as Props;
   }
@@ -127,7 +114,6 @@ export function createPropsCell(value: unknown, args: readonly unknown[] = [valu
 const componentPrograms = new WeakMap<Function, RenderProgram>();
 const nativePrograms = new WeakSet<RenderProgram>();
 const compiledComponents = new WeakSet<Function>();
-const hostPrograms = new Map<string, RenderProgram>();
 /** Numbers discarded setup calls (`componentSetup`), which mount nothing and leave no id behind. */
 let nextSetup = 0;
 
@@ -138,7 +124,7 @@ let nextSetup = 0;
  * (`scoped-ids.ts`) match on both. A component that holds a slot has an entity of its own id, which
  * keeps the count and is dropped with it; an owner without one counts in its runtime.
  */
-function childId(owner: RenderOwner): string {
+export function childId(owner: RenderOwner): string {
   const entity = owner.entity;
   let index: number;
   if (entity !== undefined && entity.id === owner.id) {
@@ -183,6 +169,10 @@ export function installComponentHooks(installed: ComponentHooks | null): Compone
   return before;
 }
 
+export function getComponentHooks(): ComponentHooks | null {
+  return hooks;
+}
+
 /**
  * In a development build, a component's `let count = 0` starts from this: `initial`, or what the
  * state held when an edit replaced the instance (`compiler/src/features/hot/kept-state.ts`).
@@ -215,7 +205,7 @@ export function defineComponent<T extends Function>(component: T, rootId?: strin
  * JSX-only controls participate in identity and readiness, never in the child's
  * authored props object. Spreads have already evaluated their getters.
  */
-function withoutControls(props: unknown): unknown {
+export function withoutControls(props: unknown): unknown {
   const attributes = asProps(props);
   const has = Object.prototype.hasOwnProperty;
   if (!has.call(attributes, 'key') && !has.call(attributes, 'suspend')) return props;
@@ -256,27 +246,12 @@ export function createKeyedField(component: Function, key: unknown, name: string
   return createRenderValue(program, [value, undefined, undefined, name], key, true);
 }
 
-/** A component call, or a string tag, as a value a slot can show. */
-export function createComponentValue(callee: unknown, props: unknown, key?: unknown, presentation?: unknown): object {
-  const identity = key === undefined ? asProps(props).key : key;
-  const inputs = withoutControls(props);
-  if (typeof callee === 'function') {
-    const component = valueComponents.get(callee) ?? callee;
-    const program = componentProgram(component as Component, nativeComponentProgram);
-    return createRenderValue(program, [inputs, undefined, presentation], identity);
-  }
-  if (typeof callee === 'string') {
-    return createRenderValue(hostProgram(callee), [inputs], identity);
-  }
-  throw new TypeError(`A JSX tag must be a component or a tag name, not ${String(callee)}`);
-}
-
 /**
  * A component used as a value (`items.map(Row)`): calling it returns what
  * `<Row {...props} />` would, as the reference's direct call returns markup.
  */
 const valueFunctions = new WeakMap<Function, (...args: unknown[]) => object>();
-const valueComponents = new WeakMap<Function, Function>();
+export const valueComponents = new WeakMap<Function, Function>();
 export function componentValue(component: Function): (...args: unknown[]) => object {
   let adapter = valueFunctions.get(component);
   if (adapter === undefined) {
@@ -344,34 +319,24 @@ function fieldMode(values: readonly unknown[]): boolean | string {
   return typeof mode === 'string' ? mode : mode === true;
 }
 
-/** Shared contract with `@auwla/events`'s `pipe()` for component-owned event pipelines. */
-const EVENT_PIPE = Symbol.for('auwla.eventPipe');
-
 export interface EventPipeHandle {
   readonly event: string;
   readonly invoke: Function;
-  update(next: EventPipeDescriptor): void;
+  update(next: unknown): void;
   dispose(): void;
 }
 
-interface EventPipeDescriptor {
-  readonly event: string;
-  create(): EventPipeHandle;
+interface EventPipeBinder {
+  bindSingle(pipes: Map<string, EventPipeHandle> | null, key: string, value: unknown): { pipes: Map<string, EventPipeHandle> | null; value: unknown };
+  bindAll(pipes: Map<string, EventPipeHandle> | null, props: unknown, directCall?: boolean): { pipes: Map<string, EventPipeHandle> | null; props: unknown };
+  disposeAll(pipes: Map<string, EventPipeHandle> | null): void;
 }
 
-/**
- * Set by `pipe()` once it made one. Until then no prop can hold a pipeline, and looking through
- * every prop of every component, at each mount and update, would be work for nothing.
- */
-const EVENT_PIPES_MADE = Symbol.for('auwla.eventPipesMade');
+/** Registered by `@auwla/events`'s `pipe()` on first use so apps without event pipes pay zero code size. */
+const EVENT_PIPE_BINDER = Symbol.for('auwla.eventPipeBinder');
 
-function eventPipesMade(): boolean {
-  return (globalThis as { [EVENT_PIPES_MADE]?: true })[EVENT_PIPES_MADE] === true;
-}
-
-function eventPipeOf(value: unknown): EventPipeDescriptor | undefined {
-  if (typeof value !== 'function') return undefined;
-  return (value as Function & { [EVENT_PIPE]?: EventPipeDescriptor })[EVENT_PIPE];
+function eventPipeBinder(): EventPipeBinder | undefined {
+  return (globalThis as { [EVENT_PIPE_BINDER]?: EventPipeBinder })[EVENT_PIPE_BINDER];
 }
 
 function bindSingleEventPipe(
@@ -379,25 +344,8 @@ function bindSingleEventPipe(
   key: string,
   value: unknown,
 ): { pipes: Map<string, EventPipeHandle> | null; value: unknown } {
-  const desc = eventPipeOf(value);
-  if (desc === undefined) {
-    const existing = pipes?.get(key);
-    if (existing !== undefined) {
-      existing.dispose();
-      pipes!.delete(key);
-    }
-    return { pipes, value };
-  }
-  const map = pipes ?? new Map<string, EventPipeHandle>();
-  const existing = map.get(key);
-  if (existing !== undefined && existing.event === desc.event) {
-    existing.update(desc);
-    return { pipes: map, value: existing.invoke };
-  }
-  existing?.dispose();
-  const handle = desc.create();
-  map.set(key, handle);
-  return { pipes: map, value: handle.invoke };
+  const binder = eventPipeBinder();
+  return binder === undefined ? { pipes, value } : binder.bindSingle(pipes, key, value);
 }
 
 export function bindEventPipes(
@@ -405,62 +353,12 @@ export function bindEventPipes(
   props: unknown,
   directCall = false,
 ): { pipes: Map<string, EventPipeHandle> | null; props: unknown } {
-  if (directCall || typeof props !== 'object' || props === null) {
-    if (pipes !== null && pipes.size > 0) {
-      for (const handle of pipes.values()) handle.dispose();
-      pipes.clear();
-    }
-    return { pipes, props };
-  }
-  if (pipes === null && !eventPipesMade()) return { pipes, props };
-  const record = props as Props;
-  let map = pipes;
-  let cloned: Props | null = null;
-  let seen: Set<string> | null = null;
-
-  for (const key of Object.keys(record)) {
-    // Inspect own data descriptors without invoking getters on authored props objects.
-    const propDesc = Object.getOwnPropertyDescriptor(record, key);
-    if (propDesc === undefined || !('value' in propDesc)) continue;
-    const desc = eventPipeOf(propDesc.value);
-    if (desc === undefined) continue;
-    if (map === null) map = new Map<string, EventPipeHandle>();
-    if (cloned === null) {
-      cloned = Object.defineProperties({}, Object.getOwnPropertyDescriptors(record)) as Props;
-    }
-    if (pipes !== null && seen === null) seen = new Set<string>();
-    seen?.add(key);
-
-    const existing = map.get(key);
-    if (existing !== undefined && existing.event === desc.event) {
-      existing.update(desc);
-      cloned[key] = existing.invoke;
-    } else {
-      existing?.dispose();
-      const handle = desc.create();
-      map.set(key, handle);
-      cloned[key] = handle.invoke;
-    }
-  }
-
-  if (pipes !== null && pipes.size > 0) {
-    for (const [key, handle] of pipes) {
-      if (seen === null || !seen.has(key)) {
-        handle.dispose();
-        pipes.delete(key);
-      }
-    }
-  }
-
-  return { pipes: map, props: cloned ?? props };
+  const binder = eventPipeBinder();
+  return binder === undefined ? { pipes, props } : binder.bindAll(pipes, props, directCall);
 }
 
 export function disposeEventPipes(pipes: Map<string, EventPipeHandle> | null): void {
-  if (pipes === null || pipes.size === 0) return;
-  for (const handle of pipes.values()) {
-    handle.dispose();
-  }
-  pipes.clear();
+  if (pipes !== null && pipes.size > 0) eventPipeBinder()?.disposeAll(pipes);
 }
 
 /** A compiled mount needs its own cell and lifetime, but the render program
@@ -518,7 +416,7 @@ class ComponentEntry implements RenderEntry {
 }
 
 /** Only dynamic tags supply the native factory; adapters brand their function first. */
-function componentProgram(
+export function componentProgram(
   component: Component,
   fallback?: (component: Component) => RenderProgram,
 ): RenderProgram {
@@ -555,143 +453,5 @@ function componentProgram(
     },
   };
   componentPrograms.set(component, program);
-  return program;
-}
-
-/**
- * An opaque tag can be any ordinary callable returning JSX. Its own syntax was
- * compiled as stored values, so invoke it natively and let a value slot render
- * the result. A collector follows hidden reads in its closures and helpers.
- */
-function nativeComponentProgram(component: Function): RenderProgram {
-  return {
-    native: component,
-    mount(initial: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const id = childId(owner);
-      let values = initial;
-      let mounted = false;
-      const entity: Entity = { id, parent: owner.entity?.id ?? null, render: render };
-      const batch = createWriteBatch(entity);
-      const scope = createBuildScope();
-      const computation = createComputation(batch.mark, entity);
-      // What it shows goes before a text in a fragment; on a server, into a view of that text.
-      const [content, contentNodes] = createContentHolder({ ...owner, id, entity, batch });
-
-      let pipes: Map<string, EventPipeHandle> | null = null;
-      function render(): void {
-        const frame = scope.enter(() => {
-          if (!mounted && getEntity(id) === entity) {
-            disposeEventPipes(pipes);
-            unregisterSubtree(id);
-          }
-        });
-        computation.begin();
-        const args = values[1] as readonly unknown[] | undefined;
-        const bound = bindEventPipes(pipes, values[0], args !== undefined);
-        pipes = bound.pipes;
-        const output = Reflect.apply(component, undefined, args ?? [bound.props]);
-        computation.end();
-        content.write(output);
-        scope.leave(frame);
-      }
-
-      registerEntity(entity);
-      cleanup(id, () => {
-        disposeEventPipes(pipes);
-        computation.dispose();
-        content.dispose();
-      });
-      batch.beginMount();
-      render();
-      batch.activate();
-      mounted = true;
-      return {
-        nodes: contentNodes(),
-        update(next) {
-          values = next;
-          render();
-        },
-        dispose() {
-          unregisterSubtree(id);
-        },
-      };
-    },
-  };
-}
-
-function hostProgram(tag: string): RenderProgram {
-  let program = hostPrograms.get(tag);
-  if (program !== undefined) {
-    return program;
-  }
-  // The element and its child's anchor, as a template the browser clones and a view the server
-  // clones (`viewElement`): one creation each, numbered alike, as a compiled element is.
-  const template = createTemplateCache([[tag, 0, '']]);
-  program = {
-    host: tag,
-    mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
-      const svg =owner.namespace === 'svg' || tag === 'svg';
-      const namespace = svg ? 'svg' : 'html';
-      let element: Element;
-      // The child's anchor in a browser; a server's view holds the child as a region in hole 1.
-      let anchor: Text | null = null;
-      let node: Node;
-      let content: ValueSlot;
-      const childOwner = { ...owner, namespace: svg && tag !== 'foreignObject' ? 'svg' as const : 'html' as const };
-      if (rendersViews()) {
-        ({ element, node, content } = serverViews().element(tag, namespace, childOwner));
-      } else {
-        element = cloneTemplate(template, namespace) as Element;
-        anchor = element.firstChild as Text;
-        node = element;
-        content = createValueSlot(anchor, childOwner);
-      }
-      // Listeners commit their writes when they return, as template events do.
-      const wrapped = new WeakMap<Function, Function>();
-      const listener = (handler: Function): Function => {
-        if (owner.batch === null) {
-          return handler;
-        }
-        let wrapper = wrapped.get(handler);
-        if (wrapper === undefined) {
-          wrapper = owner.batch.listener(handler as (...args: unknown[]) => unknown);
-          wrapped.set(handler, wrapper);
-        }
-        return wrapper;
-      };
-      const apply = (value: unknown) => {
-        const { children, ...attributes } = asProps(value);
-        for (const [name, handler] of Object.entries(attributes)) {
-          if (!/^on[A-Z]/.test(name) || typeof handler !== 'function') {
-            continue;
-          }
-          attributes[name] = listener(handler);
-        }
-        patchDomProps(element, attributes);
-        // Hot replacement's (`hot.ts`), which a server build never has.
-        if (anchor !== null) hooks?.host(element, anchor, attributes);
-        content.write(children);
-        // The value was written before the options it selects were there.
-        if (tag === 'select' && Object.hasOwn(attributes, 'value')) {
-          setSelectValue(element as HTMLSelectElement, attributes.value);
-        }
-      };
-      apply(values[0]);
-      const { ref } = asProps(values[0]);
-      const releaseRef = ownCleanup(owner.entity?.id ?? owner.id, mountRef(element, ref as RefValue<Element>));
-      return {
-        nodes: [node],
-        update(next) {
-          apply(next[0]);
-          refreshRef(ref, asProps(next[0]).ref);
-        },
-        dispose() {
-          releaseRef();
-          content.dispose();
-        },
-      };
-    },
-  };
-  hostPrograms.set(tag, program);
   return program;
 }

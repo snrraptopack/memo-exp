@@ -84,7 +84,3 @@ $effect(() => {
 
 `fetch('https://api.example.com/…')` works, with a server of your own or without. A native app is not held
 back by CORS, but the same code in a browser is, so test it there too.
-
-## Not yet
-
-- `import()`. Everything is in one bundle.

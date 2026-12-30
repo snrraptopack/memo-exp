@@ -3,7 +3,8 @@ import { createCoreDataRuntime } from '../src/runtime-core';
 import { enableDataReads } from '../src/read-resource';
 import { exposeDataRuntime } from '../src/client';
 import { enableDataSerialization } from '../src/serialization';
-import { enableDataRestoration, deliverStreamedDataState, endDataStream } from '../src/restoration';
+import { enableDataRestoration } from '../src/restoration';
+import { deliverStreamedDataState, endDataStream } from '../src/stream-restoration';
 import { getActiveDataRuntime, runWithDataRuntime } from '../src';
 
 describe('optional data transfer producer', () => {

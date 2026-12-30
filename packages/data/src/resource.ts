@@ -2,47 +2,21 @@ import { getGlobalControllers, markKnownSourceObject } from './global-controller
 import { isEffectInvocation } from '@auwla/runtime';
 import { isSourceComputation } from './source-scope';
 import { askedOf, type AskedStore } from './asking';
-import {
-  isAbortError,
-  rejectedTransport,
-  toRequestError,
-} from './errors';
+import { toRequestError } from './errors';
 import { SnapshotNotifier } from './notifications';
 import { dispatchResourceWrite } from './resource-write-capability';
-import { LiveProtection, updateStamps, type LiveStamp } from './live-protocol';
-import { liveDiagnosticName, liveDiagnosticId, withServerDiagnostics } from './live-diagnostics';
-import {
-  disposeFormSource,
-  formSourceOperationId,
-  formSourceSnapshot,
-  formSourceVersion,
-  isFormSource,
-  subscribeFormSource,
-  type FormSource,
-} from './forms';
-import {
-  adoptReadResource,
-  disposeReadResource,
-  isReadResource,
-  readResourceIsLive,
-  readResourceOperationId,
-  readResourceSnapshot,
-  readResourceWritten,
-  subscribeReadResource,
-  tryReadResourcePayloadSnapshot,
-} from './read-resource';
+import type { LiveStamp } from './live-stamps';
+import { withServerDiagnostics } from './live-diagnostics';
+import { formAdapter, liveAdapter, readAdapter, type LiveProtectionLike } from './resource-adapters';
 import { isSameObject, keepEqual } from './same-data';
 import {
-  abortable,
-  abortReason,
-  Cancellation,
-  decodeResponse,
   fetchIdentity,
   normalizeFetchMethod,
   normalizedHeaders,
   type PreparedRequestBody,
   resolveRequestURL,
 } from './request';
+import type { CancellationLike } from './request-exec';
 import { fetchBelowBase } from './server-base';
 import type { fetchTransferIdentity } from './request-transfer';
 import type {
@@ -78,6 +52,7 @@ function createRequestId(): string {
 export interface FetchEnvironment {
   stream?: (descriptor: FetchDescriptor, signal: AbortSignal, delivery: StreamDelivery) => Promise<unknown>;
   readonly fetch: () => NonNullable<import('./types').DataRuntimeOptions['fetch']>;
+  readonly directFetch?: unknown;
   readonly nativeFetch?: boolean;
   readonly webSocket?: typeof WebSocket;
   readonly baseURL: string | URL | undefined;
@@ -151,36 +126,124 @@ function equalDescriptor(
     left.signal === right.signal && left.stream === right.stream;
 }
 
-const FETCH_INIT = Symbol.for('auwla:fetch-init');
+const NO_BODY: PreparedRequestBody = Object.freeze({ body: undefined, identity: 'none' });
 
-interface FetchInitMeta {
-  readonly headers: HeadersInit | undefined;
-  readonly cancellation: Cancellation;
+/** Interface passed to `fetch-execution.ts` (sync on server/tests, lazy-loaded in browsers). */
+export interface FetchEntryTransportTarget {
+  readonly store: FetchStore;
+  readonly descriptor: FetchDescriptor;
+  readonly snapshot: MutableSnapshot<unknown>;
+  readonly hasData: boolean;
+  readonly protection: LiveProtectionLike;
+  updates: LiveStamp[];
+  controller: CancellationLike | null;
+  request: Promise<unknown> | null;
+  currentGeneration(): number;
+  readDiagnosticId(): string | undefined;
+  /** Gives the data it holds for the answer, which is what is there already if the answer says the same. */
+  setSuccess(data: unknown, revalidate?: boolean, streaming?: boolean, directText?: string | null): unknown;
+  setFailure(error: unknown): import('./errors').RequestError;
+  emit(): void;
+}
+
+type FetchEntryExecutor = (entry: FetchEntryTransportTarget, generation: number) => Promise<unknown> | null;
+let syncFetchExecutor: FetchEntryExecutor | null = null;
+
+export function installSyncFetchExecutor(executor: FetchEntryExecutor): void {
+  syncFetchExecutor = executor;
+}
+
+function signalAbortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+}
+
+/** Monomorphic FetchDescriptor with lazy `transferIdentity` on the prototype. */
+class FetchDescriptorImpl implements FetchDescriptor {
+  private cachedTransferIdentity: string | null | undefined = undefined;
+
+  constructor(
+    readonly url: string,
+    readonly method: FetchMethod,
+    readonly headers: HeadersInit | undefined,
+    readonly body: BodyInit | undefined,
+    readonly bodyIdentity: string,
+    readonly identity: string,
+    readonly cache: FetchCache,
+    readonly schema: StandardSchemaV1 | undefined,
+    readonly stream: 'live' | 'generator' | 'page' | undefined,
+    readonly signal: AbortSignal | undefined,
+    private readonly transferTarget: string | null,
+    private readonly environment: FetchEnvironment,
+    private readonly key: import('./types').RequestKey | undefined,
+  ) {}
+
+  get transferIdentity(): string | null {
+    if (this.transferTarget === null || this.environment.transferIdentity === undefined) return null;
+    if (this.cachedTransferIdentity === undefined) {
+      const identity = this.environment.transferIdentity(
+        this.transferTarget,
+        this.url,
+        this.method,
+        this.headers as Headers | undefined,
+        this.bodyIdentity,
+        this.key,
+        this.schema,
+      );
+      this.cachedTransferIdentity = this.stream === undefined ? identity : `${identity}|stream:${this.stream}`;
+    }
+    return this.cachedTransferIdentity;
+  }
 }
 
 class FetchEntry {
   // Computed lazily: only live/streaming diagnostics ever read a source's diagnostic id, so ordinary
   // `$fetch` calls avoid `process.env.NODE_ENV` lookups on Node.
   private _diagnosticId: string | null | undefined = undefined;
-  private get diagnosticId(): string | undefined {
-    if (this._diagnosticId === undefined) this._diagnosticId = liveDiagnosticId('source') ?? null;
+  readDiagnosticId(): string | undefined {
+    if (this._diagnosticId === undefined) this._diagnosticId = liveAdapter?.createDiagnosticId() ?? null;
     return this._diagnosticId ?? undefined;
   }
   updates: LiveStamp[] = [];
-  private liveProtection: LiveProtection | undefined;
-  get protection(): LiveProtection {
-    return this.liveProtection ??= new LiveProtection(value => {
-      this.snapshot.data = this.taken(value);
-      this.snapshot.pending = false;
-      this.snapshot.refreshing = false;
-      this.snapshot.status = 'success';
-      this.snapshot.error = null;
-      this.hasData = true;
-      this.emit();
-    }, {
-      source: liveDiagnosticName(this.descriptor.url),
-      method: this.descriptor.method, sourceId: this.diagnosticId ?? this.operationId,
-    });
+  private liveProtection: LiveProtectionLike | undefined;
+  get protection(): LiveProtectionLike {
+    return this.liveProtection ??= liveAdapter!.createProtection(
+      value => this.setSuccess(value),
+      this.descriptor.url,
+      this.descriptor.method,
+      this.readDiagnosticId() ?? this.operationId,
+    );
+  }
+  /** Direct in-process SSR wire JSON text, tied to `directAnswerData` identity to skip WeakMap + regex in serialization. */
+  directAnswerData: object | null = null;
+  directAnswerText: string | null = null;
+  setSuccess(data: unknown, revalidate = false, streaming?: boolean, directText: string | null = null): unknown {
+    const held = this.taken(data);
+    // The text is the answer's own. Data that was there before may hold its fields in another order.
+    const direct = directText !== null && held === data && held !== null && typeof held === 'object';
+    this.directAnswerText = direct ? directText : null;
+    this.directAnswerData = direct ? held as object : null;
+    const s = this.snapshot;
+    s.data = held;
+    s.error = null;
+    s.status = 'success';
+    s.pending = false;
+    s.refreshing = revalidate;
+    if (streaming) s.streaming = true;
+    this.hasData = true;
+    this.emit();
+    return held;
+  }
+  setFailure(error: unknown): import('./errors').RequestError {
+    this.directAnswerData = null;
+    this.directAnswerText = null;
+    const err = toRequestError(error);
+    const s = this.snapshot;
+    s.error = err;
+    s.status = this.hasData ? 'success' : 'error';
+    s.pending = false;
+    s.refreshing = false;
+    this.emit();
+    return err;
   }
   readonly consumers = new Set<ResourceController<unknown>>();
   snapshot: MutableSnapshot<unknown> = initialSnapshot();
@@ -189,10 +252,20 @@ class FetchEntry {
   written: object = {};
   cache: Exclude<FetchCache, false>;
   private asked: Promise<unknown> | null = null;
-  controller: Cancellation | null = null;
-  operationId = createRequestId();
+  controller: CancellationLike | null = null;
+  private _operationId = '';
+  get operationId(): string {
+    return this._operationId || (this._operationId = createRequestId());
+  }
+  set operationId(value: string) {
+    this._operationId = value;
+  }
   private pendingOperationId: string | null = null;
   private generation = 0;
+
+  currentGeneration(): number {
+    return this.generation;
+  }
 
   constructor(
     readonly store: FetchStore,
@@ -291,41 +364,28 @@ class FetchEntry {
   }
 
   /** Compiler protocol restoration may wait for its browser binding artifact. */
-  restoreValidated(data:PromiseLike<unknown>,revalidate:boolean,streaming?:boolean):Promise<unknown> {
+  restoreValidated(data: PromiseLike<unknown>, revalidate: boolean, streaming?: boolean): Promise<unknown> {
     this.cancelRequest();
-    const generation=++this.generation;
-    // `pending` means no data yet; with data on screen a request is a refresh.
-    this.snapshot.pending=!this.hasData;this.snapshot.refreshing=this.hasData;
-    this.snapshot.status=this.hasData?'success':'pending';
-    const request=Promise.resolve(data).then(value=>{
-      if(generation !== this.generation)return;
-      this.snapshot={data:value,error:null,status:'success',pending:false,refreshing:revalidate,...(streaming?{streaming:true}:{})};
-      this.hasData=true;this.emit();return value;
-    },error=>{
-      if(generation !== this.generation)return;
-      this.snapshot.error=toRequestError(error);this.snapshot.status=this.hasData?'success':'error';
-      this.snapshot.pending=false;this.snapshot.refreshing=false;this.emit();throw this.snapshot.error;
-    }).finally(()=>{if(generation===this.generation)this.request=null;});
-    this.request=request;request.catch(()=>{});return request;
+    const generation = ++this.generation;
+    const s = this.snapshot;
+    s.pending = !this.hasData;
+    s.refreshing = this.hasData;
+    s.status = this.hasData ? 'success' : 'pending';
+    const request = Promise.resolve(data).then(value => {
+      if (generation !== this.generation) return;
+      return this.setSuccess(value, revalidate, streaming);
+    }, error => {
+      if (generation !== this.generation) return;
+      throw this.setFailure(error);
+    }).finally(() => { if (generation === this.generation) this.request = null; });
+    this.request = request;
+    request.catch(() => {});
+    return request;
   }
 
   cancelDeferredStart(): void {
     this.store.restoration?.release(this);
     this.pendingOperationId = null;
-  }
-
-  /** Asks for the data. What the request is made with is read by whoever makes a real one of it. */
-  private transport(cancellation: Cancellation): Promise<Response> {
-    const { url, method, headers, body } = this.descriptor;
-    let given = headers;
-    const init: RequestInit & { readonly [FETCH_INIT]: FetchInitMeta } = {
-      method,
-      get headers() { return given ??= new Headers(); },
-      body,
-      get signal() { return cancellation.signal; },
-      [FETCH_INIT]: { headers, cancellation },
-    };
-    return this.store.environment.fetch()(url, init);
   }
 
   start(force = false): Promise<unknown> {
@@ -339,8 +399,6 @@ class FetchEntry {
     this.store.restoration?.release(this);
     this.operationId = this.pendingOperationId ?? createRequestId();
     this.pendingOperationId = null;
-    const controller = new Cancellation();
-    this.controller = controller;
     this.snapshot.error = null;
     // `pending` means no data yet; with data on screen a request is a refresh.
     this.snapshot.pending = !this.hasData;
@@ -348,91 +406,19 @@ class FetchEntry {
     this.snapshot.status = this.hasData ? 'success' : 'pending';
     this.emit();
 
-    const streaming = this.descriptor.stream !== undefined;
-    const streamRequest = streaming ? this.store.environment.stream?.(this.descriptor, controller.signal, {
-      ...(this.diagnosticId ? { diagnosticSourceId: this.diagnosticId } : {}),
-      value: (data, stamp) => {
-        if (generation !== this.generation || controller.aborted) return;
-        if (stamp !== undefined) this.protection.receive(data, stamp);
-        else {
-          this.snapshot.data = this.taken(data);
-          this.snapshot.status = 'success';
-          this.snapshot.pending = false;
-          this.snapshot.refreshing = false;
-          this.hasData = true;
-          this.emit();
-        }
-      },
-      state: (open, error) => {
-        if (generation !== this.generation || controller.aborted) return;
-        this.snapshot.streaming = open;
-        if (error !== undefined) {
-          this.snapshot.error = toRequestError(error);
-          this.snapshot.status = this.hasData ? 'success' : 'error';
-          this.snapshot.pending = false;
-          this.snapshot.refreshing = false;
-        }
-        this.emit();
-      },
-      updates: stamps => { if (generation === this.generation) this.updates = stamps; },
-    }) : undefined;
-    const request = (streaming ? streamRequest ?? Promise.reject(new Error('Streaming transport is not installed')) : controller.race(
-      () => this.transport(controller).then(response => {
-        if (controller.aborted) throw abortReason(controller.signal);
-        this.updates = updateStamps(response.headers.get('x-aw-updates'));
-        return decodeResponse(response, this.descriptor.schema, this.store.environment.readJson);
-      }, rejectedTransport),
-    ))
-      .then(
-        answer => {
-          if (generation !== this.generation) return answer;
-          if (streaming) {
-            this.request = null;
-            return answer;
-          }
-          const data = this.taken(answer);
-          this.snapshot = {
-            data,
-            error: null,
-            status: 'success',
-            pending: false,
-            refreshing: false,
-          };
-          this.hasData = true;
-          try {
-            this.emit();
-          } finally {
-            if (generation === this.generation) {
-              this.request = null;
-              this.controller = null;
-            }
-          }
-          return data;
-        },
-        error => {
-          if (generation !== this.generation) throw error;
-          try {
-            if (controller.aborted || isAbortError(error)) {
-              this.snapshot.pending = false;
-              this.snapshot.refreshing = false;
-              this.snapshot.status = this.hasData ? 'success' : 'idle';
-              this.emit();
-              throw error;
-            }
-            this.snapshot.error = toRequestError(error);
-            this.snapshot.pending = false;
-            this.snapshot.refreshing = false;
-            this.snapshot.status = this.hasData ? 'success' : 'error';
-            this.emit();
-            throw this.snapshot.error;
-          } finally {
-            if (generation === this.generation) {
-              this.request = null;
-              if (!streaming) this.controller = null;
-            }
-          }
-        },
-      );
+    const request = syncFetchExecutor !== null
+      ? syncFetchExecutor(this, generation)
+      : import('./lazy-transport').then(m => m.executeFetchEntry(this, generation));
+
+    if (request === null) {
+      // Completed synchronously on the direct in-process SSR fast path.
+      if (this.snapshot.error !== null) {
+        const failed = Promise.reject(this.snapshot.error);
+        failed.catch(() => {});
+        return failed;
+      }
+      return Promise.resolve(this.snapshot.data);
+    }
 
     this.request = request;
     request.catch(() => {});
@@ -555,7 +541,13 @@ class ResourceController<T> {
   disposed = false;
   private removeSignalListener: (() => void) | null = null;
   private _notifier: SnapshotNotifier<ResourceSnapshot<T>> | null = null;
-  operationId = createRequestId();
+  private _operationId = '';
+  get operationId(): string {
+    return this._operationId || (this._operationId = createRequestId());
+  }
+  set operationId(value: string) {
+    this._operationId = value;
+  }
   boundRefresh: (() => Promise<T>) | undefined;
   boundAbort: (() => void) | undefined;
   boundUpdate: ((change: (current: T | undefined) => T) => void) | undefined;
@@ -587,7 +579,7 @@ class ResourceController<T> {
     this.removeSignalListener?.();
     this.removeSignalListener = null;
     if (signal !== undefined) {
-      const abort = () => this.abort(abortReason(signal));
+      const abort = () => this.abort(signalAbortReason(signal));
       if (signal.aborted) return false;
       signal.addEventListener('abort', abort, { once: true });
       this.removeSignalListener = () =>
@@ -635,7 +627,7 @@ class ResourceController<T> {
 
   receive(entry: FetchEntry, snapshot: MutableSnapshot<unknown>): void {
     if (this.entry !== null && this.entry !== entry) return;
-    this.operationId = entry.operationId;
+    this._operationId = entry.operationId;
     this.updates = entry.updates;
     if (this.told?.entry !== entry) {
       // Another request, whose data is another object if it differs. That it was written to before is no news here.
@@ -657,7 +649,15 @@ class ResourceController<T> {
       } as MutableSnapshot<T>;
     } else {
       if (snapshot.status === 'success') this.previous = null;
-      this.snapshot = { ...snapshot } as MutableSnapshot<T>;
+      const own = this.snapshot;
+      own.data = snapshot.data as T | undefined;
+      own.error = snapshot.error;
+      own.status = snapshot.status;
+      own.pending = snapshot.pending;
+      own.refreshing = snapshot.refreshing;
+      if (snapshot.streaming !== undefined || own.streaming !== undefined) {
+        own.streaming = snapshot.streaming;
+      }
     }
     this.notify();
   }
@@ -689,7 +689,7 @@ class ResourceController<T> {
       );
     }
     const signal = this.descriptor.signal;
-    if (signal?.aborted) return Promise.reject(abortReason(signal));
+    if (signal?.aborted) return Promise.reject(signalAbortReason(signal));
     if (this.entry === null) {
       this.operationId = createRequestId();
       this.attach(true);
@@ -699,7 +699,7 @@ class ResourceController<T> {
     const request = this.entry!.start(true) as Promise<T>;
     return signal === undefined
       ? request
-      : abortable(() => request, signal);
+      : import('./lazy-transport').then(m => m.abortable(() => request, signal));
   }
 
   abort(reason?: unknown): void {
@@ -821,41 +821,35 @@ function fetchDescriptor(
   if (body !== undefined && environment.prepareBody === undefined) {
     throw new TypeError('Request body encoding is not installed');
   }
-  const preparedBody = body === undefined ? {body:undefined,identity:'none'}
+  const preparedBody = body === undefined ? NO_BODY
     : environment.prepareBody!(body, headers as Headers);
   const key = options.key;
   const schema = options.validate;
   // Snapshot URL objects even when transfer support is installed later.
   const transferTarget = target instanceof URL ? url : target;
-  let transferIdentity: string | null | undefined;
-  const descriptor: FetchDescriptor = {
+  const identity = paused ? 'paused' : fetchIdentity(
     url,
     method,
     headers,
-    body: preparedBody.body,
-    bodyIdentity: preparedBody.identity,
-    identity: paused?'paused':fetchIdentity(
-      url,
-      method,
-      headers,
-      preparedBody.identity,
-      key,
-      schema,
-    ) + (options.stream === undefined ? '' : `|stream:${options.stream}`),
-    get transferIdentity() {
-      if (transferTarget === null || environment.transferIdentity === undefined) return null;
-      if (transferIdentity === undefined) {
-        const identity = environment.transferIdentity(transferTarget, url, method,
-          headers as Headers | undefined, preparedBody.identity, key, schema);
-        transferIdentity = options.stream === undefined ? identity : `${identity}|stream:${options.stream}`;
-      }
-      return transferIdentity;
-    },
-    cache: normalizedCache(options.cache, method),
+    preparedBody.identity,
+    key,
     schema,
-    stream: options.stream,
-    signal: options.signal,
-  };
+  ) + (options.stream === undefined ? '' : `|stream:${options.stream}`);
+  const descriptor: FetchDescriptor = new FetchDescriptorImpl(
+    url,
+    method,
+    headers,
+    preparedBody.body,
+    preparedBody.identity,
+    identity,
+    normalizedCache(options.cache, method),
+    schema,
+    options.stream,
+    options.signal,
+    transferTarget,
+    environment,
+    key,
+  );
   return { descriptor, paused };
 }
 
@@ -926,12 +920,14 @@ export function isExplicitResource(value: unknown): boolean {
 /** Internal capability check used by cross-runtime availability adapters (WeakMap avoids Proxy traps). */
 export function isFetchResource(value: unknown): value is FetchResource<unknown> {
   return typeof value === 'object' && value !== null &&
-    ((hasFetchControllers && controllers.has(value)) || isReadResource(value) || isFormSource(value));
+    ((hasFetchControllers && controllers.has(value))
+      || (readAdapter !== null && readAdapter.isReadResource(value))
+      || (formAdapter !== null && formAdapter.isFormSource(value)));
 }
 
 export function fetchResourceIsLive(resource: FetchResource<unknown>): boolean {
-  if (isReadResource(resource)) return readResourceIsLive(resource);
-  if (isFormSource(resource)) return true;
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceIsLive(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return true;
 
   return !resourceController(resource).disposed;
 }
@@ -940,10 +936,10 @@ export function subscribeFetchResource<T>(
   resource: FetchResource<T>,
   listener: ResourceListener<T>,
 ): () => void {
-  if (isFormSource(resource)) {
-    return subscribeFormSource(resource, listener as unknown as ResourceListener<FormSource<unknown>>);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) {
+    return formAdapter.subscribeFormSource(resource, listener as unknown as ResourceListener<unknown>);
   }
-  if (isReadResource(resource)) return subscribeReadResource(resource, listener);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.subscribeReadResource(resource, listener);
   const controller = resourceController(resource);
   if (controller.disposed) {
     throw new Error('Cannot subscribe to a disposed fetch resource');
@@ -952,17 +948,17 @@ export function subscribeFetchResource<T>(
 }
 
 export function disposeFetchResource<T>(resource: FetchResource<T>): void {
-  if (isFormSource(resource)) return disposeFormSource(resource);
-  if (isReadResource(resource)) return disposeReadResource(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.disposeFormSource(resource);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.disposeReadResource(resource);
   resourceController(resource).dispose();
 }
 
 /** @internal Owned holders retire with their staged component; borrowed
  * holders survive and need an explicit retry before a fresh render generation. */
 export function retryFetchResourceIfLive<T>(resource: FetchResource<T>): Promise<unknown> {
-  if (isFormSource(resource)) return Promise.resolve();
-  if (isReadResource(resource)) {
-    return readResourceIsLive(resource) ? resource.refresh() : Promise.resolve();
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return Promise.resolve();
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) {
+    return readAdapter.readResourceIsLive(resource) ? resource.refresh() : Promise.resolve();
   }
   return resourceController(resource).disposed ? Promise.resolve() : resource.refresh();
 }
@@ -1015,8 +1011,8 @@ export function rebindFetchResourceFrom<T>(
   resource: FetchResource<T>,
   candidate: FetchResource<T>,
 ): void {
-  if (isReadResource(resource) && isReadResource(candidate)) {
-    adoptReadResource(resource, candidate);
+  if (readAdapter !== null && readAdapter.isReadResource(resource) && readAdapter.isReadResource(candidate)) {
+    readAdapter.adoptReadResource(resource, candidate);
     return;
   }
   const controller = resourceController(resource);
@@ -1076,14 +1072,16 @@ export function rebindFetchResourceFrom<T>(
 export function fetchResourceSnapshot<T>(
   resource: FetchResource<T>,
 ): ResourceSnapshot<T> {
-  if (isFormSource(resource)) return formSourceSnapshot(resource) as ResourceSnapshot<T>;
-  if (isReadResource(resource)) return readResourceSnapshot(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.formSourceSnapshot(resource) as ResourceSnapshot<T>;
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceSnapshot(resource);
   return publicSnapshot(resourceController(resource).snapshot);
 }
 
 /** Whether a `$fetch` resource currently has a `null` target. */
 export function fetchResourceIsPaused<T>(resource: FetchResource<T>): boolean {
-  return !isFormSource(resource) && !isReadResource(resource) && resourceController(resource).paused;
+  return !(formAdapter !== null && formAdapter.isFormSource(resource))
+    && !(readAdapter !== null && readAdapter.isReadResource(resource))
+    && resourceController(resource).paused;
 }
 
 /**
@@ -1102,8 +1100,10 @@ export function fetchResourcePayloadSnapshot<T>(
       return controller.paused ? { ...snapshot, data: null as T, status: 'success' } as ResourceSnapshot<T> : snapshot;
     }
   }
-  const read = tryReadResourcePayloadSnapshot(resource);
-  if (read !== undefined) return read as ResourceSnapshot<T>;
+  if (readAdapter !== null) {
+    const read = readAdapter.tryReadResourcePayloadSnapshot(resource);
+    if (read !== undefined) return read as ResourceSnapshot<T>;
+  }
   return fetchResourceSnapshot(resource);
 }
 
@@ -1121,9 +1121,11 @@ export function tryFetchResourcePayloadSnapshot(
       return controller.paused ? { ...snapshot, data: null, status: 'success' } as ResourceSnapshot<unknown> : snapshot;
     }
   }
-  const read = tryReadResourcePayloadSnapshot(value);
-  if (read !== undefined) return read;
-  if (isFormSource(value)) return formSourceSnapshot(value) as ResourceSnapshot<unknown>;
+  if (readAdapter !== null) {
+    const read = readAdapter.tryReadResourcePayloadSnapshot(value);
+    if (read !== undefined) return read;
+  }
+  if (formAdapter !== null && formAdapter.isFormSource(value)) return formAdapter.formSourceSnapshot(value);
   return undefined;
 }
 
@@ -1132,8 +1134,8 @@ export function tryFetchResourcePayloadSnapshot(
  * notification of such a write is told from one that changed nothing (`statusOnly` in `transparent.ts`).
  */
 export function fetchResourceWritten(resource: FetchResource<unknown>): unknown {
-  if (isFormSource(resource)) return formSourceVersion(resource);
-  if (isReadResource(resource)) return readResourceWritten(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.formSourceVersion(resource);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceWritten(resource);
   return resourceController(resource).written;
 }
 
@@ -1141,8 +1143,8 @@ export function fetchResourceWritten(resource: FetchResource<unknown>): unknown 
 export function fetchResourceOperationId<T>(
   resource: FetchResource<T>,
 ): string {
-  if (isFormSource(resource)) return formSourceOperationId(resource);
-  if (isReadResource(resource)) return readResourceOperationId(resource);
+  if (formAdapter !== null && formAdapter.isFormSource(resource)) return formAdapter.formSourceOperationId(resource);
+  if (readAdapter !== null && readAdapter.isReadResource(resource)) return readAdapter.readResourceOperationId(resource);
   return resourceController(resource).operationId;
 }
 
@@ -1163,15 +1165,19 @@ function resolveBaseURL(baseURL: string | URL | null | undefined): string | URL 
   return typeof location === 'undefined' ? undefined : location.href;
 }
 
+const DIRECT_FETCH_SYMBOL = Symbol.for('auwla:direct-fetch');
+
 export function createFetchEnvironment(
   fetcher: import('./types').DataRuntimeOptions['fetch'],
   baseURL: string | URL | null | undefined,
   webSocket?: typeof WebSocket,
 ): FetchEnvironment {
   const resolvedBaseURL = resolveBaseURL(baseURL);
+  const directFetch = fetcher === undefined ? undefined : (fetcher as { readonly [DIRECT_FETCH_SYMBOL]?: unknown })[DIRECT_FETCH_SYMBOL];
   return {
     baseURL: resolvedBaseURL,
     nativeFetch: fetcher === undefined,
+    ...(directFetch === undefined ? {} : { directFetch }),
     ...(webSocket === undefined ? {} : { webSocket }),
     fetch() {
       const implementation = fetcher ?? globalThis.fetch;
@@ -1180,7 +1186,11 @@ export function createFetchEnvironment(
       }
       // The browser sends the server's own endpoints below the application's base (`server-base.ts`).
       // In development, the devtools see each request (`live-diagnostics.ts`).
-      return withServerDiagnostics(fetchBelowBase(implementation));
+      const base = fetchBelowBase(implementation);
+      return (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined
+        && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false
+        ? base
+        : withServerDiagnostics(base);
     },
   };
 }

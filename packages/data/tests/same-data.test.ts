@@ -3,9 +3,13 @@ import { describe, expect, it } from 'bun:test';
 import { createComputation } from '@auwla/runtime';
 import { waitFor, type FetchStub } from '../../../test-support/helpers';
 import { $fetch, $track, createDataRuntime, runWithDataRuntime, type ResolvedValue } from '../src';
+import { enableSyncFetchTransport } from '../src/plugins';
 import { createFetchResource, FetchStore, type StreamDelivery } from '../src/resource';
 import { keepEqual } from '../src/same-data';
 import { notifyResolvedValueMutation, readResolvedValue } from '../src/transparent';
+
+// The stream of `liveChat` opens as it is asked for, with no part of the package to load first.
+enableSyncFetchTransport();
 
 interface Chat {
   title: string;

@@ -13,7 +13,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | --- | --- | --- |
 | An app for iPhone | iPhone | publish the web app |
 | An app that others can install | desktop | `auwla desktop` runs it on your own PC |
-| `import()` in your own code | both | import it at the top; everything is in one bundle |
+| An `import()` whose path is worked out as the app runs, `import(path)` | both | write the path out: `import('./later')` |
 
 ## The device
 

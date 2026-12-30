@@ -380,7 +380,8 @@ describe('Vite 8 adapter', () => {
       .filter(output => output.type === 'chunk');
     const entry = chunks.find(chunk => chunk.isEntry);
     expect(entry?.code).toContain('shared-module-detail-marker');
-    expect(entry?.dynamicImports).toEqual([]);
+    // The one file that is loaded later is the router's own: the code that navigates.
+    expect(entry?.dynamicImports.filter(file => !file.includes('navigation-engine'))).toEqual([]);
   });
 
   // Was a TSRX component's own style block; TSRX is not the compiler's (`wiki/decisions.md`), so

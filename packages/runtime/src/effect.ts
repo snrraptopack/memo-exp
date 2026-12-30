@@ -21,8 +21,8 @@ import {
 import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope, isBuilding } from './build-scope';
-import { afterRefs, hasPendingRefs } from './refs';
-import { mutatedSince, mutationTime, sameFields, type Fields } from './mutation';
+import { afterRefs, hasPendingRefs } from './ref-queue';
+import { mutatedSince, mutationTime, sameFields, type Fields } from './mutation-clock';
 
 export type EffectCallback = () => void | CleanupDisposer | PromiseLike<void | CleanupDisposer>;
 export type EffectCondition = () => unknown;

@@ -326,7 +326,12 @@ The native build keeps that output and changes three things a Lynx bundle cannot
   the first page with a top-level `await`. A Lynx bundle is one script with no modules to load
   later, and Lynx's runtime for asynchronous modules does not run on the main thread. So each
   page is imported with the app, and registered with the router at once
-  (`loadPagesWithTheApp`). The build stops with a message if an `import()` is left.
+  (`loadPagesWithTheApp`).
+- **Any other `import()`**, in the app's own code or in Auwla's packages, which load what a page
+  may never need that way. It stays as it is: the bundler puts its module in the same script, and
+  runs it when it is first asked for (`dynamicImportMode: 'eager'`, `native-build.ts`). So there
+  is never a file to wait for. The path has to be written out: the build stops with a message at
+  `import(path)`.
 - **Newer syntax.** Compiled `.auwla` files can hold `??=`, which Lynx's main-thread engine
   cannot parse; the bundle runs them through the same SWC lowering as the package's own
   TypeScript (`bundleLynxPage`). Class fields and `#private` names are left as written on the main thread

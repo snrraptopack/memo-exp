@@ -112,7 +112,7 @@ const APPS = {
         nothingToClose: false,
         low: '0 540 360 100',
         asked: true,
-        state: 'close:yes cancel close:yes | deleted 0, paused, theme dark, size 20',
+        state: 'later close:yes cancel close:yes | deleted 0, paused, theme dark, size 20',
       },
       titles: [],
     },

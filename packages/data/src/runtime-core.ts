@@ -22,6 +22,10 @@ export type CoreDataRuntime = Omit<DataRuntime, '$read' | 'serializeState' | 're
 
 const stores = new WeakMap<CoreDataRuntime, FetchStore>();
 
+export function registerCoreStore(runtime: CoreDataRuntime, store: FetchStore): void {
+  stores.set(runtime, store);
+}
+
 /** Foreign public runtimes own their fetch implementation and need no installer. */
 export function installFetchBodyPreparer(
   runtime: CoreDataRuntime,

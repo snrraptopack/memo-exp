@@ -52,7 +52,7 @@ An address such as `/api/notes` goes to [your app's server](../writing/data-and-
 | `Intl`, `toLocaleString()` | [most of it](../writing/dates-and-numbers.md) |
 | `crypto.randomUUID()`, `crypto.getRandomValues()` | yes; `crypto.subtle` no |
 | `Worker`, `BroadcastChannel` | no |
-| `import()` | no; everything is in one bundle |
+| `import('./later')` | yes, with the path written out. The module is in the app already, and runs when it is first asked for |
 
 ### Drawing, pictures and sound
 

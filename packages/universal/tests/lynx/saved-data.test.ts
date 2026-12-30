@@ -1,8 +1,12 @@
 /** The data a native page keeps for the next time (`lynx/saved/saved-data.ts`), over Auwla's own data layer. */
 import { afterEach, expect, it } from 'bun:test';
+import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { createDataRuntime } from '../../../data/src/client';
+import { getActiveDataRuntime } from '../../../data/src/index';
 import { disposeFetchResource } from '../../../data/src/resource';
-import { endDataStream } from '../../../data/src/restoration';
+import { endDataStream } from '../../../data/src/stream-restoration';
+import { watchResponses } from '../../lynx/network/main-thread';
+import { keepData } from '../../lynx/saved/keep-data';
 import { isSignInChange, SAVED_DATA_KEY, SavedData, type KeptRuntime } from '../../lynx/saved/saved-data';
 
 /** Waits a few times in turn, and not once for longer: on a busy computer one timer may come before those of the server. */
@@ -95,6 +99,52 @@ it('opens with what was saved, without a network too', async () => {
 
   // Another build of the app may want data of another shape.
   expect(run(place, () => undefined, 'two').page('/me').data).toBeUndefined();
+});
+
+it('asks for each page as it is opened, with the data runtime an app has', async () => {
+  // As the app's entry joins the two (`src/build/native-build.ts`). What ends the stream has to be done as it
+  // returns: later it would take every answer that still waits, and the pages that need those would never ask.
+  const place = savedPlace();
+  const asked: string[] = [];
+  let count = 1;
+  stubGlobal('__AUWLA_BUILD__', 'one');
+  stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const path = new URL(input instanceof Request ? input.url : String(input), 'http://app.test').pathname;
+    asked.push(path);
+    return Response.json({ path, count });
+  });
+  const runtime = getActiveDataRuntime();
+  const start = () => {
+    const data = keepData(runtime as unknown as KeptRuntime, place);
+    opened.push(data);
+    return data;
+  };
+  const open = (path: string) => runtime.$fetch(path);
+  try {
+    const before = start();
+    const pages = [open('/inbox'), open('/me')];
+    await wait();
+    before.save();
+    pages.forEach(disposeFetchResource);
+    runtime.clear();
+    asked.length = 0;
+    count = 2;
+
+    start();
+    for (const path of ['/inbox', '/me']) {
+      const page = open(path);
+      expect(page.data).toEqual({ path, count: 1 });
+      // Once the page is on the screen, and only the page that was opened.
+      expect(asked.splice(0)).toEqual([]);
+      await new Promise((resolve) => { setTimeout(resolve, 340); });
+      expect(asked.splice(0)).toEqual([path]);
+      expect(page.data).toEqual({ path, count: 2 });
+    }
+  } finally {
+    runtime.clear();
+    watchResponses(null);
+    unstubAllGlobals();
+  }
 });
 
 it('does not give one that is on the screen to a second reader as an older one', async () => {

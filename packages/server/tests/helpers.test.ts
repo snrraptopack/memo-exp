@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'bun:test';
 import { deleteCookie, error, getCookie, json, setCookie } from '../src';
 import { createServerFunctionRoutes, createServerRouter } from '../src/http-router';
-import { decodeResponse } from '../../data/src/request';
+import { decodeResponse } from '../../data/src/request-exec';
 
 describe('server response helpers', () => {
   it('returns an expected failure from a server function without invoking onError', async () => {

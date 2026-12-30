@@ -18,7 +18,8 @@
  */
 import { captureBuildScope, createBuildScope, type BuildFrame, type BuildScope } from './build-scope';
 import { cleanupOwners } from './cleanup';
-import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type Computation, type TextReads } from './computation';
+import type { Computation } from './computation';
+import { beginTextRead, endTextRead, followReads, pauseReads, resumeReads, textReads, type TextReads } from './text-reads';
 import { bindEventPipes, createPropsCell, disposeEventPipes, sameProps, type EventPipeHandle, type PropsCell } from './components';
 import { NEXT_ROW, TextRunScope, TextScope, WHOLE_NUMBER, type Position, type TextNumbers } from './text-numbers';
 import { pageStyles } from './content-region';
@@ -30,7 +31,7 @@ import {
 import { convertsItself, identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
-import { mutatedSince, mutationTime, mutationTimeOf } from './mutation';
+import { mutatedSince, mutationTime, mutationTimeOf } from './mutation-clock';
 import { isPageContent, type PageContent } from './page-content';
 import { toPresentationError } from './presentation-error';
 import type { CapturedRender } from './render-capture';
@@ -1968,22 +1969,20 @@ export class TextView extends TextNode {
     slot.html = '';
     slot.written = null;
     const { opened, clock } = this.page;
-    const parts: (string | TextNode)[] = [];
-    const html = this.placeRows(k, slot, list, indexed, parts);
-    if (html !== null && slot.rows !== null && slot.rows.every((row) => row.slot === undefined)) {
-      slot.list = list;
-      slot.time = time;
-      slot.written = new WrittenRows(this.page, clock, parts, html);
-    } else if (html !== null && slot.rows === null && this.page.opened === opened) {
+    const html = this.placeRows(k, slot, list, indexed, clock);
+    if (html !== null && slot.rows === null && this.page.opened === opened) {
       slot.list = list;
       slot.time = time;
       slot.html = html;
+    } else if (html !== null && slot.written !== null) {
+      slot.list = list;
+      slot.time = time;
     }
     return html;
   }
 
-  /** An array's rows, or null for what is no array. `parts` is given what `WrittenRows` takes. */
-  private placeRows(k: number, slot: TextSlot, list: object, indexed: boolean, parts: (string | TextNode)[]): string | null {
+  /** An array's rows, or null for what is no array. Sets `slot.written` when rows hold instances. */
+  private placeRows(k: number, slot: TextSlot, list: object, indexed: boolean, clock: number): string | null {
     const { page } = this;
     const { printer, markers } = page;
     const { scope } = slot;
@@ -1999,45 +1998,225 @@ export class TextView extends TextNode {
 
     // Each item is read once, and all of them are known before the first is shown.
     const length = readListLength(list);
-    const items: unknown[] = [];
-    // Null for a text; undefined for what only a site can show: another list, a page, a value still waiting.
-    const captures: (CapturedRender | null | undefined)[] = [];
+    if (length === 0) {
+      this.dropRows(slot);
+      return '';
+    }
+
+    // Fast path for a fresh homogeneous flat list (`slot.rows === null`, e.g. `Array.from(..., createKeyedRenderValue)`):
+    // scans items once without allocating `items[]`/`parts[]`/`ensureRows`, and prints all rows inside one `try/finally`.
+    let preRenderedHtml = '';
+    let startAt = 0;
+    let preLast = -1;
+    let preFlat: FlatProgram | null = null;
+    let prePlan: TextPlan | null = null;
+    let preMark = '';
+    let preBailMount = false;
+    let items: unknown[] | null = null;
+    let captures: (CapturedRender | null | undefined)[] | null = null;
     let places: number[] | null = null;
-    let keysRun = false;
-    for (let index = 0; index < length; index++) {
-      if (!(index in list)) {
-        // A hole shows nothing. The rows after it keep their place in the array as their identity.
-        places ??= items.map((_item, at) => at);
-        continue;
-      }
-      places?.push(index);
-      const item: unknown = list[index];
-      let captured: CapturedRender | null | undefined = null;
-      if (item !== null && typeof item === 'object') {
-        captured = capturedRender(item);
-        if (captured !== undefined) {
-          keysRun ||= convertsItself(captured.key);
-          if (!isTextProgram(captured.program)) captured = undefined;
+
+    if (slot.rows === null && (0 in list)) {
+      const firstItem: unknown = list[0];
+      if (firstItem !== null && typeof firstItem === 'object') {
+        const firstCap = capturedRender(firstItem);
+        const firstFlat = firstCap !== undefined && isTextProgram(firstCap.program) ? firstCap.program.flat : undefined;
+        if (firstFlat !== undefined && !convertsItself(firstCap!.key)) {
+          const firstProgram = firstCap!.program;
+          const flatCaps = new Array<CapturedRender>(length);
+          flatCaps[0] = firstCap!;
+          let homogeneous = true;
+          let scanBreak = 0;
+          let breakIsHole = false;
+          let breakItem: unknown = undefined;
+          let breakCap: CapturedRender | null | undefined = null;
+
+          for (let index = 1; index < length; index++) {
+            if (!(index in list)) {
+              homogeneous = false;
+              scanBreak = index;
+              breakIsHole = true;
+              break;
+            }
+            const item: unknown = list[index];
+            let cap: CapturedRender | null | undefined = null;
+            if (item !== null && typeof item === 'object') {
+              cap = capturedRender(item);
+              if (cap !== undefined && !isTextProgram(cap.program)) cap = undefined;
+            }
+            if (cap !== null && cap !== undefined && cap.program === firstProgram && !convertsItself(cap.key)) {
+              flatCaps[index] = cap;
+              continue;
+            }
+            homogeneous = false;
+            scanBreak = index;
+            breakItem = item;
+            breakCap = cap;
+            break;
+          }
+
+          if (homogeneous) {
+            const plan = printer.plan(firstFlat.template, firstFlat.svg ? 'svg' : namespace);
+            const scopePrefix = scope === undefined ? '' : scope.first('r');
+            const mark = scope === undefined ? '' : `v${plan.roots[0]!}-->`;
+            const oneNode = plan.oneNode;
+            this.left = null;
+            this.from = 0;
+            this.scratchSites ??= [];
+            this.flatActive = true;
+            let html = '';
+            let bailAt = -1;
+            try {
+              for (let at = 0; at < length; at++) {
+                this.scratchCount = 0;
+                const written = firstFlat.print(plan, this, flatCaps[at]!.values, 0);
+                if (written === null) {
+                  bailAt = at;
+                  break;
+                }
+                if (scope !== undefined) {
+                  html += at === 0 || !oneNode ? `${scopePrefix}${at}${mark}${written}` : `${NEXT_ROW}${written}`;
+                } else {
+                  html += written;
+                }
+              }
+            } finally {
+              this.flatActive = false;
+            }
+            if (bailAt === -1) {
+              if (scope !== undefined) page.numbers!.cloned = true;
+              slot.rows = null;
+              return html;
+            }
+            // Row `bailAt` bailed out of `flat.print`: preserve rows `0..bailAt-1` and materialize
+            // `this.left` from `scratchSites` so row `bailAt` mounts without re-running its calls.
+            if (scope !== undefined && bailAt > 0) page.numbers!.cloned = true;
+            if (this.scratchCount > 0) {
+              const left = this.left ??= new Left();
+              const pool = this.scratchSites!;
+              for (let i = 0; i < this.scratchCount; i++) {
+                left.sites.push(pool[i]!);
+                pool[i] = new TextSite();
+              }
+            }
+            preRenderedHtml = html;
+            startAt = bailAt;
+            preLast = bailAt > 0 && oneNode ? bailAt - 1 : -1;
+            preFlat = firstFlat;
+            prePlan = plan;
+            preMark = mark;
+            preBailMount = true;
+            items = flatCaps as unknown[];
+            captures = flatCaps;
+          } else {
+            // Scan stopped at `scanBreak`; keep `0..scanBreak-1` and continue without re-reading `list[0..scanBreak]`.
+            items = [];
+            captures = [];
+            for (let i = 0; i < scanBreak; i++) {
+              items.push(flatCaps[i]);
+              captures.push(flatCaps[i]);
+            }
+            if (breakIsHole) {
+              places = items.map((_item, at) => at);
+            } else {
+              items.push(breakItem);
+              captures.push(breakCap);
+            }
+            for (let index = scanBreak + 1; index < length; index++) {
+              if (!(index in list)) {
+                places ??= items.map((_item, at) => at);
+                continue;
+              }
+              places?.push(index);
+              const item: unknown = list[index];
+              let captured: CapturedRender | null | undefined = null;
+              if (item !== null && typeof item === 'object') {
+                captured = capturedRender(item);
+                if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
+              }
+              items.push(item);
+              captures.push(captured);
+            }
+          }
+        } else {
+          // Index 0 was read and did not qualify for the homogeneous flat path; keep it without re-reading `list[0]`.
+          items = [firstItem];
+          captures = [firstCap !== undefined && !isTextProgram(firstCap.program) ? undefined : firstCap];
+          for (let index = 1; index < length; index++) {
+            if (!(index in list)) {
+              places ??= items.map((_item, at) => at);
+              continue;
+            }
+            places?.push(index);
+            const item: unknown = list[index];
+            let captured: CapturedRender | null | undefined = null;
+            if (item !== null && typeof item === 'object') {
+              captured = capturedRender(item);
+              if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
+            }
+            items.push(item);
+            captures.push(captured);
+          }
+        }
+      } else {
+        // Index 0 is a primitive/null; keep it without re-reading `list[0]`.
+        items = [firstItem];
+        captures = [null];
+        for (let index = 1; index < length; index++) {
+          if (!(index in list)) {
+            places ??= items.map((_item, at) => at);
+            continue;
+          }
+          places?.push(index);
+          const item: unknown = list[index];
+          let captured: CapturedRender | null | undefined = null;
+          if (item !== null && typeof item === 'object') {
+            captured = capturedRender(item);
+            if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
+          }
+          items.push(item);
+          captures.push(captured);
         }
       }
-      items.push(item);
-      captures.push(captured);
+    }
+
+    if (items === null || captures === null) {
+      items = [];
+      // Null for a text; undefined for what only a site can show: another list, a page, a value still waiting.
+      captures = [];
+      for (let index = 0; index < length; index++) {
+        if (!(index in list)) {
+          // A hole shows nothing. The rows after it keep their place in the array as their identity.
+          places ??= items.map((_item, at) => at);
+          continue;
+        }
+        places?.push(index);
+        const item: unknown = list[index];
+        let captured: CapturedRender | null | undefined = null;
+        if (item !== null && typeof item === 'object') {
+          captured = capturedRender(item);
+          if (captured !== undefined && !isTextProgram(captured.program)) captured = undefined;
+        }
+        items.push(item);
+        captures.push(captured);
+      }
     }
 
     const kept = slot.rows === null ? null : new KeptRows(slot.rows);
     const numbers = slot.rows === null || scope === undefined ? null : new RowNumbers(slot.rows, scope, 'v', items.length);
     const owner = ownerIn(this.owner, namespace);
-    // Rows are kept from the first that has an instance on, or from the start where a key runs code: each is made once.
-    let rows: TextRow[] | null = keysRun ? [] : null;
+    let rows: TextRow[] | null = null;
+    let parts: (string | TextNode)[] | null = null;
     let instances = false;
-    let html = '';
-    let flat: FlatProgram | null = null;
-    let plan: TextPlan | null = null;
-    let mark = '';
+    let html = preRenderedHtml;
+    let flat: FlatProgram | null = preFlat;
+    let plan: TextPlan | null = prePlan;
+    let mark = preMark;
     // The number of the row just written, when it is one node of the same program (`NEXT_ROW`).
-    let last = -1;
+    let last = preLast;
     const ensureRows = (upTo: number): TextRow[] => {
       if (rows !== null) return rows;
+      parts = [];
       const built: TextRow[] = [];
       for (let prev = 0; prev < upTo; prev++) {
         const prevCap = captures[prev];
@@ -2051,7 +2230,7 @@ export class TextView extends TextNode {
       if (html !== '') parts.push(html);
       return built;
     };
-    for (let at = 0; at < items.length; at++) {
+    for (let at = startAt; at < items.length; at++) {
       const captured = captures[at];
       const index = places === null ? at : places[at]!;
       if (captured === undefined) {
@@ -2074,14 +2253,20 @@ export class TextView extends TextNode {
         const text = printer.text(items[at]);
         html += text;
         if (rows !== null) {
-          parts.push(text);
+          parts!.push(text);
           rows.push({ identity: identityOf(undefined, index), number: at, program: null, entry: null });
         }
         continue;
       }
       const { program, values, key } = captured;
+      const keyRuns = convertsItself(key);
       let identity: Identity | undefined;
-      const before = kept === null ? undefined : kept.take(identity = identityOf(key, index));
+      if (kept !== null || keyRuns) {
+        identity = identityOf(key, index);
+        // From here on each row is kept with its identity: none is made again for a later row that needs them.
+        if (keyRuns) rows = ensureRows(at);
+      }
+      const before = kept === null ? undefined : kept.take(identity!);
       if (before !== undefined && before.entry !== null && before.program === program) {
         const { view } = before.entry;
         numbers?.move(before, at);
@@ -2090,7 +2275,7 @@ export class TextView extends TextNode {
         before.entry.update(values);
         rows = ensureRows(at);
         html += view.toString();
-        parts.push(view);
+        parts!.push(view);
         rows.push(before);
         instances = true;
         continue;
@@ -2099,7 +2284,11 @@ export class TextView extends TextNode {
       const number = numbers?.at(at) ?? at;
 
       let written: string | null;
-      if (program.flat !== undefined) {
+      if (preBailMount) {
+        // Row `startAt` already tried `flat.print`, returned null, and stored any calls in `this.left`.
+        preBailMount = false;
+        written = null;
+      } else if (program.flat !== undefined) {
         if (program.flat !== flat) {
           flat = program.flat;
           plan = printer.plan(flat.template, flat.svg ? 'svg' : namespace);
@@ -2126,18 +2315,21 @@ export class TextView extends TextNode {
         written = entry.view.html;
         rows = ensureRows(at);
         html += written;
-        parts.push(entry.view);
+        parts!.push(entry.view);
         rows.push({ identity: identity ?? identityOf(key, index), number, program, entry });
         instances = true;
         continue;
       }
       html += written;
       if (rows !== null) {
-        parts.push(written);
+        parts!.push(written);
         rows.push({ identity: identity ?? identityOf(key, index), number, program, entry: null });
       }
     }
     slot.rows = instances ? rows : null;
+    if (slot.rows !== null && parts !== null && slot.rows.every((row) => row.slot === undefined)) {
+      slot.written = new WrittenRows(page, clock, parts, html);
+    }
     kept?.drop();
     return html;
   }

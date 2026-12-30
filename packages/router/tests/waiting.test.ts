@@ -2,7 +2,7 @@
  * `route.pending`, `route.next`, and the attributes CSS uses while a navigation waits for its page
  * (`src/waiting.ts`).
  */
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { createMemoryRouteHistory, createRouteRuntime, registerRoutedPreparation } from '../src/internal';
 
 /** A microtask later, when a change of the router's preparation is published. */
@@ -176,6 +176,30 @@ describe('a navigation waiting for its page', () => {
     } finally {
       disconnect();
       runtime.dispose();
+    }
+  });
+
+  it('leaves the rest of the browser alone with a page it is given', async () => {
+    const scrolled = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    window.history.scrollRestoration = 'auto';
+    const runtime = createRouteRuntime({
+      page: document.implementation.createHTMLDocument(''),
+      routeHistory: createMemoryRouteHistory({ origin: 'https://shop.test' }),
+      routes: [{ id: 'home', pattern: '/' }, { id: 'orders', pattern: '/orders' }],
+    });
+    const disconnect = runtime.connect();
+    try {
+      runtime.navigate('/orders');
+      runtime.navigate('/');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      // Its host scrolls, and has a screen reader hear of a new page.
+      expect(scrolled).not.toHaveBeenCalled();
+      expect(window.history.scrollRestoration).toBe('auto');
+      expect(document.querySelector('[data-aw-announcer]') === null).toBe(true);
+    } finally {
+      disconnect();
+      runtime.dispose();
+      scrolled.mockRestore();
     }
   });
 

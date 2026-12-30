@@ -71,7 +71,8 @@ export {
 } from './route-transition';
 export { toPresentationError, type PresentationError, type PresentationErrorKind } from './presentation-error';
 export type { CleanupDisposer } from './cleanup';
-export { mountRef, assignRef, refreshRef, isRefNode } from './refs';
+export { mountRef, assignRef, refreshRef } from './refs';
+export { isRefNode } from './ref-queue';
 export type { RefCallback, RefValue } from './refs';
 export { createEffectScope, ownedEffect, ownedCleanup, ownCleanups } from './effect-scope';
 export type { EffectCallback } from './effect';
@@ -94,10 +95,9 @@ export {
 export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
   mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
-  watchMutationRoots, checkMutationRoots, watchSharedRoots,
-  mutatedSince, mutationTime, reuseRow, sameFields,
-  type Fields,
 } from './mutation';
+export { watchMutationRoots, checkMutationRoots, watchSharedRoots } from './mutation-roots';
+export { mutatedSince, mutationTime, reuseRow, sameFields, type Fields } from './mutation-clock';
 export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
 export {
@@ -114,7 +114,9 @@ export {
 } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
-export { createComputation, createSiteComputation, noteOwnOutput, observeNamespace, readNamespace, trackEquals, trackRead, tracking, untracked } from './computation';
+export { createComputation, createSiteComputation, noteOwnOutput, trackRead, tracking, untracked } from './computation';
+export { trackEquals } from './keyed-track';
+export { observeNamespace, readNamespace } from './namespace-reads';
 export { beginLeaf, endLeaf } from './leaf-computation';
 export { createSharedCell, createSharedWrites, type SharedCell } from './shared-writes';
 export { createTakeover, openComponent, type TakeoverSlot } from './component-helpers';
@@ -150,13 +152,15 @@ export { createCondRegion } from './cond';
 export { setLeave, LEAVE_LIMIT, type LeaveValue } from './leave';
 export {
   createRenderValue, createKeyedRenderValue, createPresentationValue, createValueSlot, createIndexedValueSlot, renderNamespace,
-  childSlot, disposeSlot, fuseText, disposeFused, convertShown, valueBranch, routeSlot, routeSlots,
+  childSlot, disposeSlot, valueBranch, routeSlot,
 } from './render-value';
+export { fuseText, disposeFused, convertShown, routeSlots } from './render-helpers';
 export { mountSlot, staticProgram, staticBranch, slotBranch } from './mount-slot';
 export {
-  componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createComponentValue, createPropsCell,
+  componentValue, componentSetup, createCompiledValue, createKeyedComponent, createKeyedField, createPropsCell,
   defineComponent, keepState, sameProps, sameValue, valueComponent,
 } from './components';
+export { createComponentValue } from './host-component';
 export { publishVersions } from './computation';
 export { hostSiteNotes, noteSite, noteWrite } from './site-notes';
 export { noteCodeFromText, publishGlobal, trackGlobal } from './globals';
