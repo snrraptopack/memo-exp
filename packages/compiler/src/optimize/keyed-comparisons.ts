@@ -9,7 +9,8 @@
  * left operand is a plain reference to a shared binding owned by this module, or
  * a component binding at a read the plan tracks (`trackedReads`, as in a row
  * callback), so it is read first as written; the right operand has no explicit effect
- * (`effects.ts`) and does not read that binding. Anything else keeps the plain
+ * (`effects.ts`) and does not read that binding; and the binding holds the value itself, not
+ * a request that will give it (`requestReads`). Anything else keeps the plain
  * read, which wakes the reader on every change.
  */
 import type { Binding, Node } from 'yuku';
@@ -30,17 +31,27 @@ export function qualifies(module: Module, node: Node, binding: Binding): Node | 
   return readsBinding ? null : parent;
 }
 
+/**
+ * The reads whose binding can hold a request. The program means its answer, `readSourceValue(watch)`. A keyed or
+ * routed comparison looks at the binding itself, where it finds the request: that is never `null`, and stays the
+ * same when the answer comes. So these are compared as written.
+ */
+export function requestReads(plan: ModulePlan): ReadonlySet<Node> {
+  return new Set(plan.sourceFlow?.payloadReads);
+}
+
 export const keyedComparisons: Optimization = {
   name: 'keyed-comparisons',
   match(general: ModulePlan): ModulePlan | null {
     const module = general.module.module;
+    const requests = requestReads(general);
     // Shared bindings of this module, read through their readers.
     const comparisons = new Map<Node, BindingNode>();
     for (const read of general.sharedReads.values()) {
       const binding = read.binding.binding;
       if (binding.file !== module) continue;
       for (const reference of binding.references) {
-        if (reference.isWrite || reference.inTypePosition) continue;
+        if (reference.isWrite || reference.inTypePosition || requests.has(reference.node)) continue;
         const comparison = qualifies(module, reference.node, binding);
         if (comparison !== null) comparisons.set(comparison, read.binding);
       }
@@ -51,6 +62,7 @@ export const keyedComparisons: Optimization = {
     for (const [fn, component] of general.components) {
       const local = new Map<Node, BindingNode>();
       for (const read of component.trackedReads) {
+        if (requests.has(read.node)) continue;
         const comparison = qualifies(module, read.node, read.binding.binding);
         if (comparison !== null) local.set(comparison, read.binding);
       }

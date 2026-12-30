@@ -403,7 +403,11 @@ when all of these hold:
 - `x` is a plain reference to a shared binding owned by this module, on the left,
   so it is read first as written;
 - `e` has no explicit effect (`effects.ts`);
-- `e` does not read `x`.
+- `e` does not read `x`;
+- `x` holds the value itself (`requestReads`, 2026-12-30). Where `x` can hold a request, the program
+  means its answer (`readSourceValue(x)`), and the binding gives the request: never `null`, and the
+  same when the answer comes. `if (watch === null) return;` in an effect let a `null` answer through to
+  `watch.now`. Routed row comparisons ("Selection routing") ask the same question.
 
 The emitter (`features/state/shared-dom.ts`) declares `_peek_x` and `_version_x`
 next to the reader. It replaces the comparison with

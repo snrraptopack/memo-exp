@@ -29,6 +29,7 @@ import { is } from 'yuku/utils';
 import { type Module, findAll } from '../core/syntax';
 import type { BindingNode, SemanticGraph } from '../core/graph';
 import { effectFree } from './effects';
+import { requestReads } from './keyed-comparisons';
 import { isPureComponentBody, rowReuse } from './row-reuse';
 import type { ComponentPlan, LeafComponentCall, LeafProgramCall, ModulePlan, MutationPlan, RenderValuePlan, RowListPlan, Site, Template } from '../core/plan/model';
 import type { FunctionNode } from '../core/resolve/functions';
@@ -589,7 +590,9 @@ function withRoutes(
     collect(leaf.sites.map((site) => site.expression), row.component, leaf);
   }
   const routes: RowListPlan['routes'][number][] = [];
+  const requests = requestReads(general);
   for (const { node, binding } of reads) {
+    if (requests.has(node)) continue;
     const comparison = qualifiesRowRoute(module, node, binding.binding);
     if (comparison === null) continue;
     const keySide = comparison.left === node ? comparison.right : comparison.left;
