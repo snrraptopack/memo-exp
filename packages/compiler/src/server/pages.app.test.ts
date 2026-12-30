@@ -95,7 +95,10 @@ const built = (async () => {
   const status = await run(command, (line) => lines.push(line));
   if (status !== 0) throw new Error(lines.join('\n'));
   const { default: app } = await import(pathToFileURL(join(root, 'dist', 'server.js')).href);
-  return app as { fetch(request: Request): Promise<Response> };
+  return app as {
+    fetch(request: Request, server?: Bun.Server<unknown>): Promise<Response>;
+    websocket: Bun.WebSocketHandler<unknown>;
+  };
 })();
 
 it('renders the page into the document and keeps unread fields off the wire', async () => {
@@ -146,7 +149,8 @@ it('ships the interactive page component to the browser, and no server code or p
 
 it.skipIf(chrome === undefined)('binds the page in a browser, and keeps its local state across a POST', async () => {
   const app = await built;
-  host = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) });
+  // With its WebSockets, as a Bun host serves it: the page's live reads try one first.
+  host = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch, websocket: app.websocket });
   const browser = await puppeteer.launch({ executablePath: chrome!, args: ['--no-sandbox'], headless: true });
   const errors: string[] = [];
   try {
