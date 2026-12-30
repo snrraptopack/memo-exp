@@ -17,6 +17,7 @@ You write `navigator.share()`, `navigator.clipboard`, `navigator.geolocation`, `
 | Local notifications | `new Notification()` | Yes | Yes | Yes |
 | [News from your server](./push.md), also while the app is closed | `window.pushManager` | Safari | No | Yes |
 | Geolocation | `navigator.geolocation` | Yes | No | Yes |
+| [Geolocation while the screen is off](#while-the-screen-is-off) | `whileHidden` of `watchPosition()` | No | No | Yes |
 | Share text / URLs | `navigator.share()` | Mobile browsers | No | Yes |
 | Biometric / PIN unlock | `unlock()` (`@auwla/universal/unlock`) | No | No | Yes |
 | Permissions status | `navigator.permissions.query()` | Yes | Yes | Yes |
@@ -71,7 +72,8 @@ Permissions the app has for them:
 ```
 
 - **Write the API directly on `navigator`:** `navigator.share(...)` and `const { share } = navigator` are detected automatically; aliasing `const nav = navigator; nav.share(...)` is not.
-- **Fine vs. coarse location:** `navigator.geolocation` only requests `ACCESS_FINE_LOCATION` if your code passes `enableHighAccuracy: true`; otherwise it asks only for coarse location.
+- **Fine vs. coarse location:** `navigator.geolocation` only requests `ACCESS_FINE_LOCATION` if your code passes `enableHighAccuracy: true`; otherwise it asks only for coarse location. A person who allowed the coarse one earlier is asked once more when your code first wants the fine one. If they keep the coarse one, you get that.
+- **One question at a time:** when two parts of your app ask at once, the phone shows one question after the other, and the same question only once.
 - **Runtime prompts:** Only `navigator.geolocation`, `Notification` and `pushManager.subscribe()` prompt the user on Android, automatically on first use. Trigger them from a user action (like a button click), never on app startup.
 - **Explain why (`reasons`):** Provide user-facing rationale strings in `native.config.ts` (`reasons: { location: '...', notification: '...' }`), shown before re-prompting users who previously declined.
 - **Exclude unwanted library APIs (`leaveOut`):** If a third-party package references an API you don't want, exclude it in `native.config.ts`: `leaveOut: ['vibrate']`.
@@ -137,7 +139,99 @@ function findMe() {
 }
 ```
 
-`watchPosition()` and `clearWatch()` are supported while the app is in the foreground.
+- The phone asks the person the first time. They can say no, or allow only a rough place, so always give the second function.
+- `watchPosition()` calls you with each new place, up to once a second, until you call `clearWatch()`. It works while your app is on the screen.
+- When the person turns off Location for the whole phone, the second function hears of it with `error.code === error.POSITION_UNAVAILABLE`. A watch isn't over then: places come again once they turn it back on.
+
+#### While the screen is off
+
+Someone who shares their way home puts the phone in a pocket. The screen turns off, or another app comes in front, and an ordinary watch stops. Add `whileHidden` to go on:
+
+```tsx
+// src/Trip.auwla
+import { savePlace } from '#server-functions/trip';
+
+/** Ama does not need to know it more often, and each time costs battery and data. */
+const EVERY = 15_000;
+
+export function Trip() {
+  let watch: number | null = null;
+  let lastSent = 0;
+  let problem = '';
+
+  function start() {
+    problem = '';
+    watch = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        problem = '';
+        if (Date.now() - lastSent < EVERY) return;
+        lastSent = Date.now();
+        savePlace(coords.latitude, coords.longitude).catch(() => {
+          // No network just now. The next place tries again.
+          lastSent = 0;
+        });
+      },
+      (error) => {
+        problem = error.code === error.PERMISSION_DENIED
+          ? 'You said no to sharing your location. You can allow it in your phone\'s settings.'
+          : 'Your phone can\'t tell where you are. Is Location turned on?';
+      },
+      { enableHighAccuracy: true, whileHidden: 'Ama can see where you are.' },
+    );
+  }
+
+  function stop() {
+    if (watch !== null) navigator.geolocation.clearWatch(watch);
+    watch = null;
+  }
+
+  return (
+    <section>
+      if (watch === null) {
+        <button type="button" @click=start>"Share my way home"</button>
+      } else {
+        <button type="button" @click=stop>"I'm home, stop sharing"</button>
+      }
+      if (problem !== '') {
+        <p role="alert">problem</p>
+      }
+    </section>
+  );
+}
+```
+
+`savePlace` is a [server function](../server-functions.md) of the app. Your code goes on running as it did on the screen: it can call your server, and change what the page shows when the person comes back.
+
+**The text is for the person who holds the phone.** Android shows it in a notification as long as the watch goes on, and pressing it opens your app. Say who sees their place, not that "a service is running". The first time, the phone asks for notifications as well. If the person says no to those, the watch still goes on.
+
+**You allow it once, in `native.config.ts`.** The build stops until you do, because a package you installed could use it without you knowing:
+
+```text
+auwla: watchPosition with whileHidden, in src/Trip.auwla, needs FOREGROUND_SERVICE_LOCATION, and a store wants to know why.
+Fix: If your app should have it, add this to native.config.ts: android: { permissions: ['FOREGROUND_SERVICE_LOCATION'] }
+If not, leave it out: leaveOut: ['location-hidden']
+```
+
+```ts
+// native.config.ts
+import { defineNative } from '@auwla/universal/config';
+
+export default defineNative({
+  android: {
+    permissions: ['FOREGROUND_SERVICE_LOCATION'],
+  },
+});
+```
+
+Good to know:
+
+| | |
+| --- | --- |
+| When may it start? | While your app is on the screen, such as when a button is pressed. Android refuses it later, and your app logs a warning |
+| When does it end? | When you call `clearWatch()`, or when the person closes the app by swiping it away. It does not start again by itself |
+| What does it cost? | Battery. The phone looks for its place all the time, so stop it as soon as you can |
+| In a browser? | Browsers ignore `whileHidden`, and stop once the page is hidden |
+| Google Play? | When you upload the app, Play asks what it does with this, and for a [short video of it](https://support.google.com/googleplay/android-developer/answer/13392821) |
 
 ### Contacts
 

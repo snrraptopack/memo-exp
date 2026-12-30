@@ -25,7 +25,7 @@ export default defineNative({
 | `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |
 | `plugins` | Packages that may bring [native code of their own](../../docs-next/native/plugins.md): `['auwla-contacts']`. The app's own plugins need no line. | none may |
 | `reasons` | Why the app wants what the person has to allow: `{ location: 'To show the bikes near you.' }`. See [What the person allows](../features/permissions.md#say-why). | the phone asks without one |
-| `android.permissions` | What your [plugins](../../docs-next/native/plugins.md#permissions) may ask the person for: `['READ_CONTACTS']`. | the build stops at one that is not here |
+| `android.permissions` | What your [plugins](../../docs-next/native/plugins.md#permissions) may ask the person for: `['READ_CONTACTS']`. And `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](../features/location.md#while-the-screen-is-off). | the build stops at one that is not here |
 | `android.versionCode` | The whole number Google Play orders updates by. | made from `version` |
 
 **Never put a password or an API key here.** The settings end up inside the app, where anyone can

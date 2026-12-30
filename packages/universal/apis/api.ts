@@ -25,6 +25,11 @@ export interface NativeApi {
   readonly talksTo?: readonly string[];
   /** The Android permissions it needs, without `android.permission.`. One that is not Android's own has its whole name. */
   readonly permissions: readonly string[];
+  /**
+   * Those among them that go in only once the app's `native.config.ts` allows them. They show others something the person would not
+   * expect, and a store wants to know why. A library could bring such a use, and its developer would not notice.
+   */
+  readonly sensitive?: readonly string[];
   /** Those that only some uses of it need, each with how such a use shows in the app's finished code. */
   readonly permissionsWhen?: readonly { readonly name: string; readonly pattern: RegExp }[];
   /** Whether the person is asked for them. Android gives the others by itself. */

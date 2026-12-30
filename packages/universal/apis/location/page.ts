@@ -35,7 +35,8 @@ interface PositionError {
   readonly TIMEOUT: number;
 }
 
-interface Options {
+/** The web's `PositionOptions`. */
+export interface Options {
   /** Ask for the exact place, which takes longer and more of the battery. */
   readonly enableHighAccuracy?: boolean;
   /** How old, in milliseconds, a place known already may be. */
@@ -44,8 +45,8 @@ interface Options {
   readonly timeout?: number;
 }
 
-type Success = (position: Position) => void;
-type Failure = ((error: PositionError) => void) | null;
+export type Success = (position: Position) => void;
+export type Failure = ((error: PositionError) => void) | null;
 
 /** The web's numbers for what went wrong. */
 const PERMISSION_DENIED = 1;
@@ -53,13 +54,19 @@ const POSITION_UNAVAILABLE = 2;
 const TIMEOUT = 3;
 
 export function installGeolocation(navigator: Record<string, unknown>): void {
-  /** Who gets the places of each watch, by its number. */
-  const watches = new Map<number, Success>();
+  /** Who hears of each watch, by its number. */
+  const watches = new Map<number, { readonly success: Success; readonly failure: Failure }>();
   let lastWatch = 0;
 
   onHostEvent('location', (event) => {
-    const { watch, position } = event as { readonly watch: number; readonly position: HostPosition };
-    watches.get(watch)?.(webPosition(position));
+    const { watch, position, problem } = event as { readonly watch: number; readonly position?: HostPosition; readonly problem?: string };
+    const told = watches.get(watch);
+    if (position) {
+      told?.success(webPosition(position));
+    } else {
+      // The watch goes on, as in a browser: places come again once the person turns location on.
+      told?.failure?.(positionError(POSITION_UNAVAILABLE, problem ?? ''));
+    }
   });
 
   navigator.geolocation = {
@@ -91,7 +98,7 @@ export function installGeolocation(navigator: Record<string, unknown>): void {
 
     watchPosition(success: Success, failure: Failure = null, options: Options = {}): number {
       const watch = ++lastWatch;
-      watches.set(watch, success);
+      watches.set(watch, { success, failure });
       callHost('location', 'watch', { watch, precise: isExact(options) }).then(
         // Stopped while the person was still being asked.
         () => { if (!watches.has(watch)) stop(watch); },
@@ -109,7 +116,7 @@ export function installGeolocation(navigator: Record<string, unknown>): void {
 }
 
 /** Whether the app asks for the exact place. Read like this, it does not look like an app that sets it (`about.ts`). */
-function isExact(options: Options): boolean {
+export function isExact(options: Options): boolean {
   return options.enableHighAccuracy === true;
 }
 

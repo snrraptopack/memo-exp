@@ -63,6 +63,7 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
   files: { notYet: 'comes with the phone features' },
   locales: { notYet: 'comes with the phone features' },
   location: { notYet: 'comes with the phone features' },
+  'location-hidden': { notYet: 'comes with `location`: `allowsBackgroundLocationUpdates`, and `location` under `UIBackgroundModes` in the app\'s `Info.plist`. The iPhone shows its own sign for it, not the app\'s text' },
   notification: { notYet: 'comes with the phone features' },
   permissions: { notYet: 'comes with the phone features' },
   pictures: { notYet: 'comes with the phone features' },

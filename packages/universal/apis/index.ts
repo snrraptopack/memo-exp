@@ -21,6 +21,7 @@ import { files } from './files/about.ts';
 import { letters } from './letters/about.ts';
 import { locales } from './locales/about.ts';
 import { location } from './location/about.ts';
+import { locationHidden } from './location-hidden/about.ts';
 import { notification } from './notification/about.ts';
 import { permissions } from './permissions/about.ts';
 import { pictures } from './pictures/about.ts';
@@ -39,6 +40,8 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   share,
   vibrate,
   location,
+  // Adds to what the one above put on the page.
+  locationHidden,
   notification,
   push,
   permissions,

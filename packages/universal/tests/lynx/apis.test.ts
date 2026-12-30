@@ -9,6 +9,7 @@ import { installContacts } from '../../apis/contacts/page';
 import { installFiles } from '../../apis/files/page';
 import { callHost, connectHostCalls, onHostEvent } from '../../lynx/host/host-calls';
 import { installGeolocation } from '../../apis/location/page';
+import { installHiddenLocation } from '../../apis/location-hidden/page';
 import { installNotification } from '../../apis/notification/page';
 import { installPermissions } from '../../apis/permissions/page';
 import { installPush } from '../../apis/push/page';
@@ -58,6 +59,7 @@ installClipboard(native as unknown as Record<string, unknown>);
 installShare(native as unknown as Record<string, unknown>);
 installVibrate(native as unknown as Record<string, unknown>);
 installGeolocation(native as unknown as Record<string, unknown>);
+installHiddenLocation(native as unknown as Record<string, unknown>);
 installWakeLock(native as unknown as Record<string, unknown>);
 installContacts(native as unknown as Record<string, unknown>);
 installBattery(native as unknown as Record<string, unknown>);
@@ -178,6 +180,67 @@ it('follows the phone until it is told to stop', async () => {
 
   expect(seen).toEqual([5.6]);
   expect(calls.map(({ method }) => method)).toEqual(['watch', 'stop']);
+});
+
+it('says that location is turned off, and goes on once it is on again', async () => {
+  const heard: unknown[] = [];
+  const watch = native.geolocation.watchPosition(({ coords }) => heard.push(coords.latitude), ({ code, message }) => heard.push([code, message]));
+  const quiet = native.geolocation.watchPosition(({ coords }) => heard.push(coords.latitude));
+  await settle();
+  tell({ api: 'location', value: { watch, problem: 'location is turned off on this phone.' } });
+  tell({ api: 'location', value: { watch: quiet, problem: 'location is turned off on this phone.' } });
+  tell({ api: 'location', value: { watch, position: ACCRA } });
+  expect(heard).toEqual([[2, 'location is turned off on this phone.'], 5.6]);
+  native.geolocation.clearWatch(watch);
+  native.geolocation.clearWatch(quiet);
+});
+
+it('goes on while the app is hidden for a watch that says why, from the answer of the person to its end', async () => {
+  const watch = native.geolocation.watchPosition(() => {}, null, { whileHidden: 'Ama can see where you are.', enableHighAccuracy: true });
+  await settle();
+  expect(calls).toEqual([
+    { api: 'location', method: 'watch', value: { watch, precise: true } },
+    // Answered with the first, so the person is asked once.
+    { api: 'location', method: 'allow', value: { precise: true } },
+    { api: 'location-hidden', method: 'keep', value: { watch, text: 'Ama can see where you are.' } },
+  ]);
+  native.geolocation.clearWatch(watch);
+  native.geolocation.clearWatch(watch);
+  expect(calls.slice(3)).toEqual([
+    { api: 'location', method: 'stop', value: { watch } },
+    { api: 'location-hidden', method: 'end', value: { watch } },
+  ]);
+});
+
+it('keeps nothing going for a watch the person refused, or one that was stopped while they were asked', async () => {
+  answerTo = () => ({ error: { name: 'NotAllowedError', message: 'no' } });
+  const codes: number[] = [];
+  native.geolocation.watchPosition(() => {}, ({ code }) => codes.push(code), { whileHidden: 'Ama can see where you are.' });
+  await settle();
+  expect([codes, calls.map(({ api }) => api)]).toEqual([[1], ['location', 'location']]);
+
+  calls = [];
+  answerTo = () => ({ value: null });
+  const answered = connectSlowly();
+  native.geolocation.clearWatch(native.geolocation.watchPosition(() => {}, null, { whileHidden: 'Ama can see where you are.' }));
+  answered();
+  await settle();
+  expect(calls.some(({ api, method }) => api === 'location-hidden' && method === 'keep')).toBe(false);
+});
+
+it('warns when the phone does not let a watch go on, and the watch itself stays', async () => {
+  answerTo = ({ api }) => (api === 'location-hidden' ? { error: { name: 'NotAllowedError', message: 'the app is in the background' } } : { value: null });
+  const warned: string[] = [];
+  const { warn } = console;
+  console.warn = (text: string) => { warned.push(text); };
+  const seen: number[] = [];
+  const watch = native.geolocation.watchPosition(({ coords }) => seen.push(coords.latitude), null, { whileHidden: 'Ama can see where you are.' });
+  await settle();
+  console.warn = warn;
+  tell({ api: 'location', value: { watch, position: ACCRA } });
+  native.geolocation.clearWatch(watch);
+  expect(warned).toEqual([expect.stringMatching(/whileHidden[^]*in the background[^]*Fix: /)]);
+  expect(seen).toEqual([5.6]);
 });
 
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });

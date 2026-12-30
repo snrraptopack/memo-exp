@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NATIVE_APIS } from '../apis/index.ts';
 import { NATIVE_ELEMENTS } from '../elements/index.ts';
-import { namedLocales, neededPermissions, permissionLines, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
+import { checkSensitive, namedLocales, neededPermissions, permissionLines, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -22,6 +22,11 @@ it.each([
   ['null===(e=navigator)||void 0===e?void 0:e.share({url:u})', ['share']],
   ['const{clipboard:c,share}=navigator;', ['clipboard', 'share']],
   ['navigator.geolocation.getCurrentPosition(show)', ['location']],
+  // While the app is hidden, the phone shows the person a notification for it.
+  ['navigator.geolocation.watchPosition(show,null,{whileHidden:"Ama sees you"})', ['location', 'location-hidden', 'notification']],
+  ['options.whileHidden=text;navigator.geolocation.watchPosition(show,null,options)', ['location', 'location-hidden', 'notification']],
+  // Only read, as this package's own page does.
+  ['const t=o.whileHidden;navigator.geolocation.watchPosition(a,b,o);if(o.whileHidden===t)keep(o.whileHidden)', ['location']],
   ['if("granted"===Notification.permission)new Notification("Hi")', ['notification']],
   ['"undefined"!=typeof Notification', ['notification']],
   // What a server sends is shown as one.
@@ -115,6 +120,22 @@ it('says which file each permission comes from', () => {
     '  ACCESS_FINE_LOCATION    navigator.geolocation, in src/Map.auwla',
     '  USE_BIOMETRIC           unlock, in src/Lock.auwla (given without asking)',
   ]);
+});
+
+it('stops at something sensitive until the app allows it, and says where it is used', () => {
+  const code = 'navigator.geolocation.watchPosition(show, fail, { whileHidden: text })';
+  const check = (files: Map<string, string>, allowed: string[], leaveOut: string[] = []) => () => {
+    const apis = usedNativeApis(code, leaveOut);
+    checkSensitive(apis, neededPermissions(apis, code, files), allowed);
+  };
+  expect(check(new Map([['./src/Trip.aw.auwla', code]]), ['READ_CONTACTS'])).toThrow(
+    'auwla: watchPosition with whileHidden, in src/Trip.auwla, needs FOREGROUND_SERVICE_LOCATION, and a store wants to know why.\n'
+    + "Fix: If your app should have it, add this to native.config.ts: android: { permissions: ['READ_CONTACTS', 'FOREGROUND_SERVICE_LOCATION'] }\n"
+    + "If not, leave it out: leaveOut: ['location-hidden']",
+  );
+  expect(check(new Map(), [])).toThrow('watchPosition with whileHidden, in a library, needs');
+  expect(check(new Map(), ['FOREGROUND_SERVICE_LOCATION'])).not.toThrow();
+  expect(check(new Map(), [], ['location-hidden'])).not.toThrow();
 });
 
 it('has the page side and the Java of each', () => {

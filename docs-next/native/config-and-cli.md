@@ -45,10 +45,10 @@ export default defineNative({
 | `background` | `string \| { light: string; dark: string }` | `'#ffffff'` | Launch splash & system bar backdrop (`#rrggbb`). Provide `{ light, dark }` for dark-mode apps |
 | `edgeToEdge` | `boolean` | `false` | Draw behind status and navigation bars (use `env(safe-area-inset-*)` in CSS; ignored if `safe-area-inset-top` is never referenced) |
 | `keepData` | `boolean` | `true` | Persist last read server data and keep up to 5 visited pages alive for instant back navigation and offline startup |
-| `leaveOut` | `readonly string[]` | auto-detected | Native API names to strip even if referenced by a dependency (`clipboard`, `share`, `vibrate`, `location`, `notification`, `permissions`, `files`, `unlock`, `locales`, `random`, `download`, `pictures`, `letters`, `contacts`, `wakelock`, `battery`) |
+| `leaveOut` | `readonly string[]` | auto-detected | Native API names to strip even if referenced by a dependency (`clipboard`, `share`, `vibrate`, `location`, `location-hidden`, `notification`, `permissions`, `files`, `unlock`, `locales`, `random`, `download`, `pictures`, `letters`, `contacts`, `wakelock`, `battery`) |
 | `plugins` | `readonly string[]` | `[]` | npm packages that may bring [native code of their own](./plugins.md). Plugins in your app's own folder need no line |
 | `reasons` | `{ location?: string; notification?: string; [plugin: string]: string }` | none | User-facing rationale shown before re-asking a previously denied permission. For a [plugin](./plugins.md#when-the-person-says-no), under its name |
-| `android.permissions` | `readonly string[]` | `[]` | Android permissions your [plugins](./plugins.md#permissions) may have that people are asked for, such as `['READ_CONTACTS']`. The build stops at one that is missing here |
+| `android.permissions` | `readonly string[]` | `[]` | Android permissions your [plugins](./plugins.md#permissions) may have that people are asked for, such as `['READ_CONTACTS']`, and `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](./device-apis.md#while-the-screen-is-off). The build stops at one that is missing here |
 | `android.versionCode` | `number` | derived from `version` | Integer version code for Google Play (`1.4.0` → `1004000`) |
 
 > **Security:** Never place API keys, database secrets, or signing passwords in `native.config.ts`. Everything in this file is compiled into the client app bundle. See [Security](../security.md).

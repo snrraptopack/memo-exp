@@ -1,6 +1,7 @@
 /**
- * What browsers have, or a web standard says, and TypeScript's own `lib.dom` does not name yet. An app that Auwla also builds for
- * a phone has these there (`packages/universal/apis/`), so its code needs their types. Types only. Take one out once `lib.dom` has it.
+ * What browsers have, or a web standard says, and TypeScript's own `lib.dom` does not name yet, and the few options that Auwla adds to
+ * a web API for a phone. An app that Auwla also builds for a phone has these there (`packages/universal/apis/`), so its code needs
+ * their types. Types only. Take one out once `lib.dom` has it.
  */
 export {};
 
@@ -15,6 +16,14 @@ declare global {
   interface Notification {
     /** The whole address of the page that a press opens, or an empty text. */
     readonly navigate: string;
+  }
+
+  interface PositionOptions {
+    /**
+     * For `watchPosition` in an Auwla app on a phone: go on while the screen is off or another app is in front, and show the person this
+     * text as long as it goes on: `'Ama can see where you are.'`. Not a web standard. A browser ignores it, and stops there.
+     */
+    whileHidden?: string;
   }
 
   interface Window {

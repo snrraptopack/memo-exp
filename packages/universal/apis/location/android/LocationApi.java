@@ -16,6 +16,7 @@ import com.lynx.react.bridge.JavaOnlyMap;
 import com.lynx.react.bridge.ReadableMap;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -27,6 +28,8 @@ final class LocationApi implements NativeApi {
 
     /** The least time between two places while watching, in milliseconds. */
     private static final long WATCH_EVERY = 1000;
+
+    private static final String TURNED_OFF = "location is turned off on this phone.";
 
     private final AppScreen screen;
     private final LocationManager phone;
@@ -44,13 +47,13 @@ final class LocationApi implements NativeApi {
         ReadableMap value = call.getMap("value");
         switch (method) {
             case "allow":
-                whenAllowed(value, answer, (provider) -> answer.give(null));
+                whenAllowed(value, answer, () -> answer.give(null));
                 break;
             case "now":
-                whenAllowed(value, answer, (provider) -> now(value, provider, answer));
+                whenAllowed(value, answer, () -> now(value, answer));
                 break;
             case "watch":
-                whenAllowed(value, answer, (provider) -> watch(value, provider, answer));
+                whenAllowed(value, answer, () -> watch(value, answer));
                 break;
             case "stop":
                 stop(value.getInt("watch"));
@@ -69,33 +72,24 @@ final class LocationApi implements NativeApi {
         watches.clear();
     }
 
-    /** What to do with the source of places to use. */
-    private interface Use {
-        void with(String provider);
-    }
-
-    /** Ask the person first, when they have not said yet, and find out where places come from. */
-    private void whenAllowed(ReadableMap value, Answer answer, Use use) {
-        boolean precise = value.getBoolean("precise");
+    /** Ask the person first, when they have not said yet. */
+    private void whenAllowed(ReadableMap value, Answer answer, Runnable use) {
         Runnable go = () -> {
-            if (!allowed()) {
+            if (allowed()) {
+                use.run();
+            } else {
                 answer.refuse("NotAllowedError", "the person did not allow the app to know where they are.");
-                return;
             }
-            String provider = provider(precise);
-            if (provider == null) {
-                answer.refuse("NotReadableError", "location is turned off on this phone.");
-                return;
-            }
-            use.with(provider);
         };
 
-        if (allowed()) {
+        // Someone who allowed the rough place, before anything wanted the exact one, is asked once more.
+        boolean precise = value.getBoolean("precise") && !screen.hasAsked(Manifest.permission.ACCESS_FINE_LOCATION);
+        if (allowedExact() || (allowed() && !precise)) {
             go.run();
         } else {
             // Android wants both asked for together when the exact place is wanted. The person may
             // still give only the rough one, which does.
-            screen.ask("location", precise
+            screen.ask("location", value.getBoolean("precise")
                     ? new String[] {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}
                     : new String[] {Manifest.permission.ACCESS_COARSE_LOCATION}, go);
         }
@@ -127,8 +121,25 @@ final class LocationApi implements NativeApi {
         return satellites ? LocationManager.GPS_PROVIDER : null;
     }
 
+    /** The source to wait for while all of them are turned off, or null on a phone that has none. */
+    private String providerToWaitFor() {
+        List<String> all = phone.getAllProviders();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && all.contains(LocationManager.FUSED_PROVIDER)) {
+            return LocationManager.FUSED_PROVIDER;
+        }
+        if (allowedExact() && all.contains(LocationManager.GPS_PROVIDER)) {
+            return LocationManager.GPS_PROVIDER;
+        }
+        return all.contains(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER : null;
+    }
+
     /** The place now, or one known already that is no older than the page takes. */
-    private void now(ReadableMap value, String provider, Answer answer) {
+    private void now(ReadableMap value, Answer answer) {
+        String provider = provider(value.getBoolean("precise"));
+        if (provider == null) {
+            answer.refuse("NotReadableError", TURNED_OFF);
+            return;
+        }
         Location known = phone.getLastKnownLocation(provider);
         if (known != null && ageOf(known) <= value.getDouble("maximumAge")) {
             answer.give(position(known));
@@ -164,20 +175,21 @@ final class LocationApi implements NativeApi {
         }
     }
 
-    /** Tell the page of each new place, until it stops the watch. */
-    private void watch(ReadableMap value, String provider, Answer answer) {
+    /**
+     * Tell the page of each new place, until it stops the watch. While the person has location turned off for the whole phone there
+     * is none. The page hears that, and gets places once they turn it on.
+     */
+    private void watch(ReadableMap value, Answer answer) {
+        String turnedOn = provider(value.getBoolean("precise"));
+        String provider = turnedOn == null ? providerToWaitFor() : turnedOn;
+        if (provider == null) {
+            answer.refuse("NotReadableError", "this phone cannot tell where it is.");
+            return;
+        }
         int number = value.getInt("watch");
         stop(number);
 
-        LocationListener watch = new Listener() {
-            @Override
-            public void onLocationChanged(Location location) {
-                JavaOnlyMap event = new JavaOnlyMap();
-                event.putInt("watch", number);
-                event.putMap("position", position(location));
-                screen.tell("location", event);
-            }
-        };
+        Watch watch = new Watch(number);
         watches.put(number, watch);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             phone.requestLocationUpdates(provider, request(value.getBoolean("precise"), WATCH_EVERY),
@@ -186,6 +198,43 @@ final class LocationApi implements NativeApi {
             phone.requestLocationUpdates(provider, WATCH_EVERY, 0, watch, Looper.getMainLooper());
         }
         answer.give(null);
+        if (turnedOn == null) {
+            // Not every Android says so of itself as a watch begins.
+            watch.onProviderDisabled(provider);
+        }
+    }
+
+    /** Tells the page what one of its watches finds. */
+    private final class Watch extends Listener {
+
+        private final int number;
+        /** Whether the page has heard that location is turned off, since the last place. */
+        private boolean saidOff = false;
+
+        Watch(int number) {
+            this.number = number;
+        }
+
+        @Override
+        public void onLocationChanged(Location location) {
+            saidOff = false;
+            JavaOnlyMap event = new JavaOnlyMap();
+            event.putInt("watch", number);
+            event.putMap("position", position(location));
+            screen.tell("location", event);
+        }
+
+        @Override
+        public void onProviderDisabled(String provider) {
+            if (saidOff) {
+                return;
+            }
+            saidOff = true;
+            JavaOnlyMap event = new JavaOnlyMap();
+            event.putInt("watch", number);
+            event.putString("problem", TURNED_OFF);
+            screen.tell("location", event);
+        }
     }
 
     private void stop(int number) {

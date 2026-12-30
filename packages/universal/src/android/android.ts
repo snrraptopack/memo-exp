@@ -34,7 +34,7 @@ import { serveUpdates, watchProject } from './live-updates.ts';
 import { buildNative, type NativeBuild, type NativeBuildOptions } from '../build/native-build.ts';
 import { watchNative, type NativeWatch } from '../build/native-watch.ts';
 import { fontBytes, type FontFile } from '../build/google-fonts.ts';
-import { permissionLines, type NeededPermission } from '../build/native-apis.ts';
+import { checkSensitive, permissionLines, type NeededPermission } from '../build/native-apis.ts';
 import { platformFingerprint, pluginLine, type NativePlugin } from '../build/native-plugins.ts';
 import { checkReasons, readNativeConfig, type NativeSettings } from '../build/native-config.ts';
 import { ANDROID_FOLDER, APIS_FOLDER, ELEMENTS_FOLDER } from '../package-folders.ts';
@@ -169,6 +169,7 @@ async function buildAndroidApp({ options, settings, built, java, sdk, signing, w
   const { bundle, apis, elements, fonts } = built;
   const plugins = onAndroid(built.plugins);
   checkReasons(settings, plugins.map(({ name }) => name));
+  checkSensitive(apis, built.permissions, settings.androidPermissions);
   const own = built.permissions.map(({ name }) => name);
   checkPluginPermissions(plugins, own, settings.androidPermissions);
   const permissions = [...built.permissions, ...pluginPermissions(plugins)];

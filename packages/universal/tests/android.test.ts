@@ -209,6 +209,13 @@ it('puts in only the native APIs the app uses, with their permissions', () => {
   expect(news.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS']);
   expect(news.manifest).toContain('<uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />');
 
+  // What lets the page hear where the phone is while the app is hidden, only for an app that wants that.
+  expect(news.manifest).not.toContain('<service');
+  const trip = write(['location', 'location-hidden', 'notification']);
+  expect(trip.registry).toContain('apis.put("location-hidden", new HiddenLocationApi(screen));');
+  expect(trip.manifest).toContain('android:foregroundServiceType="location"');
+  expect(trip.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_COARSE_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION', 'WAKE_LOCK', 'POST_NOTIFICATIONS']);
+
   // One the app stopped using goes again, with its permission.
   const none = write([]);
   expect(none.manifest).not.toContain('queries');

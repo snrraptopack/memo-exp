@@ -39,6 +39,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | The screen stays on | `navigator.wakeLock.request('screen')` |
 | How full the phone is | `navigator.getBattery()` |
 | Where the phone is | `navigator.geolocation` |
+| Where it is while the screen is off | `whileHidden` of `watchPosition()` |
 | What the person allows | `navigator.permissions.query()`, and `openSettings()` from `@auwla/universal/permissions` |
 | Sign-in cookies | nothing: `Set-Cookie` works |
 | Online or not | `navigator.onLine`, `online`, `offline` |
@@ -111,7 +112,12 @@ found. A person is asked at the first use, by the API itself.
 - **It can change while the app is open.** `navigator.permissions` and `Notification.permission` ask the host again as the app comes
   back to the front, which is when the person may come from the phone's settings.
 - **A permission that shows people something they would not expect**, such as contacts, the microphone or the place in the background, is not to go in
-  by itself, since a library could bring it. No API here needs one. A plugin's takes a line in `native.config.ts`.
+  by itself, since a library could bring it. It takes a line in `native.config.ts`, for a plugin's as for ours. Ours name it as `sensitive` in
+  `about.ts`, and `checkSensitive` stops the build. So far that is only `location-hidden`.
+- **One question at a time** (`AppScreen.ask`). Android turns down a second question while the first is on the screen, as if the person had
+  said no. So the others wait, and those that ask the same get the same answer.
+- **The exact place is asked for again** when the app first wants it from someone who allowed the rough one (`AppScreen.hasAsked`). Whoever keeps
+  the rough one is not asked a third time.
 
 ## Plugins
 
@@ -173,6 +179,21 @@ Play, and Safari. Not built: the iPhone (APNs), the desktop, and browsers withou
 
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
 lines and no permission.
+
+## The place while the app is hidden
+
+`watchPosition(…, { whileHidden: 'Ama can see where you are.' })`. The web has no name for it, so this is an option of ours, which browsers
+ignore. It is an API of its own, [apis/location-hidden/](../packages/universal/apis/location-hidden), so an app without it has no service and
+none of its permissions.
+
+- **`LocationApi` finds the places as ever.** What is added is a foreground service of the kind `location` that does nothing itself
+  ([HiddenLocationService.java](../packages/universal/apis/location-hidden/android/HiddenLocationService.java)). While it is there, Android
+  gives a hidden app the place and the network, in its deepest sleep too, and does not end it. It must show the person a notification.
+- **No `ACCESS_BACKGROUND_LOCATION`.** That one is for an app that begins while nobody uses it, and a person has to allow it in the settings.
+  A service that began with the app on the screen needs only the permission for the place.
+- **The phone stays awake for 10 seconds after each place**, or it would sleep again before the page has sent it anywhere.
+- **It ends with the page.** The code that hears the places is the page's, so nothing is left to do once the person swipes the app away.
+- Tried on Android 16: with the app in front, behind another, the screen off, and `dumpsys deviceidle force-idle`. Each place reached a server.
 
 ## The device's state and cookies
 
@@ -239,5 +260,4 @@ Without a name there, each a small module: a local database, calendars, payments
 ## Order
 
 1. Links that open the app.
-2. The place of the phone while the screen is off, for an app that shares it.
-3. The table above, from the top.
+2. The table above, from the top.
