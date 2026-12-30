@@ -30,11 +30,11 @@ export class Reads {
 
   /**
    * Static member paths read from a binding inside `root`: `props.user.name` gives
-   * `{ binding: props, path: ['user', 'name'] }`. A loading value can sit inside an
-   * object (a prop the parent is still waiting for); the path finds it.
+   * `{ binding: props, path: ['user', 'name'] }`, with `end` the expression that reads it.
+   * A loading value can sit inside an object (a prop the parent is still waiting for); the path finds it.
    */
-  paths(root: Node, skip: Node[] = []): Array<{ binding: Binding; path: string[] }> {
-    const found: Array<{ binding: Binding; path: string[] }> = [];
+  paths(root: Node, skip: Node[] = []): Array<{ binding: Binding; path: string[]; end: Node }> {
+    const found: Array<{ binding: Binding; path: string[]; end: Node }> = [];
 
     const visit = (reference: Reference | null) => {
       const binding = reference?.binding;
@@ -58,7 +58,7 @@ export class Reads {
         node = parent;
         parent = this.module.parentOf(node);
       }
-      if (path.length > 0) found.push({ binding, path });
+      if (path.length > 0) found.push({ binding, path, end: node });
     };
 
     walk(root, { Identifier: (node) => visit(this.module.referenceOf(node)) });

@@ -31,7 +31,7 @@ export {
   finishSourceEvaluation,
   recordSourceWaiting,
 } from './source-readiness';
-export { captureCreatedSource, describeSourceValue, ownSourceFrame, retainSourceValue } from './source-scope';
+export { askSource, captureCreatedSource, describeSourceValue, ownSourceFrame, retainSourceValue } from './source-scope';
 export { ownedSourceEffect } from './source-effects';
 export { answerText } from './serialization';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';

@@ -273,6 +273,36 @@ export function App() { const user = $fetch('/user'); return <main title={title}
     await assertMatchesColdBuild(files, updated.build, { entries: ['./src/App.tsx'] });
   });
 
+  it('compiles a component again when another file gives it a request, or a value that waits', async () => {
+    // What `Card` gets is told by `App`, which `card.tsx` does not import, and neither edit sets one of the two flags.
+    const app = (declared: string, given: string) => `
+import { $fetch } from '@auwla/data';
+import { Card } from './card.tsx';
+export function App() { ${declared} return <main><Card user={${given}} /></main>; }
+`;
+    const files: Record<string, string> = {
+      './src/card.tsx': `export function Card(props) { return <p>{props.user.name}</p>; }`,
+      './src/App.tsx': app("const user = $fetch('/user');", "{ name: 'a' }"),
+    };
+    const project = createProject({ entries: ['./src/App.tsx'], host: { readFile: (p) => files[p] } });
+    const cardOf = (build: Awaited<ReturnType<typeof project.build>>) => build.ok ? build.output['./src/card.tsx'] : undefined;
+    const first = cardOf(await project.build());
+    expect(first).toBeDefined();
+    expect(first).not.toContain('readSourceValue');
+
+    for (const given of ['user', '{ name: user.name }']) {
+      files['./src/App.tsx'] = app("const user = $fetch('/user');", given);
+      const updated = await project.update(['./src/App.tsx']);
+      expect(updated.changed).toContain('./src/card.tsx');
+      await assertMatchesColdBuild(files, updated.build, { entries: ['./src/App.tsx'] });
+
+      files['./src/App.tsx'] = app("const user = $fetch('/user');", "{ name: 'a' }");
+      const back = await project.update(['./src/App.tsx']);
+      expect(cardOf(back.build)).toBe(first);
+      await assertMatchesColdBuild(files, back.build, { entries: ['./src/App.tsx'] });
+    }
+  });
+
   it('invalidates cleanly on server builds when request-owned defaults swap without changing binding count', async () => {
     const files: Record<string, string> = {
       './src/d1.ts': `export default { items: [] as number[] };`,

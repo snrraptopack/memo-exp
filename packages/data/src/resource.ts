@@ -1,6 +1,7 @@
 import { getGlobalControllers, markKnownSourceObject } from './global-controllers';
 import { isEffectInvocation } from '@auwla/runtime';
 import { isSourceComputation } from './source-scope';
+import { askedOf, type AskedStore } from './asking';
 import {
   isAbortError,
   rejectedTransport,
@@ -458,11 +459,13 @@ export interface FetchRestoration {
   clear(): void;
 }
 
-export class FetchStore {
+export class FetchStore implements AskedStore<string> {
   readonly entries = new Map<string, FetchEntry>();
   readonly allEntries = new Set<FetchEntry>();
   /** The entries with a request under way, and it. */
   readonly asking = new Map<FetchEntry, Promise<unknown>>();
+  /** By the request's identity. */
+  asked?: WeakMap<object, Map<string, FetchResource<unknown>>>;
   /** Set by whoever follows the requests of the runtime (`DataRuntimeProvider`). */
   started?: (work: Promise<unknown>) => void;
   restoration?: FetchRestoration;
@@ -781,7 +784,21 @@ export function createFetchResource<T>(
     target,
     options,
   );
-  return resourceObject(new ResourceController<T>(store, descriptor, paused));
+  // An uncached request is another one each time it is asked for.
+  const asked = descriptor.cache === false ? undefined : askedOf(store);
+  const held = asked?.get(descriptor.identity) as FetchResource<T> | undefined;
+  if (held !== undefined && stillAsks(held, descriptor, paused)) return held;
+
+  const resource = resourceObject(new ResourceController<T>(store, descriptor, paused));
+  asked?.set(descriptor.identity, resource);
+  return resource;
+}
+
+/** Whether it still is that request: not aborted or disposed, nor moved to another one by a declaration. */
+function stillAsks(resource: FetchResource<unknown>, descriptor: FetchDescriptor, paused: boolean): boolean {
+  const controller = resourceController(resource);
+  return !controller.disposed && controller.paused === paused && (paused || controller.entry !== null)
+    && equalDescriptor(controller.descriptor, descriptor);
 }
 
 function fetchDescriptor(
@@ -888,13 +905,17 @@ export function fetchResourceIsFiniteStream(resource: unknown): boolean {
  * A resource from `runtime.$fetch`, whose author reads `.status` and `.data` on it directly. The
  * compiler cannot tell it from an ambient `$fetch` source by looking, since it may arrive through any
  * call, so this says it is a value like any other and is not waited on or read through.
+ *
+ * The compiler goes by the method's name. Another object's `$fetch` can give anything, which stays as it is.
  */
 const explicitResources = new WeakSet<object>();
 let hasExplicitResources = false;
 
-export function markExplicitResource<T extends object>(resource: T): T {
-  hasExplicitResources = true;
-  explicitResources.add(resource);
+export function markExplicitResource<T>(resource: T): T {
+  if (isFetchResource(resource)) {
+    hasExplicitResources = true;
+    explicitResources.add(resource);
+  }
   return resource;
 }
 

@@ -90,7 +90,50 @@ class Generator {
     ]);
   }
 
+  /** Text made by a function, which waits for the requests that it reads or is given. */
+  made(row: string): string {
+    return this.pick([`label(${row})`, `label(${row})`, `nameOf(${this.source()})`, `nameOf(${this.test(row)} ? ${this.source()} : ${this.source()})`,
+      `nameOf(better(${this.source()}, ${this.source()}))`, `tagged(${row}).name`, `${this.test(row)} ? label(${row}) : null`, this.value(row)]);
+  }
+
+  /** What such functions make, in literals, in lists and as props. */
+  shownMade(list: string): string {
+    const row = `r${this.#count++}`;
+    return this.pick([
+      `<p>{runs(${list}).map((${row}) => ${row}.name ?? '-').join(',')}</p>`,
+      `<ul>{runs(${list}).map((${row}) => <li key={${row}.row.id}>{${row}.name}{${row}.row.name}{${this.made(`${row}.row`)}}</li>)}</ul>`,
+      `<p>{[${this.made('one')}, ${this.made('one')}].map((text) => 'x' + text).join(',')}</p>`,
+      `<p>{[label(one), nameOf(${this.source()})].map((text) => String(text).length).join(',')}</p>`,
+      `<p>{[${this.made('one')}, ${this.made('one')}].join('-')}</p>`,
+      `<p>{[...${list}, tagged(one)].reverse().map((${row}) => ${row}.name).join(',')}</p>`,
+      `<p>{[...${list}, { ...one, name: ${this.made('one')} }].sort((left, right) => left.id - right.id)[0].name}</p>`,
+      `<p title={${this.made('one')}}>{words.text}{words.list[1]}{words.by.name}</p>`,
+      `<Card row={one} text={${this.made('one')}} at={${this.source()}} kept={box.kept} />`,
+      `<Card row={tagged(one)} text={words.text} at={better(${this.source()}, ${this.source()})} kept={words.by} />`,
+      `<ul>{runs(${list}).map((${row}) => <Card key={${row}.row.id} row={${row}.row} text={${row}.name} at={${this.source()}} kept={${row}} />)}</ul>`,
+    ]);
+  }
+
+  /** Data that no markup stands around: an arm of a condition, or what a component returns. */
+  shownByItself(list: string): string {
+    const row = `r${this.#count++}`;
+    return this.pick([
+      `<p>{${this.test('one')} ? <b>yes</b> : ${this.value('one')}}</p>`,
+      `<p>{${this.made('one')} || <b>none</b>}</p>`,
+      `<p>{${this.test('one')} ? ${list}.map((${row}) => ${this.value(row)}) : <b>no</b>}</p>`,
+      `<p>{${this.test('one')} && ${list}.map((${row}) => <b key={${row}.id}>{${this.value(row)}}</b>)}</p>`,
+      `<p>{${this.test('one')} ? <Said row={one} at={${this.source()}} text="t" /> : ${this.test('one')} ? <b>two</b> : ${this.value('one')}}</p>`,
+      `<Said row={${this.source()}} at={${this.source()}} text={${this.made('one')}} />`,
+      `<Either row={${this.source()}} at={${this.source()}} text={${this.value('one')}} />`,
+      `<Rest row={one} at={${this.source()}} text={${this.made('one')}} />`,
+      `<ul>{${list}.map((${row}) => <Said key={${row}.id} row={${row}} at={${this.source()}} text={${this.value(row)}} />)}</ul>`,
+    ]);
+  }
+
   shown(list: string): string {
+    const kind = this.next();
+    if (kind < 0.4) return this.shownMade(list);
+    if (kind < 0.7) return this.shownByItself(list);
     const row = `r${this.#count++}`;
     return this.pick([
       `<ul>{${list}.map((${row}) => <li key={${row}.id}>{${this.value(row)}}{${this.test(row)} && <b>{${this.value(row)}}</b>}</li>)}</ul>`,
@@ -113,16 +156,31 @@ class Generator {
       const inner = this.shown(this.pick(lists));
       return fails || this.next() < 0.5 ? `<Group pending={() => <i>wait</i>} error={() => <i>failed</i>}>${inner}</Group>` : inner;
     });
+    // One of the requests can be the module's.
+    const shared = this.next() < 0.3 ? this.source() : null;
+    const request = (name: string) => `const ${name} = $read(requests.${name}.promise);`;
     return `
       import { $read, Group } from '@auwla/data';
       const requests = globalThis.__reachRequests;
+      ${shared === null ? '' : request(shared)}
       function word(text) { return 'w' + text; }
+      function nameOf(given) { return given.name; }
+      function better(first, second) { return first.ok ? first : second; }
       function Row({ row, name }) { const all = row.name + name; return <li>{all}{row.score}</li>; }
       function Table({ rows, at }) { return <table title={at.name}>{rows.map((row) => <td>{row.name}{at.id === row.id ? '!' : ''}</td>)}</table>; }
+      function describe(props) { return props.at.name + props.row.name; }
+      function Card(props) {
+        const { row, text, at, kept } = props;
+        const all = props;
+        const { at: near, ...others } = all;
+        const said = { text, by: kept.name, near: near.name };
+        return <section title={text}>{row.name}{said.text}{said.by}{said.near}{at.id}{others.row.id}{${this.pick(['describe(props)', 'describe(all)', "''"])}}</section>;
+      }
+      function Said(props) { if (props.at.ok) return <i title={props.text}>{props.text}{props.at.score + 1}</i>; return props.row.name; }
+      const Either = (props) => props.row.ok ? <b class={props.at.name}>{[...props.at.rows].length}{props.at.id}</b> : props.text;
+      function Rest({ row, ...others }) { return others.at.ok ? others.text : <b>{others.at.name}{row.name}{others.text}</b>; }
       export function App() {
-        const a = $read(requests.a.promise);
-        const b = $read(requests.b.promise);
-        const c = $read(requests.c.promise);
+        ${SOURCES.filter((name) => name !== shared).map(request).join('\n        ')}
         let n = 0;
         let own = [{ id: 1, name: 'own', score: 1 }, { id: 2, name: 'two', score: 5 }];
         const none = [];
@@ -131,6 +189,16 @@ class Generator {
         const user = () => ${this.source()};
         function marked(row) { return row.id === ${this.source()}.id; }
         function changed(row) { return ${this.test('row')} ? { ...row, name: ${this.source()}.name } : row; }
+        function label(row) { return ${this.value('row')}; }
+        function tagged(row) { return { ...row, name: ${this.pick(['label(row)', `${this.test('row')} ? label(row) : null`, `nameOf(${this.source()})`])} }; }
+        function runs(rows) {
+          return rows.map((row, index) => {
+            const before = rows[index - 1];
+            const starts = before === undefined || ${this.test('row')};
+            return { row, name: starts ? label(row) : null, score: index };
+          });
+        }
+        const words = { text: ${this.made('one')}, list: [${this.made('one')}, ${this.made('one')}], by: ${this.source()} };
         ${lines.join('\n        ')}
         return <main><button onClick={() => { n++; own = [...own, { id: 9, name: 'new', score: n }]; }}>add</button>${parts.join('')}</main>;
       }`;
@@ -147,13 +215,16 @@ let loaded = 0;
 
 /** What the page shows before and after each step. */
 async function observe(source: string, order: readonly (keyof typeof ANSWERS)[], fails: boolean, everyGuard: boolean): Promise<string[]> {
-  const directory = join(import.meta.dirname, '../../../tests/out/reach-random');
+  // Several ranges of programs can run at the same time.
+  const directory = join(import.meta.dirname, `../../../tests/out/reach-random-${FIRST}`);
   mkdirSync(directory, { recursive: true });
   const modules = { './App.tsx': source, ...(everyGuard ? { './other.ts': 'export const run = (text) => eval(text);' } : {}) };
   const file = join(directory, `case-${loaded++}.js`);
   writeFileSync(file, compileModules(modules, { runtimePath: '@auwla/runtime/testing', entries: ['./App.tsx'] })['./App.tsx']!);
 
   const requests = { a: Promise.withResolvers(), b: Promise.withResolvers(), c: Promise.withResolvers() };
+  // A module's request starts when something reads it. If nothing on the page does, its failure is nobody's.
+  for (const { promise } of Object.values(requests)) promise.catch(() => {});
   (globalThis as unknown as { __reachRequests: typeof requests }).__reachRequests = requests;
   setScheduler((run) => run());
   const seen: string[] = [];

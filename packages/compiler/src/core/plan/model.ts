@@ -589,17 +589,33 @@ export interface SourceFlowPlan {
   readonly bindingBuilders: ReadonlyMap<BindingNode, readonly Node[]>;
   readonly suspends: ReadonlyMap<Extract<Node, { type: 'JSXElement' }>, readonly Node[]>;
   readonly retained: ReadonlyMap<Expression, SourceInputPlan>;
+  /** The names and the paths (`props.user`) read where they stand, which give the data of a request. */
   readonly payloadReads: readonly Node[];
+  readonly pathReads: ReadonlySet<Node>;
   readonly memberObjects: readonly Expression[];
-  /** JSX children whose value may be a pending marker, presented through their boundary. */
-  readonly presented: ReadonlySet<Node>;
+  /**
+   * What the page shows and may be a pending marker, presented through its boundary: JSX children, what a component returns,
+   * and the values that a condition in one of these shows by itself.
+   */
+  readonly presented: ReadonlySet<Expression>;
   readonly guards: ReadonlyMap<Expression, SourceInputPlan>;
   /** Of those, what a callback of an array method returns inside the guard around the call. */
   readonly rows: ReadonlySet<Expression>;
   readonly patterns: ReadonlyMap<VariableDeclarator, SourceInputPlan>;
   readonly groups: readonly Extract<Node, { type: 'JSXElement' }>[];
-  readonly calls: readonly { readonly call: Extract<Node, { type: 'CallExpression' }>; readonly read: boolean }[];
-  readonly moduleSources: readonly { readonly declaration: VariableDeclarator; readonly call: Expression }[];
+  /** The calls that make a request. */
+  readonly calls: readonly {
+    readonly call: Extract<Node, { type: 'CallExpression' }>;
+    readonly read: boolean;
+    /** Made where a render uses it, or by a function for its caller, and not as a declaration's own (`askSource`). */
+    readonly asks: boolean;
+  }[];
+  readonly moduleSources: readonly {
+    readonly declaration: VariableDeclarator;
+    readonly call: Expression;
+    /** What making the request may have to wait for (`$fetch('/teams/' + me.teamId)`). Null when nothing can. */
+    readonly inputs: SourceInputPlan | null;
+  }[];
   /**
    * Whether a shown expression may be a pending marker, or holds an element whose attributes wait.
    * Any other child, unless it shows a component, which waits itself, is an ordinary value.

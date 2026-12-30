@@ -1,8 +1,9 @@
 /** Pure syntactic and framework classifiers shared by `SourceReach` (`reach.ts`). */
 import { walk, type Binding, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { enclosingFunction, type Module } from '../../core/syntax';
+import { enclosingFunction, findAll, type Module } from '../../core/syntax';
 import type { SemanticGraph } from '../../core/graph';
+import { dataApi } from '../../core/graph/data-calls';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { intrinsicTag, unwrap } from '../../core/plan/jsx';
 import { frameworkPackage, importOf } from '../../core/resolve/exports';
@@ -167,6 +168,33 @@ export function backendModules(graph: SemanticGraph): Set<Module> {
   return backend;
 }
 
+/**
+ * Whether no value in `module` ever waits for a source: backend code (`serverOnly`) runs once per request or at start, outside
+ * any render, unless it uses the data intrinsics itself or holds markup, which a render (a page function, a component declared
+ * there) may show while data loads.
+ */
+export function outsideEveryRender(graph: SemanticGraph, module: Module): boolean {
+  return graph.resolved.serverOnly(module)
+    && !findAll(module.program, 'CallExpression').some((call) => dataApi(module, call.callee) !== null)
+    && findAll(module.program, ['JSXElement', 'JSXFragment']).length === 0;
+}
+
+/** The modules a render can get a value from: all but the backend code that none of them imports. */
+export function modulesOfRenders(graph: SemanticGraph): ReadonlySet<Module> {
+  const found = new Set<Module>();
+  const next = graph.resolved.modules.map(({ module }) => module).filter((module) => !outsideEveryRender(graph, module));
+
+  for (let module = next.pop(); module !== undefined; module = next.pop()) {
+    if (found.has(module)) continue;
+    found.add(module);
+    for (const { resolvedFile } of [...module.imports, ...module.exports]) {
+      if (resolvedFile != null) next.push(resolvedFile);
+    }
+  }
+
+  return found;
+}
+
 /** Visible to code outside the graph under an exported name. */
 export function exported(module: Module, binding: Binding): boolean {
   const declarator = variableDeclaration(binding);
@@ -184,23 +212,6 @@ export function exported(module: Module, binding: Binding): boolean {
 
 export function contains(outer: Node, inner: Node): boolean {
   return inner.start >= outer.start && inner.end <= outer.end;
-}
-
-/** The property key `declaration` receives directly in a props pattern. */
-export function propertyKey(pattern: Extract<Node, { type: 'ObjectPattern' }>, declaration: Node): string | null {
-  for (const property of pattern.properties) {
-    if (is.RestElement(property) || property.computed || !is.Identifier(property.key)) {
-      continue;
-    }
-
-    const value = is.AssignmentPattern(property.value) ? property.value.left : property.value;
-
-    if (value === declaration) {
-      return property.key.name;
-    }
-  }
-
-  return null;
 }
 
 /** Whether nothing in `module` can evaluate a value from unknown code. */

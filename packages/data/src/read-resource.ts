@@ -1,4 +1,5 @@
 import { HANDLE } from '@auwla/runtime';
+import { askedOf, type AskedStore } from './asking';
 import { RequestError } from './errors';
 import { markKnownSourceObject } from './global-controllers';
 import { SnapshotNotifier } from './notifications';
@@ -17,9 +18,11 @@ function readError(cause: unknown): RequestError {
   );
 }
 
-export class ReadStore {
+export class ReadStore implements AskedStore<PromiseLike<unknown>> {
   readonly controllers = new Set<ReadController<unknown>>();
   readonly active = new Set<Promise<unknown>>();
+  /** By the promise that was given. */
+  asked?: WeakMap<object, Map<PromiseLike<unknown>, FetchResource<unknown>>>;
   started?: (work: Promise<unknown>) => void;
 
   clear(): void {
@@ -340,7 +343,14 @@ export function enableDataReads<T extends CoreDataRuntime>(runtime: T): T & Pick
         store = new ReadStore();
         registerDataRuntimeProvider(runtime, store);
       }
-      return createReadResource(store, promise, replay);
+
+      const asked = askedOf(store);
+      const held = asked?.get(promise) as FetchResource<T> | undefined;
+      if (held !== undefined && readResourceIsLive(held)) return held;
+
+      const resource = createReadResource(store, promise, replay);
+      asked?.set(promise, resource);
+      return resource;
     },
   });
 }

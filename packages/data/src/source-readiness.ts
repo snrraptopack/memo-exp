@@ -447,10 +447,17 @@ export function sourceBuilderWaiting(inputs: () => readonly unknown[]): WaitingS
   return isSourceComputation() ? waitingSourceInputs(inputs()) : undefined;
 }
 
-/** Status dependencies update readers without making their payload a prerequisite. */
-export function sourceStatusInput(value: unknown): undefined {
+/**
+ * Status dependencies update readers without making their payload a prerequisite. A module's request that another one has
+ * to come before (`describeSourceValue`) has no status yet, and waits for that one.
+ */
+export function sourceStatusInput(value: unknown): WaitingSourceInputs | undefined {
   if (isResolvedSource(value)) {
-    resolvedValueSnapshot(value as ResolvedValue<unknown>, 'status');
+    try {
+      resolvedValueSnapshot(value as ResolvedValue<unknown>, 'status');
+    } catch (error) {
+      return onUnresolvedRead(error);
+    }
   }
 
   return undefined;
@@ -481,9 +488,21 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
       continue;
     }
 
-    if (input instanceof WaitingSourceInputs) {
-      for (let i = 0; i < input.sources.length; i++) {
-        const source = input.sources[i]!;
+    let marker = input instanceof WaitingSourceInputs ? input : undefined;
+    let snapshot: ResourceSnapshot<unknown> | undefined;
+    if (marker === undefined) {
+      try {
+        // What the guarded code reads of the data, it follows itself (`readSourceValue`).
+        snapshot = tryResolvedValueSnapshot(input, 'ready');
+      } catch (error) {
+        // A module's request that another one has to come before (`describeSourceValue`).
+        marker = onUnresolvedRead(error);
+      }
+    }
+
+    if (marker !== undefined) {
+      for (let i = 0; i < marker.sources.length; i++) {
+        const source = marker.sources[i]!;
         resolvedValueSnapshot(source);
         if (first === undefined && more === undefined) {
           first = source;
@@ -498,13 +517,7 @@ export function waitingSourceInputs(inputs: readonly unknown[]): WaitingSourceIn
       continue;
     }
 
-    // What the guarded code reads of the data, it follows itself (`readSourceValue`).
-    const snapshot = tryResolvedValueSnapshot(input, 'ready');
-    if (snapshot === undefined) {
-      continue;
-    }
-
-    if (cannotBeRead(snapshot)) {
+    if (snapshot !== undefined && cannotBeRead(snapshot)) {
       const source = input as ResolvedValue<unknown>;
       if (first === undefined && more === undefined) {
         first = source;
@@ -645,10 +658,10 @@ export function whenRowInputs<T>(readInputs: () => readonly unknown[], compute: 
  * What the code left open when it threw (build frames, computations, observed calls) is restored as
  * after an authored `try` (`tryBuildScope`).
  */
-function onUnresolvedRead(error: unknown, restore: () => void): WaitingSourceInputs {
+function onUnresolvedRead(error: unknown, restore?: () => void): WaitingSourceInputs {
   const sources = sourcesNotReady(error);
   if (sources === undefined) throw error;
-  restore();
+  restore?.();
   for (let index = 0; index < sources.length; index++) resolvedValueSnapshot(sources[index]!);
   return new WaitingSourceInputs(sources);
 }
@@ -662,6 +675,13 @@ export function sourceChoice(cache: unknown[], index: number, evaluate: () => un
   return cache[index];
 }
 
+/**
+ * What a condition needs (`a.ok ? b.name : c.name`): what its test reads, and once that is ready, what the side it picks reads.
+ *
+ * The test is the app's own code. It runs here, before the code it stands in and outside that code's `catch`, so it has one
+ * of its own: it too can reach a request that no input names (`onUnresolvedRead`), or call a function that waits. Then
+ * there is no side to pick yet, and that is what the condition needs.
+ */
 export function sourceBranchInputs(
   operator: '?' | '&&' | '||' | '??',
   readTest: () => readonly unknown[],
@@ -675,7 +695,12 @@ export function sourceBranchInputs(
     return inputs;
   }
 
-  const value = test();
+  const value = tryBuildScope(test, onUnresolvedRead);
+
+  if (value instanceof WaitingSourceInputs) {
+    return [...inputs, value];
+  }
+
   const selected = operator === '?' || operator === '&&' ? Boolean(value)
     : operator === '||' ? !value
     : value === null || value === undefined;
@@ -692,6 +717,7 @@ interface SwitchInputs {
   readonly ends: boolean;
 }
 
+/** `sourceBranchInputs` for a `switch`: its cases are tested in turn until one matches, and that one's code runs. */
 export function sourceSwitchInputs(
   readTest: () => readonly unknown[],
   test: () => unknown,
@@ -703,7 +729,12 @@ export function sourceSwitchInputs(
     return inputs;
   }
 
-  const value = test();
+  const value = tryBuildScope(test, onUnresolvedRead);
+
+  if (value instanceof WaitingSourceInputs) {
+    return [...inputs, value];
+  }
+
   let selected = -1;
 
   for (const [index, entry] of cases.entries()) {
@@ -717,7 +748,13 @@ export function sourceSwitchInputs(
       return inputs;
     }
 
-    if (entry.test() === value) {
+    const tested = tryBuildScope(entry.test, onUnresolvedRead);
+
+    if (tested instanceof WaitingSourceInputs) {
+      return [...inputs, tested];
+    }
+
+    if (tested === value) {
       selected = index;
       break;
     }

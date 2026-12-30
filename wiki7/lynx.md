@@ -783,7 +783,7 @@ A node is made with only what differs from node to node: the rest is on the prot
 attributes or listeners comes with its first entry. That is 8 µs in place of 18, and reading it costs the same.
 
 **A row that comes into view has 16 ms, and a call costs 4 to 6 µs**, on the desktop (i7-10510U). So a row has room for about 2,500 calls. One of
-Kasa's test chat (120 messages) took 25,600 as the chat opened and 15,800 while it was scrolled. On 30 December 2026 it is 13,000 and 7,500:
+Kasa's test chat (120 messages) took 25,600 as the chat opened and 15,800 while it was scrolled. On 30 December 2026 it is 11,000 and 6,000:
 
 - **Rows are nearly the same, so what the page knows of one counts for the others.** All that stand alike as far as the app's rules go share a
   `StyleContext` ([style-notes.ts](../packages/universal/lynx/styles/style-notes.ts)), which keeps each answer once it was worked out. A new
@@ -792,7 +792,9 @@ Kasa's test chat (120 messages) took 25,600 as the chat opened and 15,800 while 
   while it is put together, and Lynx is told nothing of it. What it is shows only where it stands: which rules are for it, and whether it is
   words or a box. All of it is worked out as that is laid out, from the outside in. Whatever writes to a node has to do so for a bare one too,
   by only noting it. `tests/lynx/dressing.test.ts` compares both.
-- **A check that waits for nothing makes 11 calls**, and made 23 ([sources](../wiki/compiler/sources.md)). A row goes through about a hundred.
+- **A check that waits for nothing makes 11 calls**, and made 23 ([sources](../wiki/compiler/sources.md)). A row went through about a hundred. Most
+  are gone since the compiler proves which values can wait, across files and into the pages that load with their route. When a row gets
+  slower after an edit of the app or of the compiler, look for `whenSourceInputs` in its compiled code first.
 
 Count the calls first, as above. What the count leaves out: making closures, freeing memory (a single stop of 135 ms was seen), and Lynx's own time.
 

@@ -20,13 +20,16 @@
  * empties the underlying store.
  */
 
-import { getExtensionStore } from '@auwla/runtime';
+import { createComputation, getExtensionStore } from '@auwla/runtime';
 import { getActiveDataRuntime } from './active-runtime';
 import { markKnownSourceObject, sourceOrigins } from './global-controllers';
 import { installActiveDataRestoration } from './active-restoration';
 import { disposeFetchResource, rebindFetchResourceFrom } from './resource';
 import type { FetchOptions, FetchResource, ResolvedValue } from './types';
 import { registerDataRuntimeDisposer } from './runtime-lifetime';
+import { sourcesNotReady } from './transparent';
+
+type Computation = ReturnType<typeof createComputation>;
 
 /** Stable lazy handle placed in the authored binding. */
 export interface ModuleSourceRef {
@@ -46,6 +49,10 @@ interface CachedInstance {
   readonly instance: unknown;
   /** Description version this instance was materialized from. */
   version: number;
+  /** What its request was made from, where that can change (`'/teams/' + me.teamId`). Null for most, which cost nothing. */
+  readonly inputs: Computation | null;
+  /** Whether those have changed and it still is the request made before: one of them may have no data now. */
+  behind: boolean;
 }
 
 const describedSources = new Map<string, DescribedSource>();
@@ -88,6 +95,7 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
   const cached = cache.get(ref.key);
   if (cached !== undefined) {
     if (cached.version === described.version) {
+      if (cached.inputs !== null || cached.behind) followInputs(cached, described.factory);
       return cached.instance as ResolvedValue<T>;
     }
     // HMR replaced the immutable description. Retire the old request before
@@ -97,10 +105,13 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
       cached.instance as unknown as FetchResource<unknown>,
     );
   }
-  const instance = described.factory() as ResolvedValue<T>;
+  const inputs = createComputation();
+  const instance = readingInputs(inputs, described.factory) as ResolvedValue<T>;
   const entry: CachedInstance = {
     instance,
     version: described.version,
+    inputs: inputs.dependencies === null ? null : inputs,
+    behind: false,
   };
   cache.set(ref.key, entry);
   registerDataRuntimeDisposer(getActiveDataRuntime(), () => {
@@ -109,6 +120,32 @@ export function resolveModuleSource<T>(ref: ModuleSourceRef): ResolvedValue<T> {
     if (cache.get(ref.key) === entry) cache.delete(ref.key);
   });
   return instance;
+}
+
+/** Whoever reads the request follows what it was made from as well: only a reader has it made again. */
+function readingInputs(inputs: Computation, make: () => unknown): unknown {
+  inputs.begin();
+  try {
+    return make();
+  } finally {
+    inputs.end();
+    inputs.share();
+  }
+}
+
+/** Moves a request to where its inputs lead now, as a component's declaration does (`retainSourceValue`). */
+function followInputs(cached: CachedInstance, factory: SourceFactory): void {
+  const { inputs } = cached;
+  if (!cached.behind && !inputs!.changed()) {
+    inputs!.share();
+    return;
+  }
+
+  // Making it can throw a read of one that has no data now, and then it still is behind.
+  cached.behind = true;
+  const made = inputs === null ? factory() : readingInputs(inputs, factory);
+  rebindFetchResourceFrom(cached.instance as FetchResource<unknown>, made as FetchResource<unknown>);
+  cached.behind = false;
 }
 
 const moduleSourceRefs = new WeakSet<object>();
@@ -147,20 +184,6 @@ export function createClientSource<T>(
   ) as unknown as ResolvedValue<T>;
 }
 
-/** A materialized module source follows its factory's inputs; an unused description stays lazy. */
-function rebindModuleSourceFromFactory<T>(
-  ref: ModuleSourceRef,
-  factory: () => ResolvedValue<T>,
-): void {
-  const cached = runtimeCache().get(ref.key);
-  const described = describedSources.get(ref.key);
-  if (cached === undefined || cached.version !== described?.version) return;
-  rebindFetchResourceFrom(
-    cached.instance as unknown as FetchResource<T>,
-    factory() as unknown as FetchResource<T>,
-  );
-}
-
 /** Keys whose declaration has run: a later run is the declaration following a changed input. */
 const declaredSources = new Set<string>();
 
@@ -169,14 +192,23 @@ const declaredSources = new Set<string>();
  * It runs again when an input the call reads changes (`search` in `$fetch('/api/users',
  * { query: { search } })`); the request made from it then follows the new inputs through the
  * registered factory, and the module keeps the same ref. An unchanged request stays as it is
- * (`rebindFetchResourceFrom`), and an unused description is not materialized.
+ * (`rebindFetchResourceFrom`), and an unused description is not materialized. Where another request
+ * that it needs has no data now, its next reader waits for that one and has this one follow.
  */
 export function followModuleSource(ref: ModuleSourceRef): ModuleSourceRef {
   if (!declaredSources.has(ref.key)) {
     declaredSources.add(ref.key);
     return ref;
   }
+  const cached = runtimeCache().get(ref.key);
   const described = describedSources.get(ref.key);
-  if (described !== undefined) rebindModuleSourceFromFactory(ref, described.factory as () => ResolvedValue<unknown>);
+  if (cached !== undefined && cached.version === described?.version) {
+    cached.behind = true;
+    try {
+      followInputs(cached, described.factory);
+    } catch (error) {
+      if (sourcesNotReady(error) === undefined) throw error;
+    }
+  }
   return ref;
 }

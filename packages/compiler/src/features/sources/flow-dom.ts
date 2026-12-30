@@ -194,15 +194,29 @@ export function emitSourceFlow(
     replacements.set(node, readSource(node, copy(node as Expression, initial)));
   }
 
+  const requests = new Set<Node>(flow.calls.map(({ call }) => call));
+  const readInPlace = new Set<Node>();
   for (const object of flow.memberObjects) {
     // `flow.payloadReads` already unwrapped this identifier; avoid emitting `readSourceValue(readSourceValue(x))`.
     if (payloadReadSet.has(object)) {
       continue;
     }
+    // `$fetch(url).name`: read outside of what claims the request, which would get the data in its place.
+    if (requests.has(object)) {
+      readInPlace.add(object);
+      continue;
+    }
     replacements.set(object, readSource(object, copy(object, replacements)));
   }
 
-  for (const { call, read } of flow.calls) {
+  for (const path of flow.pathReads) {
+    // `props?.user`: around its chain, whose tests `keepShortCircuits` can write in it.
+    const chain = module.parentOf(path);
+    const whole = is.ChainExpression(chain) ? chain : path;
+    replacements.set(whole, readSource(path, copy(whole as Expression, replacements)));
+  }
+
+  for (const { call, read, asks } of flow.calls) {
     const created = copy(call, replacements);
     // Another feature may have wrapped the call (`observeMutation(…).finish($read(alias))`, the
     // argument passed to code that could edit it). The replay belongs to the call itself, the
@@ -218,7 +232,11 @@ export function emitSourceFlow(
       }));
     }
 
-    replacements.set(call, expression('$$data.captureCreatedSource(() => $$created)', { data, created }));
+    const claimed = asks
+      ? expression('$$data.askSource(() => $$created)', { data, created })
+      : expression('$$data.captureCreatedSource(() => $$created)', { data, created });
+
+    replacements.set(call, readInPlace.has(call) ? readSource(call, claimed) : claimed);
   }
 
   for (const [root, inputs] of flow.retained) {
@@ -235,14 +253,26 @@ export function emitSourceFlow(
     replacements.set(root, withChoices(guarded.cache, retained));
   }
 
-  for (const { declaration, call } of flow.moduleSources) {
+  for (const { declaration, call, inputs } of flow.moduleSources) {
     const reference = names.fresh('_moduleSource');
+    let value = copy(call, replacements);
+
+    // Whoever reads it waits for these first, as a component's declaration does.
+    if (inputs !== null) {
+      const guarded = sourceInputs(inputs, names, data, replacements, raw);
+
+      value = withChoices(guarded.cache, expression('$$data.whenSourceInputs(() => $$inputs, () => $$value)', {
+        data,
+        inputs: guarded.inputs,
+        value: copy(call, guarded.replacements),
+      }));
+    }
 
     declarations.push(statement('const $$reference = $$data.describeSourceValue($$site, () => $$value);', {
       reference,
       data,
       site: stringLiteral(`${plan.module.path}:${declaration.start}`),
-      value: copy(call, replacements),
+      value,
     }));
 
     // The declaration runs again when an input of the call changes; the request follows it.
@@ -253,10 +283,10 @@ export function emitSourceFlow(
 
   for (const [root, inputs] of flow.guards) {
     const builder = [...flow.builders.keys()].find((step) => is.VariableDeclarator(step) && step.init === root);
-    // When `root` is a conditional/logical expression whose test was also guarded for
-    // `selectsMarkup`, restore that test's pre-guard node inside `root`'s own `whenSourceInputs`
-    // so non-conditional slots do not nest a duplicate `whenSourceInputs` on the test, while
-    // `replacements.get(test)` stays intact for `conditionals/dom.ts` (`selectSourceBranch`).
+    // When `root` is a conditional/logical expression whose parts were also guarded, for a conditional
+    // that evaluates them by themselves (`choose`, `flow-plan.ts`), restore the pre-guard node of each
+    // inside `root`'s own `whenSourceInputs`, so non-conditional slots do not nest a duplicate, while
+    // `replacements.get(part)` stays intact for `conditionals/dom.ts` (`selectSourceBranch`).
     const guardBase = unwrapNestedBranchTests(root, replacements, preGuard);
     const guarded = sourceInputs(inputs, names, data, guardBase, (node) => raw(node, builder));
     const value = detachNestedBranchTests(copy(root, guarded.replacements), preGuard);
@@ -380,15 +410,7 @@ export function emitSourceFlow(
     }));
   }
 
-  for (const container of findAll(module.program, 'JSXExpressionContainer')) {
-    const parent = module.parentOf(container);
-
-    if (!flow.presented.has(container.expression) || is.JSXAttribute(parent)) {
-      continue;
-    }
-
-    const root = container.expression;
-
+  for (const root of flow.presented) {
     replacements.set(root, expression('$$data.presentSourceValue($$value, $$policy)', {
       data,
       value: copy(root, replacements),
@@ -691,9 +713,9 @@ function allElementAttributesGuarded(
 }
 
 /**
- * Restores pre-guard replacements for nested conditional/logical branch tests that are already
- * covered by an outer `whenSourceInputs` guard on `root`, preventing duplicate nested
- * `whenSourceInputs` wrappers while keeping `replacements` intact for `selectSourceBranch`.
+ * Restores pre-guard replacements for the parts of a condition that have a guard of their own, for a conditional that
+ * evaluates them by themselves (`selectSourceBranch`): its tests, and what it chooses. An outer `whenSourceInputs` guard on
+ * `root` covers them, so they need no other in it, while `replacements` keeps theirs for the conditional.
  */
 function unwrapNestedBranchTests(
   root: Expression,
@@ -705,17 +727,17 @@ function unwrapNestedBranchTests(
   }
 
   let base: Map<Node, Node> | null = null;
-  const restore = (test: Expression): void => {
-    // Keep `ChainExpression` tests intact so `keepShortCircuits` can still rewrite them.
-    if (!preGuard.has(test) || is.ChainExpression(test)) {
+  const restore = (part: Expression): void => {
+    // Keep a `ChainExpression` intact so `keepShortCircuits` can still rewrite it.
+    if (!preGuard.has(part) || is.ChainExpression(part)) {
       return;
     }
     base ??= new Map(replacements);
-    const previous = preGuard.get(test);
+    const previous = preGuard.get(part);
     if (previous === undefined) {
-      base.delete(test);
+      base.delete(part);
     } else {
-      base.set(test, previous);
+      base.set(part, previous);
     }
   };
 
@@ -727,6 +749,8 @@ function unwrapNestedBranchTests(
     } else if (is.LogicalExpression(node)) {
       restore(node.left);
       visit(node.right);
+    } else {
+      restore(node);
     }
   };
 
@@ -735,33 +759,36 @@ function unwrapNestedBranchTests(
 }
 
 /**
- * Shallow-clones copied branch tests that were unwrapped by `unwrapNestedBranchTests` so their
- * top-level node identity is detached from `replacements.get(test)` on subsequent `copy()` passes
+ * Shallow-clones the copied parts of a condition that were unwrapped by `unwrapNestedBranchTests` so their
+ * top-level node identity is detached from `replacements.get(part)` on subsequent `copy()` passes
  * while keeping child AST origins intact for inner rewrites (`keepShortCircuits`, etc.).
  */
 function detachNestedBranchTests(
   copied: Expression,
   preGuard: ReadonlyMap<Node, Node | undefined>,
 ): Expression {
-  const visit = (node: Expression): void => {
+  const detached = (part: Expression): Expression => {
+    const origin = originOf(part);
+    return preGuard.has(origin) && !is.ChainExpression(origin) ? { ...part } : part;
+  };
+  const visit = (node: Expression): Expression => {
     if (is.ConditionalExpression(node)) {
-      const origin = originOf(node.test);
-      if (preGuard.has(origin) && !is.ChainExpression(origin)) {
-        node.test = { ...node.test };
-      }
-      visit(node.consequent);
-      visit(node.alternate);
-    } else if (is.LogicalExpression(node)) {
-      const origin = originOf(node.left);
-      if (preGuard.has(origin) && !is.ChainExpression(origin)) {
-        node.left = { ...node.left };
-      }
-      visit(node.right);
+      node.test = detached(node.test);
+      node.consequent = visit(node.consequent);
+      node.alternate = visit(node.alternate);
+      return node;
     }
+
+    if (is.LogicalExpression(node)) {
+      node.left = detached(node.left);
+      node.right = visit(node.right);
+      return node;
+    }
+
+    return detached(node);
   };
 
-  visit(copied);
-  return copied;
+  return is.ConditionalExpression(copied) || is.LogicalExpression(copied) ? visit(copied) : copied;
 }
 
 function sourceInputs(
@@ -834,6 +861,11 @@ function sourceInputs(
           test,
           cases: b.ArrayExpression({ elements: cases }),
         });
+      }
+
+      // It gives a list itself, so where it is all there is, it needs no other around it.
+      if (input.reads.length === 0 && input.branches.length === 1) {
+        return selected;
       }
 
       elements.push(b.SpreadElement({ argument: selected }));
