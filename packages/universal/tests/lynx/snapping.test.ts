@@ -232,6 +232,84 @@ describe('scroll-snap-type', () => {
     expect(asked.slice(1)).toEqual([{ offset: 800, smooth: false }]);
   });
 
+  it('lets a scroll on its way come to its end when the device hangs for a moment', async () => {
+    const { row } = await pages();
+    let calls: (() => void)[] = [];
+    stubGlobal('requestAnimationFrame', (call: () => void) => calls.push(call));
+    const frame = async (move?: number) => {
+      if (move !== undefined) {
+        scroll(lynx(row), move);
+      }
+      const now = calls;
+      calls = [];
+      now.forEach((call) => call());
+      await rest(5);
+    };
+
+    // From the third page to the first, by way of the second.
+    await frame(800);
+    await frame(460);
+    // Nothing is drawn meanwhile, so it only looks as if it stood still.
+    await rest(200);
+    await frame(300);
+    await frame(0);
+    expect(asked).toEqual([]);
+
+    // Once it does stand still, it still goes to its place.
+    await frame(60);
+    await rest(200);
+    await frame();
+    await frame();
+    expect(asked).toEqual([{ offset: 0, smooth: true }]);
+
+    // Standing at its place it is left alone.
+    await rest(200);
+    await frame();
+    await frame();
+    expect(asked).toHaveLength(1);
+    expect(calls).toEqual([]);
+    // What the page does as it is taken away needs frames that come by themselves.
+    stubGlobal('requestAnimationFrame', undefined);
+  });
+
+  it('leaves a box alone on its way to where the app sent it, also when frames go on meanwhile', async () => {
+    const { row } = await pages();
+    row.scrollTo({ left: 800 });
+    await rest(200);
+    // Lynx glides there by itself, and tells of each step.
+    const invoke = (globalThis as Record<string, unknown>).__InvokeUIMethod as (...args: unknown[]) => void;
+    const sent: number[] = [];
+    stubGlobal('__InvokeUIMethod', (element: FakeElement, method: string, parameters: { offset: number }, answer: unknown) => {
+      if (method === 'scrollTo') {
+        sent.push(parameters.offset);
+      } else {
+        invoke(element, method, parameters, answer);
+      }
+    });
+
+    row.scrollTo({ left: 0, behavior: 'smooth' });
+    await rest(5);
+    scroll(lynx(row), 700);
+    // Near the second page, which it only passes.
+    scroll(lynx(row), 400);
+    scroll(lynx(row), 370);
+    await rest(400);
+    expect(sent).toEqual([0]);
+    scroll(lynx(row), 0);
+    await rest(200);
+    expect(sent).toEqual([0]);
+
+    // One that Lynx really cuts short is sent on, and not to the nearest page.
+    row.scrollTo({ left: 1200, behavior: 'smooth' });
+    await rest(5);
+    scroll(lynx(row), 370);
+    await rest(900);
+    expect(sent).toEqual([0, 1200, 1200]);
+    scroll(lynx(row), 1200);
+    await rest(200);
+    expect(sent).toHaveLength(3);
+  });
+
   it('goes back each time a wheel moves it a little, and not only the first', async () => {
     const { row } = await pages();
     // A wheel moves it by the same step each time.

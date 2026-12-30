@@ -21,6 +21,9 @@ async function press(root: NativeNode, name: string, times: number): Promise<str
   return shown;
 }
 
+/** For how long to wait at most for what a busy PC is slow with, in milliseconds. */
+const PATIENCE = 4000;
+
 /** More rows than the first look and the way to row 100 take, of the 200 there are. */
 const MANY_ROWS = 130;
 
@@ -37,18 +40,24 @@ async function shownRows(root: NativeNode): Promise<string> {
 async function exerciseLongList(root: NativeNode): Promise<string[]> {
   const list = oneWithClass(root, 'long');
   const shown = [await shownRows(root)];
-  const after = async (act: () => void) => {
+  /** What shows once `count` rows do. A busy PC takes its time to make them; how long is not for this to check. */
+  const after = async (count: number, act: () => void) => {
     act();
     await settled();
-    await settled();
-    shown.push(await shownRows(root));
+    let now: string;
+    const end = Date.now() + PATIENCE;
+    do {
+      await settled();
+      now = await shownRows(root);
+    } while (now.split(' (')[0]!.split(', ').filter(Boolean).length !== count && Date.now() < end);
+    shown.push(now);
   };
 
-  await after(() => list.scrollTo({ top: 100 * 40 }));
-  await after(() => list.scrollTo({ top: 0 }));
-  await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
-  await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
-  await after(() => oneWithClass(root, 'long-part').dispatchNative('click'));
+  await after(5, () => list.scrollTo({ top: 100 * 40 }));
+  await after(5, () => list.scrollTo({ top: 0 }));
+  await after(5, () => oneWithClass(root, 'long-part').dispatchNative('click'));
+  await after(0, () => oneWithClass(root, 'long-part').dispatchNative('click'));
+  await after(2, () => oneWithClass(root, 'long-part').dispatchNative('click'));
   return shown;
 }
 
@@ -68,7 +77,11 @@ async function exercisePager(root: NativeNode): Promise<string[]> {
   const pager = oneWithClass(root, 'pager');
   const shown: string[] = [];
   const look = async () => {
+    // It takes a while to turn a page, and a busy PC longer.
     await new Promise((resolve) => { setTimeout(resolve, 600); });
+    for (const end = Date.now() + PATIENCE; pager.snapping?.isStill !== true && Date.now() < end;) {
+      await settled();
+    }
     const left = (await boxOf(pager)).left;
     const boxes = await Promise.all(withClass(root, 'leaf').map(async (leaf) => ({ name: leaf.textContent, box: await boxOf(leaf) })));
     const here = boxes.filter(({ box }) => Math.abs(box.left - left) < 1).map(({ name, box }) => `${name} ${box.width} x ${box.height}`);
@@ -79,8 +92,9 @@ async function exercisePager(root: NativeNode): Promise<string[]> {
   await look();
   oneWithClass(root, 'pager-part').dispatchNative('click');
   await look();
-  // The person swipes back to the first.
-  __InvokeUIMethod(pager.element!, 'scrollTo', { offset: 0, smooth: true }, () => {});
+  // Back to the first, by way of the second. The desktop's Lynx may draw nothing for half a second meanwhile. Asked of Lynx
+  // itself, as it was here before, nobody knows where the box is going, and it was stopped halfway in one run of four.
+  pager.scrollTo({ left: 0, behavior: 'smooth' });
   await look();
   oneWithClass(root, 'pager-part').dispatchNative('click');
   await look();

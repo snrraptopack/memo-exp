@@ -247,6 +247,14 @@ What is written here, because Lynx's own does not do the job:
    to the nearest place instead.
 3. Whatever else moves the box, a wheel or `scrollTo`, it goes to the nearest place once it has stood still for 120 ms.
 
+**That nothing is heard of a box does not mean that it stands still.** The desktop's Lynx draws nothing for 200 to 500 ms in the
+middle of a smooth scroll now and then, and goes on after that. The box had been taken to the nearest page by then, one that it
+only passed. Frames (`requestAnimationFrame`) and `getScrollInfo` are no proof either: they come from the page's own thread, and go
+on as if nothing was wrong. Only a picture of an element (`takeScreenshot`) waits for the thread that draws. So a box that the page
+sent somewhere is left alone while it is between where it left and where it goes, and is sent on after 600 ms without a move. What
+anything else moved goes to the nearest place once it is where it was after two more frames, which is proof on a phone, where the
+page runs on the thread that draws.
+
 **A percent in a sideways scroller counts from what is seen.** Lynx counts it from the box with all the content, which is as wide as all of it.
 So `width: 100%` for each of three pages gets its pixels from the page ([rooms.ts](../packages/universal/lynx/layout/rooms.ts)), before
 the frame in which the scroller has a new size.
