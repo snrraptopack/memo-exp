@@ -3,16 +3,27 @@
  * response, how a server page a function returns is rendered, where a request's stream errors are
  * reported, and the brand that marks a route as a server function's.
  */
+import type { StandardSchemaV1 } from '@auwla/data';
 import { isServerPage } from './page-definition';
 import { assertNothingLost, hostJson, hostText, inDevelopment, jsonResponse, textResponse, type HeaderValues } from './json-check';
 import { jsonCopy } from './json-copy';
-import type { ServerContext, ServerRoute } from './http-router';
+import type { ServerContext, ServerFunctionRouteParameter, ServerRoute } from './http-router';
 
 /**
  * String-keyed brand: route objects cross module instances (dev-server vs
  * host), where a Symbol identity would not match.
  */
 export const SERVER_FUNCTION_ROUTE_KEY = '__memoDomServerFunctionRoute';
+
+/** Direct in-process invocation descriptor for eligible GET server functions during SSR. */
+export interface DirectServerFunctionRoute<TLocals extends object, TPlatform, TServices extends object> {
+  readonly id: string;
+  readonly path: string;
+  readonly parameters: readonly ServerFunctionRouteParameter[];
+  readonly schemaInput: boolean;
+  readonly input: StandardSchemaV1 | undefined;
+  readonly handler: (context: ServerContext<TLocals, TPlatform, TServices>, ...args: unknown[]) => unknown;
+}
 
 export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServices extends object> =
   ServerRoute<TLocals, TPlatform, TServices> & {
@@ -21,6 +32,8 @@ export type InternalServerFunctionRoute<TLocals extends object, TPlatform, TServ
     readonly __awNativeForm?: boolean;
     /** A WebSocket function: its socket checks access again on each message (`live-access.ts`). */
     readonly __awSocket?: boolean;
+    /** Eligible for direct in-process SSR invocation without HTTP request/response boxing. */
+    readonly __awDirect?: DirectServerFunctionRoute<TLocals, TPlatform, TServices>;
   };
 
 type FunctionContext = ServerContext<object, unknown, object>;
@@ -251,6 +264,13 @@ class PageResponse {
   get [Symbol.toStringTag](): string { return 'Response'; }
 }
 if (typeof Response !== 'undefined') Object.setPrototypeOf(PageResponse.prototype, Response.prototype);
+
+/** Direct in-process JSON copy + wire text without allocating `PageResponse` or `PageHeaders`. */
+export function directAnswerOf(value: object): { readonly data: object; readonly text: string } | undefined {
+  const data = jsonCopy(value);
+  if (data === undefined || data === null || typeof data !== 'object') return undefined;
+  return { data, text: JSON.stringify(data) };
+}
 
 /** The same for a page's own call, whose answer stays in the process: with the value it reads and its text. */
 export function answerToPage(value: unknown, cacheControl: string): Response {

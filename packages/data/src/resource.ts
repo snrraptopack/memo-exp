@@ -137,12 +137,12 @@ export interface FetchEntryTransportTarget {
   request: Promise<unknown> | null;
   currentGeneration(): number;
   readDiagnosticId(): string | undefined;
-  setSuccess(data: unknown, revalidate?: boolean, streaming?: boolean): void;
+  setSuccess(data: unknown, revalidate?: boolean, streaming?: boolean, directText?: string | null): void;
   setFailure(error: unknown): import('./errors').RequestError;
   emit(): void;
 }
 
-type FetchEntryExecutor = (entry: FetchEntryTransportTarget, generation: number) => Promise<unknown>;
+type FetchEntryExecutor = (entry: FetchEntryTransportTarget, generation: number) => Promise<unknown> | null;
 let syncFetchExecutor: FetchEntryExecutor | null = null;
 
 export function installSyncFetchExecutor(executor: FetchEntryExecutor): void {
@@ -209,7 +209,12 @@ class FetchEntry {
       this.readDiagnosticId() ?? this.operationId,
     );
   }
-  setSuccess(data: unknown, revalidate = false, streaming?: boolean): void {
+  /** Direct in-process SSR wire JSON text, tied to `directAnswerData` identity to skip WeakMap + regex in serialization. */
+  directAnswerData: object | null = null;
+  directAnswerText: string | null = null;
+  setSuccess(data: unknown, revalidate = false, streaming?: boolean, directText: string | null = null): void {
+    this.directAnswerText = directText;
+    this.directAnswerData = directText !== null && data !== null && typeof data === 'object' ? data : null;
     const s = this.snapshot;
     s.data = data;
     s.error = null;
@@ -221,6 +226,8 @@ class FetchEntry {
     this.emit();
   }
   setFailure(error: unknown): import('./errors').RequestError {
+    this.directAnswerData = null;
+    this.directAnswerText = null;
     const err = toRequestError(error);
     const s = this.snapshot;
     s.error = err;
@@ -385,6 +392,11 @@ class FetchEntry {
     const request = syncFetchExecutor !== null
       ? syncFetchExecutor(this, generation)
       : import('./lazy-transport').then(m => m.executeFetchEntry(this, generation));
+
+    if (request === null) {
+      // Completed synchronously on the direct in-process SSR fast path.
+      return Promise.resolve(this.snapshot.data);
+    }
 
     this.request = request;
     request.catch(() => {});

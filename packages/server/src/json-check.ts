@@ -24,8 +24,12 @@ export function assertNothingLost(value: unknown, source: string): void {
   );
 }
 
+const HOST_PRODUCTION = Symbol.for('auwla:host-production');
+const IS_HOST_PRODUCTION = Reflect.get(globalThis, HOST_PRODUCTION) === true;
+
 /** Whether the server runs in development (`NODE_ENV=development`, as Vite's dev server sets it). */
 export function inDevelopment(): boolean {
+  if (IS_HOST_PRODUCTION) return false;
   return typeof process !== 'undefined' && process.env.NODE_ENV === 'development';
 }
 

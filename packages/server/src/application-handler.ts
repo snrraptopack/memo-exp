@@ -7,7 +7,8 @@
 import { createStorage, rootFactoryStore } from '@auwla/runtime/server';
 import { resolveRoutePath } from '@auwla/router';
 import { RoutedPreparationRedirectError, withinBasePath } from '@auwla/router/internal';
-import { createDataRuntime, runWithDataRuntime } from '@auwla/data';
+import { createServerDataRuntime } from '@auwla/data/internal';
+import { runWithDataRuntime } from '@auwla/data';
 import {
   createServerRouter,
   type RegisteredServerState,
@@ -22,9 +23,28 @@ import {
   type ServerDispatchOptions,
   type RequestScope,
 } from './http-router';
-import { makeServerPageFetch } from './handler-results';
+import {
+  directAnswerOf,
+  FUNCTION_CALL,
+  FunctionCall,
+  makeServerPageFetch,
+  normalizeHandlerResult,
+  PRIVATE_RESPONSE,
+  serverFunctionValue,
+  withCacheControl,
+  type DirectServerFunctionRoute,
+  type InternalServerFunctionRoute,
+} from './handler-results';
+import { settled } from './answer';
+import { assertNothingLost, hostText, inDevelopment, textResponse } from './json-check';
+import { isServerPage } from './page-definition';
+import {
+  extractDirectGetArguments,
+  serverFunctionError,
+  ServerFunctionInputError,
+} from './server-function-arguments';
+import { onlyFirst } from './server-function-routes';
 import { fetchInitMeta, forwardedHeaders, hasForwardedHeaders, InnerRequest, pageRequests, signalOf } from './inner-request';
-import { hostText, textResponse } from './json-check';
 import { renderForDocument } from './render';
 import {
   composeDocumentStream,
@@ -52,7 +72,6 @@ import { startAfterWork, type AfterWork } from './after';
 import { belowBase } from './base-path';
 import { traceOf, type TraceEvent, type TraceHook } from './trace';
 import { currentLivePartition, resolveLivePartition, runWithLivePartition } from './live-bus';
-import type { InternalServerFunctionRoute } from './handler-results';
 
 /**
  * How one SSR root renders and is delivered. Application defaults merge
@@ -287,7 +306,7 @@ function requestScope<
   requestFetch: (context: ServerContext<TLocals, TPlatform, TServices>) => typeof globalThis.fetch,
 ): NonNullable<ServerRouterOptions<TLocals, TPlatform, TServices>['scope']> {
   const runRouted = async <TValue>(context: ServerContext<TLocals, TPlatform, TServices>, next: () => TValue): Promise<Awaited<TValue>> => {
-    const data = createDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
+    const data = createServerDataRuntime({ fetch: requestFetch(context), baseURL: context.url });
     const cancel = () => data.clear();
     context.request.signal.addEventListener('abort', cancel, { once: true });
     try {
@@ -345,6 +364,261 @@ class ActiveRequest implements ActiveServerContext, RequestScope {
   }
 }
 
+const DIRECT_FETCH = Symbol.for('auwla:direct-fetch');
+const DIRECT_SLOT = Symbol('auwla:direct-context');
+const EMPTY_DIRECT_PARAMS: Readonly<Record<string, string>> = Object.freeze(
+  Object.create(null) as Record<string, string>,
+);
+const EMPTY_GET_INIT: RequestInit = Object.freeze({ method: 'GET' });
+const GET_DEFINITION = Object.freeze({ method: 'GET' });
+
+type DirectFetchOutcome =
+  | { readonly kind: 'direct'; readonly data: object; readonly text: string }
+  | { readonly kind: 'response'; readonly response: Response };
+
+type DirectFetchFn = (
+  url: string,
+  isAborted: () => boolean,
+) => DirectFetchOutcome | Promise<DirectFetchOutcome> | undefined;
+
+interface DirectContextSlot<TLocals extends object, TPlatform, TServices extends object> {
+  readonly parent: ServerContext<TLocals, TPlatform, TServices>;
+  readonly relativeUrl: string;
+  state: TLocals | undefined;
+  url: URL | undefined;
+  request: Request | undefined;
+}
+
+/**
+ * Lightweight ServerContext for direct in-process SSR server-function calls.
+ * Lazily materializes `state`, `url`, and `request` only when the handler actually reads them,
+ * using a symbol slot (no private fields) so Proxy wrappers still work identically.
+ */
+class DirectServerContext<TLocals extends object, TPlatform, TServices extends object>
+implements ServerContext<TLocals, TPlatform, TServices> {
+  readonly [DIRECT_SLOT]: DirectContextSlot<TLocals, TPlatform, TServices>;
+  readonly params: Readonly<Record<string, string>> = EMPTY_DIRECT_PARAMS;
+  readonly platform: TPlatform | undefined;
+  readonly services: TServices;
+
+  constructor(parent: ServerContext<TLocals, TPlatform, TServices>, relativeUrl: string) {
+    this[DIRECT_SLOT] = { parent, relativeUrl, state: undefined, url: undefined, request: undefined };
+    this.platform = parent.platform;
+    this.services = parent.services;
+  }
+
+  get state(): TLocals {
+    const slot = this[DIRECT_SLOT];
+    return slot.state ??= Object.create(null) as TLocals;
+  }
+
+  get url(): URL {
+    const slot = this[DIRECT_SLOT];
+    return slot.url ??= new URL(slot.parent.url.origin + slot.relativeUrl);
+  }
+
+  get request(): Request {
+    const slot = this[DIRECT_SLOT];
+    if (slot.request === undefined) {
+      const fullUrl = slot.parent.url.origin + slot.relativeUrl;
+      let req = InnerRequest.of(fullUrl, slot.parent.request, EMPTY_GET_INIT);
+      if (req === undefined) {
+        const headers = hasForwardedHeaders(slot.parent.request)
+          ? forwardedHeaders(undefined, slot.parent.request)
+          : undefined;
+        req = new Request(fullUrl, {
+          method: 'GET',
+          ...(headers === undefined ? {} : { headers }),
+          signal: slot.parent.request.signal,
+        });
+      }
+      pageRequests.add(req);
+      slot.request = req;
+    }
+    return slot.request;
+  }
+
+  get requestId(): string {
+    return this[DIRECT_SLOT].parent.requestId;
+  }
+}
+
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return value !== null && (typeof value === 'object' || typeof value === 'function')
+    && typeof (value as { readonly then?: unknown }).then === 'function';
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return value !== null && typeof value === 'object' && Symbol.asyncIterator in value && !(value instanceof ReadableStream);
+}
+
+interface DirectCallBudget {
+  syncDepth: number;
+  totalCalls: number;
+}
+
+function routerMatches(
+  router: ServerRouter<object, unknown, object>,
+  pathname: string,
+  method: string,
+): boolean {
+  return router.matches(pathname, method) || router.allowedMethods(pathname).length > 0;
+}
+
+function finishDirectValue<TLocals extends object, TPlatform, TServices extends object>(
+  value: unknown,
+  ctx: DirectServerContext<TLocals, TPlatform, TServices>,
+  direct: DirectServerFunctionRoute<TLocals, TPlatform, TServices>,
+  serverFetch: typeof globalThis.fetch,
+): DirectFetchOutcome | Promise<DirectFetchOutcome> {
+  if (value instanceof Response) {
+    return { kind: 'response', response: withCacheControl(value, PRIVATE_RESPONSE) };
+  }
+  if (value !== null && typeof value === 'object') {
+    if (isServerPage(value)) {
+      const fc = new FunctionCall(ctx.request, undefined);
+      fc.context = ctx as unknown as ServerContext<object, unknown, object>;
+      fc.fetch = serverFetch;
+      return serverFunctionValue(value, ctx as unknown as ServerContext<object, unknown, object>, { [FUNCTION_CALL]: fc }, true).then(
+        rendered => ({
+          kind: 'response' as const,
+          response: withCacheControl(normalizeHandlerResult(rendered, PRIVATE_RESPONSE), PRIVATE_RESPONSE),
+        }),
+      );
+    }
+    if (isAsyncIterable(value)) {
+      return onlyFirst(GET_DEFINITION, value).then(response => ({
+        kind: 'response' as const,
+        response: withCacheControl(response, PRIVATE_RESPONSE),
+      }));
+    }
+    if (value instanceof ReadableStream) {
+      return { kind: 'response', response: normalizeHandlerResult(value, PRIVATE_RESPONSE) };
+    }
+    if (inDevelopment()) assertNothingLost(value, direct.path);
+    const directAnswer = directAnswerOf(value);
+    if (directAnswer !== undefined) {
+      return { kind: 'direct', data: directAnswer.data, text: directAnswer.text };
+    }
+  } else if (inDevelopment()) {
+    assertNothingLost(value, direct.path);
+  }
+  return { kind: 'response', response: normalizeHandlerResult(value, PRIVATE_RESPONSE) };
+}
+
+function failDirect<TLocals extends object, TPlatform, TServices extends object>(
+  router: ServerRouter<TLocals, TPlatform, TServices>,
+  parent: ServerContext<TLocals, TPlatform, TServices>,
+  ctx: DirectServerContext<TLocals, TPlatform, TServices>,
+  error: unknown,
+  isAborted: () => boolean,
+): DirectFetchOutcome | Promise<DirectFetchOutcome> {
+  if (parent.request.signal.aborted) return Promise.reject(parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+  if (isAborted()) return Promise.reject(new DOMException('The operation was aborted', 'AbortError'));
+  const handled = router.handleDirectError!(ctx.request, ctx, error);
+  return isPromiseLike(handled)
+    ? Promise.resolve(handled).then(response => ({ kind: 'response' as const, response }))
+    : { kind: 'response', response: handled };
+}
+
+function runDirectWithArgs<TLocals extends object, TPlatform, TServices extends object>(
+  router: ServerRouter<TLocals, TPlatform, TServices>,
+  parent: ServerContext<TLocals, TPlatform, TServices>,
+  serverFetch: typeof globalThis.fetch,
+  budget: DirectCallBudget,
+  direct: DirectServerFunctionRoute<TLocals, TPlatform, TServices>,
+  ctx: DirectServerContext<TLocals, TPlatform, TServices>,
+  args: unknown[] | Response,
+  isAborted: () => boolean,
+): DirectFetchOutcome | Promise<DirectFetchOutcome> {
+  if (args instanceof Response) {
+    return { kind: 'response', response: withCacheControl(args, PRIVATE_RESPONSE) };
+  }
+  budget.syncDepth++;
+  let returned: unknown;
+  try {
+    returned = settled(direct.handler(ctx, ...args));
+  } catch (error) {
+    budget.syncDepth--;
+    return failDirect(router, parent, ctx, error, isAborted);
+  }
+  budget.syncDepth--;
+
+  if (!isPromiseLike(returned)) {
+    try {
+      return finishDirectValue(returned, ctx, direct, serverFetch);
+    } catch (error) {
+      return failDirect(router, parent, ctx, error, isAborted);
+    }
+  }
+
+  return Promise.resolve(returned).then(
+    value => {
+      if (parent.request.signal.aborted) throw parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+      if (isAborted()) throw new DOMException('The operation was aborted', 'AbortError');
+      try {
+        return finishDirectValue(value, ctx, direct, serverFetch);
+      } catch (error) {
+        return failDirect(router, parent, ctx, error, isAborted);
+      }
+    },
+    error => failDirect(router, parent, ctx, error, isAborted),
+  );
+}
+
+function executeDirectFetch<TLocals extends object, TPlatform, TServices extends object>(
+  router: ServerRouter<TLocals, TPlatform, TServices>,
+  directGet: NonNullable<ServerRouter<TLocals, TPlatform, TServices>['directGet']>,
+  parent: ServerContext<TLocals, TPlatform, TServices>,
+  serverFetch: typeof globalThis.fetch,
+  budget: DirectCallBudget,
+  url: string,
+  isAborted: () => boolean,
+): DirectFetchOutcome | Promise<DirectFetchOutcome> | undefined {
+  // Static server-function paths are always `/_fn/...` without `//` or `#`.
+  if (url.length < 6 || url.charCodeAt(0) !== 47 || url.charCodeAt(1) === 47 || url.indexOf('#') !== -1) {
+    return undefined;
+  }
+  const queryIndex = url.indexOf('?');
+  const pathname = queryIndex === -1 ? url : url.slice(0, queryIndex);
+  const direct = directGet(pathname);
+  if (direct === undefined) return undefined;
+
+  // Fall back to full router.dispatch when recursion depth approaches MAX_DISPATCH_DEPTH
+  // (or after 64 direct calls on one page, catching async self-fetch loops too) so exact
+  // depth enforcement and error messages stay identical.
+  const current = activeServerContext.getStore();
+  if ((current?.dispatchDepth ?? 0) + budget.syncDepth >= MAX_DISPATCH_DEPTH || budget.totalCalls >= 64) return undefined;
+  budget.totalCalls++;
+  if (parent.request.signal.aborted) {
+    return Promise.reject(parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+  }
+  if (isAborted()) {
+    return Promise.reject(new DOMException('The operation was aborted', 'AbortError'));
+  }
+
+  const rawQuery = queryIndex === -1 ? '' : url.slice(queryIndex + 1);
+  const ctx = new DirectServerContext(parent, url);
+  let argsOrPromise: unknown[] | Response | Promise<unknown[] | Response>;
+  try {
+    argsOrPromise = extractDirectGetArguments(rawQuery, direct.parameters, direct.schemaInput, direct.input);
+  } catch (error) {
+    if (error instanceof ServerFunctionInputError) {
+      return { kind: 'response', response: withCacheControl(serverFunctionError(error), PRIVATE_RESPONSE) };
+    }
+    return failDirect(router, parent, ctx, error, isAborted);
+  }
+  if (isPromiseLike(argsOrPromise)) {
+    return Promise.resolve(argsOrPromise).then(
+      args => runDirectWithArgs(router, parent, serverFetch, budget, direct, ctx, args, isAborted),
+      error => error instanceof ServerFunctionInputError
+        ? { kind: 'response', response: withCacheControl(serverFunctionError(error), PRIVATE_RESPONSE) }
+        : failDirect(router, parent, ctx, error, isAborted),
+    );
+  }
+  return runDirectWithArgs(router, parent, serverFetch, budget, direct, ctx, argsOrPromise, isAborted);
+}
+
 function createServerFetch<
   TLocals extends object,
   TPlatform,
@@ -354,23 +628,20 @@ function createServerFetch<
   parent: ServerContext<TLocals, TPlatform, TServices>,
   hostFetch: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
-  const routes = (pathname: string, method: string): boolean =>
-    router.matches(pathname, method) || router.allowedMethods(pathname).length > 0;
-  /** The request for one of the application's own routes, or `undefined` for anything else. */
-  const ownRequest = (input: RequestInfo | URL, init: RequestInit | undefined): Request | undefined => {
-    if (typeof input !== 'string' || init === undefined || !PLAIN_PATH.test(input)) return undefined;
-    const query = input.indexOf('?');
-    const inner = InnerRequest.of(parent.url.origin + input, parent.request, init);
-    return inner !== undefined && routes(query === -1 ? input : input.slice(0, query), inner.method) ? inner : undefined;
-  };
-  return ((input, init) => {
+  const anyRouter = router as unknown as ServerRouter<object, unknown, object>;
+  const serverFetch = ((input, init) => {
     let matchedPath: string | undefined;
-    let request = ownRequest(input, init);
-    if (request !== undefined) {
-      const query = (input as string).indexOf('?');
-      const raw = query === -1 ? (input as string) : (input as string).slice(0, query);
-      if (raw.length === 1 || !raw.endsWith('/')) matchedPath = raw;
-    } else if (typeof input === 'string' && PLAIN_PATH.test(input)) {
+    let request: Request | undefined;
+    if (typeof input === 'string' && init !== undefined && PLAIN_PATH.test(input)) {
+      const query = input.indexOf('?');
+      const pathname = query === -1 ? input : input.slice(0, query);
+      const inner = InnerRequest.of(parent.url.origin + input, parent.request, init);
+      if (inner !== undefined && routerMatches(anyRouter, pathname, inner.method)) {
+        request = inner;
+        if (pathname.length === 1 || !pathname.endsWith('/')) matchedPath = pathname;
+      }
+    }
+    if (request === undefined && typeof input === 'string' && PLAIN_PATH.test(input)) {
       const query = input.indexOf('?');
       const pathname = query === -1 ? input : input.slice(0, query);
       const method = (init?.method ?? 'GET').toUpperCase();
@@ -378,7 +649,7 @@ function createServerFetch<
       const meta = fetchInitMeta(init);
       const ownHeaders = meta !== undefined ? meta.headers : init?.headers;
       const signal = signalOf([parent.request.signal, init?.signal]);
-      if (!routes(pathname, method)) {
+      if (!routerMatches(anyRouter, pathname, method)) {
         return hostFetch(new Request(fullUrl, {
           ...init,
           ...(ownHeaders === undefined ? {} : { headers: ownHeaders }),
@@ -396,7 +667,7 @@ function createServerFetch<
         ...(headers === undefined ? {} : { headers }),
         ...(signal === undefined ? {} : { signal }),
       });
-    } else {
+    } else if (request === undefined) {
       const url = new URL(
         input instanceof Request ? input.url : String(input),
         parent.url,
@@ -410,7 +681,7 @@ function createServerFetch<
         ...init,
         ...(signal === undefined ? {} : { signal }),
       });
-      if (url.origin !== parent.url.origin || !routes(url.pathname, asked.method)) return hostFetch(asked);
+      if (url.origin !== parent.url.origin || !routerMatches(anyRouter, url.pathname, asked.method)) return hostFetch(asked);
       // A browser attaches these to its own same-origin `fetch`. In-memory dispatch
       // stands in for that request, so it carries them from the page request unless
       // the call sets them explicitly.
@@ -435,7 +706,16 @@ function createServerFetch<
       path: matchedPath,
       dispatchDepth,
     });
-  }) as typeof globalThis.fetch;
+  }) as typeof globalThis.fetch & { [DIRECT_FETCH]?: DirectFetchFn };
+
+  const directGet = router.directGet;
+  if (directGet !== undefined) {
+    const budget: DirectCallBudget = { syncDepth: 0, totalCalls: 0 };
+    serverFetch[DIRECT_FETCH] = (url, isAborted) =>
+      executeDirectFetch(router, directGet, parent, serverFetch, budget, url, isAborted);
+  }
+
+  return serverFetch;
 }
 
 /**
