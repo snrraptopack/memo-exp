@@ -1032,12 +1032,16 @@ function isInstance(object: object): boolean {
   return proto !== null && Object.getPrototypeOf(proto) !== null;
 }
 
-/** How many values a snapshot of `object` holds. */
+/** How many values a snapshot of `object` holds. One that cannot be read is a snapshot of itself alone (`snapshot`). */
 function sizeOf(object: object): number {
-  if (arrayIsArray(object)) return object.length;
-  if (object instanceof Map || object instanceof Set) return object.size;
-  if (ArrayBuffer.isView(object) || object instanceof ArrayBuffer) return object.byteLength;
-  return Reflect.ownKeys(object).length;
+  try {
+    if (arrayIsArray(object)) return object.length;
+    if (object instanceof Map || object instanceof Set) return object.size;
+    if (ArrayBuffer.isView(object) || object instanceof ArrayBuffer) return object.byteLength;
+    return Reflect.ownKeys(object).length;
+  } catch {
+    return 1;
+  }
 }
 
 /** The objects that `object` itself holds. */
@@ -1071,14 +1075,18 @@ function followInstance(instance: object): void {
     }
     for (const child of held) {
       if (baselines.has(child) || proxyTargets.has(child)) continue;
-      madeByForeign.add(child);
-      if (typeof child === 'function' || child instanceof WeakMap || child instanceof WeakSet || hostObject(child)) continue;
-      const size = sizeOf(child);
-      if (!hasRoom(extent, size)) continue;
-      extent.values += size;
-      extents.set(child, extent);
-      register(child);
-      queue.push(child);
+      try {
+        madeByForeign.add(child);
+        if (typeof child === 'function' || child instanceof WeakMap || child instanceof WeakSet || hostObject(child)) continue;
+        const size = sizeOf(child);
+        if (!hasRoom(extent, size)) continue;
+        register(child);
+        extent.values += size;
+        extents.set(child, extent);
+        queue.push(child);
+      } catch {
+        // A leaf, as in `reachable`: a proxy whose trap threw, or a table of Lynx's own, which no `WeakRef` takes.
+      }
     }
   }
 }

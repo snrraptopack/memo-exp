@@ -970,3 +970,20 @@ it('a list that grows large inside a library\'s object is left out from there on
     expect(reads() - before).toBeLessThan(3000);
   });
 });
+
+it('what cannot be read inside a library\'s object fails no code of the program, and the rest is followed', () => {
+  application(() => {
+    // Lynx's own table on a phone is one: `typeof` says object, and `Reflect.ownKeys` throws.
+    const table = new Proxy({}, { ownKeys() { throw new TypeError('not an object'); } });
+    class Library {
+      table = table;
+      state = { count: 0 };
+      add() { this.state.count++; }
+    }
+    let library!: Library;
+    boundary(() => { library = construct(Library); });
+    const row = owner('row', () => library.state);
+    boundary(() => { packageCall(library, 'add'); });
+    expect(row.notices).toBeGreaterThan(0);
+  });
+});
