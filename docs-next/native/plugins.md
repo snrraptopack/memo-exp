@@ -34,7 +34,7 @@ This page starts from nothing. You need no Android experience: every Java line i
 Usually not. Look in this order:
 
 1. **Is it on [Device & Native APIs](./device-apis.md)?** Sharing, the clipboard, photos, location, notifications, vibration and unlocking with a fingerprint already work.
-2. **Can an npm package written in JavaScript do it?** Most run as they are. Charts, dates, maps drawn with web tiles and QR codes need no native code. See [Web APIs & npm packages](./web-apis-and-packages.md).
+2. **Can an npm package written in JavaScript do it?** Most run as they are: charts, dates and QR codes need no native code. One that draws with WebGL, such as MapLibre, does not work in a native app yet. See [Web APIs & npm packages](./web-apis-and-packages.md).
 3. **Does it need the device itself, or a library that exists only for Android?** Then write a plugin.
 
 ---
@@ -434,6 +434,13 @@ Three more methods tell your plugin about the app itself. Override the ones you 
 | `onPause()` | The person went to another app or locked the phone. Let go of what others may want, such as the camera |
 | `onResume()` | They came back |
 | `onDestroy()` | The app was closed |
+
+### When the app is closed
+
+Your plugin's class exists only while the app is open. Android can also start a part of your app without its page, such as a service of a push library or an alarm. Know this before you build on one:
+
+- **It can't reach the page or your plugin's class**, as neither is there. It does its work alone, such as showing a notification, and saves what the page should know later, for example in Android's `SharedPreferences`.
+- **An event with no listener is lost.** `emit` keeps nothing for later. So give the page a method that returns what was saved, and call it as the app opens.
 
 ---
 
@@ -1150,6 +1157,7 @@ Methods you can call:
 
 ## What plugins can't do yet
 
-- **Draw a native view inside a page**, such as Google's map. A plugin can open a screen of its own with `startActivity`, and a map drawn by a web library works in the page.
+- **Draw a native view inside a page**, such as Google's map. A plugin can open a screen of its own with `startActivity`. A map library that draws with WebGL, such as MapLibre, does not work in the page either.
+- **Open a certain page from a notification of its own.** A tap can open the app, but the plugin can't yet say at which page.
 - **Send bytes.** Text, numbers and lists cross, a picture or a recording doesn't. A small one can go as a base64 text.
 - **Run on an iPhone.** Auwla makes no iPhone apps to publish yet. Your web app runs there, where `isHere` is `false`.
