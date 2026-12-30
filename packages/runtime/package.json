@@ -66,7 +66,8 @@
     "./transitions.css": "./transitions.css"
   },
   "scripts": {
-    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts && tsc -p tsconfig.build.json"
+    "build": "bun run ./scripts/clean.ts && rolldown -c rolldown.config.ts && tsc -p tsconfig.build.json",
+    "test": "bun test --isolate ./tests"
   },
   "publishConfig": {
     "access": "public"

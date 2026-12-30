@@ -541,7 +541,9 @@ minute. It needs the network and minutes, so it is not in `bun run test`; run it
 a release, and on `packed.yml` for the other systems.
 
 A plain `bun test ./tests` shares one process, fails five files that pass alone and dies asking
-for 34 GB. Packages need `--isolate` for the same reason.
+for 34 GB. Packages need `--isolate` for the same reason, which their `test` scripts have. In the
+runtime, a file that imports `src/hot` switches hot replacement on for the whole process, and the
+files run in another order on Linux than on Windows, so two tests failed on CI alone (2026-12-30).
 
 **Browser tests from an agent's shell** (2026-11-22). Started from the agent's Git Bash tool,
 Edge exits at once with code 0 and Puppeteer reports "Failed to launch the browser process: Code:
