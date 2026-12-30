@@ -26,6 +26,7 @@ import {
 } from './transparent';
 import type { ResolvedValue, ResourceSnapshot } from './types';
 import { hasExternalDataSources } from './active-runtime';
+import { formAdapter, readAdapter } from './resource-adapters';
 import { hasModuleSources } from './transparent-module';
 import { claimCreatedSource, currentSourceFrame, isSourceComputation } from './source-scope';
 
@@ -452,7 +453,9 @@ const nativeArrayMap = Array.prototype.map;
  * to skip per-row readiness wrappers when row expressions are pure parameter reads.
  */
 export function plainSourceArray(value: unknown): boolean {
-  return !hasModuleSources()
+  return formAdapter === null
+    && readAdapter === null
+    && !hasModuleSources()
     && !hasExternalDataSources()
     && getActiveApplicationRuntime().state.hasRequestData !== true
     && Array.isArray(value)
@@ -467,10 +470,16 @@ export function whenSourceInputs<T>(readInputs: () => readonly unknown[], comput
     return compute();
   }
 
-  // Fast path: when no module, external, or current-request data source exists yet,
+  // Fast path: when no form, read, module, external, or current-request data source exists yet,
   // no input can be a source handle or WaitingSourceInputs marker. Uses `top.store.runtime`
   // directly so checking costs zero extra AsyncLocalStorage lookups under concurrency.
-  if (!hasModuleSources() && !hasExternalDataSources() && top.store.runtime?.state.hasRequestData !== true) {
+  if (
+    formAdapter === null
+    && readAdapter === null
+    && !hasModuleSources()
+    && !hasExternalDataSources()
+    && top.store.runtime?.state.hasRequestData !== true
+  ) {
     return computeOrWait(compute, top);
   }
 
@@ -635,7 +644,13 @@ export function readSourceValue<T>(value: T): T {
     throw new Error('[auwla] a compiler readiness guard missed a pending computation');
   }
 
-  if (!hasModuleSources() && !hasExternalDataSources() && getActiveApplicationRuntime().state.hasRequestData !== true) {
+  if (
+    formAdapter === null
+    && readAdapter === null
+    && !hasModuleSources()
+    && !hasExternalDataSources()
+    && getActiveApplicationRuntime().state.hasRequestData !== true
+  ) {
     return value;
   }
 

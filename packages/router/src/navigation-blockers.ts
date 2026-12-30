@@ -1,9 +1,11 @@
 import { resolveRoutePath } from './path-build';
 import { assertRouteControlMutation, disposeRouteControl, routeControlContext } from './control-context';
+import { ensureNavigationEngine } from './navigation-engine';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 
 export function enableNavigationBlockers(runtime: CoreRouteRuntime): CoreRouteRuntime & Pick<RouteRuntime, 'blockNavigation'> {
   if ('blockNavigation' in runtime) return runtime as CoreRouteRuntime & Pick<RouteRuntime, 'blockNavigation'>;
+  ensureNavigationEngine(runtime);
   const context = routeControlContext(runtime);
   const blockers = new Set<Parameters<RouteRuntime['blockNavigation']>[0]>();
   disposeRouteControl(context, () => blockers.clear());

@@ -9,7 +9,7 @@ import { installActiveDataRestoration } from './active-restoration';
 import { RequestError, rejectedTransport } from './errors';
 import { installLiveProtection } from './live-protocol';
 import { liveStamp, updateStamps, type LiveStamp } from './live-stamps';
-import { decodeResponse } from './request';
+import { decodeResponse } from './request-exec';
 import { enableRequestEncoding } from './request-encoding';
 import { responseStreamDecoder } from './response-decoder';
 import { fetchStoreForRuntime, type CoreDataRuntime } from './runtime-core';

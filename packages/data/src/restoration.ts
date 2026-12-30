@@ -1,59 +1,25 @@
 /** Optional transfer consumer and hydration handoff on the existing fetch store. */
 import { getActiveEnvironment } from '@auwla/runtime';
-import { RequestError, type RequestErrorKind } from './errors';
+import type { RequestErrorKind } from './errors';
 import { fetchTransferContract, fetchTransferIdentity } from './request-transfer';
 import { restoreServerForm } from './server-form-store';
-import type { FetchStore, FetchRestoration } from './resource';
+import type { FetchStore } from './resource';
 import { fetchStoreForRuntime, fetchRestorationForRuntime, installFetchTransferIdentity, type CoreDataRuntime } from './runtime-core';
+import {
+  awaitingDelivery,
+  seedEntryFromRecord,
+  type FetchEntry,
+  type RestoredFetchStoreInternal,
+  type StreamRestorationHandler,
+} from './restoration-shared';
 import type { DataRuntime, SerializedDataState, SerializedSourceRecord, SerializedSourceSnapshot } from './types';
 
-type FetchEntry = FetchStore['allEntries'] extends Set<infer Entry> ? Entry : never;
-
-const awaitingDelivery = (record: SerializedSourceRecord): boolean =>
-  record.snapshot.status !== 'error' && record.snapshot.streamed === true;
+export type { FetchEntry, RestoredFetchStoreInternal, StreamRestorationHandler } from './restoration-shared';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const TRANSFER_ERROR_KINDS = new Set<RequestErrorKind>(['network', 'http', 'decode', 'validation']);
-
-/**
- * Apply a restored record to a freshly acquired entry. Success restores as
- * committed (no duplicate request), error restores its local Error branch,
- * pending resumes after the hydration handoff (RFC §16.6.6–16.6.8).
- */
-function seedEntryFromRecord(entry: FetchEntry, record: SerializedSourceRecord): Promise<unknown> | undefined {
-  const { snapshot } = record;
-  if (snapshot.status === 'success') {
-    let data = snapshot.data;
-    if (fetchTransferContract(entry.descriptor.schema) === 'aw-fetch/v1:page:1') {
-      const validated = entry.descriptor.schema!['~standard'].validate(data);
-      const unwrap = (v: Awaited<typeof validated>) => {
-        if (v.issues) throw new RequestError('Invalid restored server page', { kind: 'validation', issues: v.issues });
-        return v.value;
-      };
-      if (validated instanceof Promise) return entry.restoreValidated(validated.then(unwrap), snapshot.revalidate, snapshot.streamed);
-      data = unwrap(validated);
-    }
-    entry.snapshot = {
-      data, error: null, status: 'success', pending: false, refreshing: snapshot.revalidate,
-      ...(snapshot.streamed ? { streaming: true } : {}),
-    };
-    entry.hasData = true;
-    return;
-  }
-  entry.snapshot = snapshot.status === 'error'
-    ? {
-      data: undefined,
-      error: new RequestError(snapshot.error.message, {
-        kind: snapshot.error.kind as RequestErrorKind,
-        status: snapshot.error.status ?? undefined,
-        statusText: snapshot.error.statusText ?? undefined,
-      }),
-      status: 'error', pending: false, refreshing: false,
-    }
-    : { data: undefined, error: null, status: 'pending', pending: true, refreshing: false };
-}
 
 function isSerializedSnapshot(v: unknown): v is SerializedSourceSnapshot {
   if (!isRecord(v)) return false;
@@ -73,27 +39,27 @@ function isSerializedSourceRecord(v: unknown): v is SerializedSourceRecord {
     v.requestFingerprint === v.sourceId && isSerializedSnapshot(v.snapshot);
 }
 
-class RestoredFetchStore implements FetchRestoration {
-  private readonly restoreRecords = new Map<string, SerializedSourceRecord>();
-  private readonly streamWaiters = new Map<string, Set<FetchEntry>>();
-  private readonly retiredStreams = new Set<string>();
+class RestoredFetchStore implements RestoredFetchStoreInternal {
+  readonly restoreRecords = new Map<string, SerializedSourceRecord>();
+  streamWaiters: Map<string, Set<FetchEntry>> | undefined;
+  streamHandler: StreamRestorationHandler | undefined;
   private hydrationBlocked = false;
   private readonly deferredStarts = new Set<FetchEntry>();
 
-  constructor(private readonly store: FetchStore) {}
+  constructor(readonly store: FetchStore) {}
 
   install(state: SerializedDataState): void {
     for (const record of this.records(state)) this.restoreRecords.set(record.sourceId, record);
   }
 
-  private records(state: SerializedDataState): SerializedSourceRecord[] {
+  records(state: SerializedDataState): SerializedSourceRecord[] {
     if (!isRecord(state)) throw new TypeError('Serialized data state must be an object');
     if (state.formatVersion !== 1) throw new TypeError(`Unsupported serialized data state format: ${String(state.formatVersion)}`);
     if (!Array.isArray(state.sources)) throw new TypeError('Serialized data state sources must be an array');
     return state.sources.filter(isSerializedSourceRecord);
   }
 
-  private scheduleStart(entry: FetchEntry): void {
+  scheduleStart(entry: FetchEntry): void {
     if (this.hydrationBlocked) {
       entry.deferStart();
       this.deferredStarts.add(entry);
@@ -103,50 +69,11 @@ class RestoredFetchStore implements FetchRestoration {
   }
 
   deliverStreamedState(state: SerializedDataState): void {
-    for (const record of this.records(state)) {
-      if (record.snapshot.status === 'pending' || this.retiredStreams.has(record.sourceId)) continue;
-      const waiters = this.streamWaiters.get(record.sourceId);
-      if (waiters === undefined) {
-        this.restoreRecords.set(record.sourceId, record);
-        continue;
-      }
-      const awaiting = awaitingDelivery(record);
-      for (const entry of [...waiters]) {
-        if (!this.store.allEntries.has(entry) || record.contractId !== fetchTransferContract(entry.descriptor.schema)) continue;
-        waiters.delete(entry);
-        const restoring = seedEntryFromRecord(entry, record);
-        if (awaiting) waiters.add(entry);
-        entry.emit();
-        const followUp = () => {
-          if (!awaiting && this.store.allEntries.has(entry) && record.snapshot.status === 'success' &&
-            (record.snapshot.revalidate || entry.descriptor.stream === 'live')) {
-            this.scheduleStart(entry);
-          }
-        };
-        if (restoring) void restoring.then(followUp, () => {});
-        else followUp();
-      }
-      if (waiters.size === 0) {
-        this.streamWaiters.delete(record.sourceId);
-        this.restoreRecords.delete(record.sourceId);
-        this.retiredStreams.add(record.sourceId);
-      }
-    }
+    this.streamHandler?.deliverStreamedState(state);
   }
 
   endStream(): void {
-    const waiting = [...this.streamWaiters.values()].flatMap(entries => [...entries]);
-    for (const entry of waiting) {
-      this.release(entry);
-      if (this.store.allEntries.has(entry) && entry.request === null) this.scheduleStart(entry);
-    }
-    for (const [identity, record] of this.restoreRecords) {
-      if (record.snapshot.status === 'pending' && record.snapshot.streamed) {
-        this.restoreRecords.set(identity, { ...record, snapshot: { status: 'pending' } });
-      } else if (record.snapshot.status === 'success' && record.snapshot.streamed) {
-        this.restoreRecords.set(identity, { ...record, snapshot: { ...record.snapshot, streamed: false, revalidate: true } });
-      }
-    }
+    this.streamHandler?.endStream();
   }
 
   private takeRestoreRecord(identity: string | null, contractId: string): SerializedSourceRecord | undefined {
@@ -164,6 +91,7 @@ class RestoredFetchStore implements FetchRestoration {
     if (restored !== undefined) {
       const restoring = seedEntryFromRecord(entry, restored);
       if (awaitingStream) {
+        this.streamWaiters ??= new Map();
         let waiters = this.streamWaiters.get(restored.sourceId);
         if (waiters === undefined) this.streamWaiters.set(restored.sourceId, waiters = new Set());
         waiters.add(entry);
@@ -217,19 +145,20 @@ class RestoredFetchStore implements FetchRestoration {
 
   release(entry: FetchEntry): void {
     this.deferredStarts.delete(entry);
+    if (this.streamWaiters === undefined) return;
     for (const [identity, waiters] of this.streamWaiters) {
       if (waiters.delete(entry) && waiters.size === 0) {
         this.streamWaiters.delete(identity);
         this.restoreRecords.delete(identity);
-        this.retiredStreams.add(identity);
+        this.streamHandler?.retire(identity);
       }
     }
   }
 
   clear(): void {
     this.restoreRecords.clear();
-    this.streamWaiters.clear();
-    this.retiredStreams.clear();
+    this.streamWaiters?.clear();
+    this.streamHandler?.clear();
     this.deferredStarts.clear();
     this.hydrationBlocked = false;
   }
@@ -255,10 +184,4 @@ export function resumeDataHydration(runtime: CoreDataRuntime): void {
 }
 export function cancelDataHydration(runtime: CoreDataRuntime): void {
   fetchRestorationForRuntime(runtime)?.cancelHydration();
-}
-export function deliverStreamedDataState(runtime: CoreDataRuntime, state: SerializedDataState): void {
-  fetchRestorationForRuntime(runtime)?.deliverStreamedState(state);
-}
-export function endDataStream(runtime: CoreDataRuntime): void {
-  fetchRestorationForRuntime(runtime)?.endStream();
 }

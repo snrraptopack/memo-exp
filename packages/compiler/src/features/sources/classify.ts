@@ -156,11 +156,13 @@ export function fetchMethod(module: Module, call: Extract<Node, { type: 'CallExp
 
   const value = unwrap(options as Expression);
 
-  // A server function's own request with arguments: `serverFunctionRequest("POST", …)`.
+  // A server function's own request with arguments: `serverFunctionCallRequest("POST", …)`.
   if (is.CallExpression(value)) {
     const callee = importedValue(module, value.callee);
     const method = value.arguments[0];
-    return callee?.specifier === '@auwla/data/internal' && callee.name === 'serverFunctionRequest' && is.StringLiteral(method)
+    return callee?.specifier === '@auwla/data/internal'
+      && (callee.name === 'serverFunctionCallRequest' || callee.name === 'serverFunctionRequest')
+      && is.StringLiteral(method)
       ? method.value.toUpperCase()
       : null;
   }

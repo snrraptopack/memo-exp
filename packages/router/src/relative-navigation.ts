@@ -1,10 +1,12 @@
 import { buildRoutePath, resolveRoutePath } from './path-build';
 import { routeControlContext } from './control-context';
+import { ensureNavigationEngine } from './navigation-engine';
 import type { CoreRouteRuntime, RouteRuntime } from './runtime';
 import type { RelativeNavigateArguments, RelativeNavigateOptions, RouteNavigationResult } from './types';
 
 export function enableRelativeNavigation(runtime: CoreRouteRuntime): CoreRouteRuntime & Pick<RouteRuntime, 'navigateRelative'> {
   if ('navigateRelative' in runtime) return runtime as CoreRouteRuntime & Pick<RouteRuntime, 'navigateRelative'>;
+  ensureNavigationEngine(runtime);
   const context = routeControlContext(runtime);
   function navigateRelative<Path extends string>(
     pattern: Path,

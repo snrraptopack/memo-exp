@@ -1,8 +1,5 @@
-import { missingFunction, reloadForMissingFunction } from './deploy-skew';
-import { isAbortError, RequestError } from './errors';
-import { validateValue } from './schema';
-import { responseDecoder } from './response-decoder';
-import { bytesIdentity, createIdentityHash, finishIdentityHash, textIdentity, updateTextHash } from './request-hash';
+import { textIdentity } from './request-hash';
+import { PendingMultipartPayload } from './server-function-request';
 import type {
   FetchMethod,
   Query,
@@ -147,7 +144,7 @@ export function normalizeFetchMethod(method: FetchMethod | undefined): FetchMeth
 const opaqueBodyIds = new WeakMap<object, number>();
 let nextOpaqueBodyId = 1;
 
-function opaqueBodyIdentity(body: object): string {
+export function opaqueBodyIdentity(body: object): string {
   let id = opaqueBodyIds.get(body);
   if (id === undefined) {
     id = nextOpaqueBodyId++;
@@ -161,24 +158,23 @@ export interface PreparedRequestBody {
   readonly identity: string;
 }
 
-function cloneFormData(input: FormData): PreparedRequestBody {
-  const body = new FormData();
-  const hash = createIdentityHash();
-  for (const [key, value] of input) {
-    updateTextHash(hash, `${key.length}:`);
-    updateTextHash(hash, key);
-    if (typeof value === 'string') {
-      body.append(key, value);
-      updateTextHash(hash, `=text:${value.length}:`);
-      updateTextHash(hash, value);
-    } else {
-      body.append(key, value, value.name);
-      updateTextHash(hash, `=file:${opaqueBodyIdentity(value)}`);
-    }
-    updateTextHash(hash, ';');
-  }
-  const identity = finishIdentityHash('form', hash);
-  return { body, identity };
+export class PendingBinaryBody {
+  constructor(readonly input: unknown) {}
+}
+
+type BinaryBodyPreparer = (input: unknown) => PreparedRequestBody | null;
+let binaryBodyPreparer: BinaryBodyPreparer | null = null;
+
+export function registerBinaryBodyPreparer(preparer: BinaryBodyPreparer): void {
+  binaryBodyPreparer = preparer;
+}
+
+function isBinaryBodyInput(input: unknown): boolean {
+  return input instanceof URLSearchParams
+    || (typeof Blob !== 'undefined' && input instanceof Blob)
+    || (typeof FormData !== 'undefined' && input instanceof FormData)
+    || input instanceof ArrayBuffer
+    || ArrayBuffer.isView(input);
 }
 
 /** Snapshot a replayable body and its synchronous request-key material. */
@@ -193,30 +189,18 @@ export function prepareRequestBody(
     const identity = textIdentity('text', input);
     return { body: input, identity };
   }
-  if (input instanceof URLSearchParams) {
-    const body = new URLSearchParams(input);
-    const identity = textIdentity('params', body.toString());
-    return { body, identity };
+  if (input instanceof PendingMultipartPayload) {
+    return { body: input as unknown as BodyInit, identity: opaqueBodyIdentity(input) };
   }
-  if (input instanceof Blob) {
-    return { body: input, identity: opaqueBodyIdentity(input) };
-  }
-  if (input instanceof FormData) {
-    return cloneFormData(input);
-  }
-  if (input instanceof ArrayBuffer) {
-    const bytes = new Uint8Array(input.slice(0));
-    const identity = bytesIdentity(bytes);
-    return { body: bytes, identity };
-  }
-  if (ArrayBuffer.isView(input)) {
-    const body = new Uint8Array(
-      input.buffer,
-      input.byteOffset,
-      input.byteLength,
-    ).slice();
-    const identity = bytesIdentity(body);
-    return { body, identity };
+  if (isBinaryBodyInput(input)) {
+    if (binaryBodyPreparer !== null) {
+      const prepared = binaryBodyPreparer(input);
+      if (prepared !== null) return prepared;
+    }
+    return {
+      body: new PendingBinaryBody(input) as unknown as BodyInit,
+      identity: opaqueBodyIdentity(input as object),
+    };
   }
 
   const json = JSON.stringify(input);
@@ -228,158 +212,6 @@ export function prepareRequestBody(
   }
   const identity = textIdentity('json', json);
   return { body: json, identity };
-}
-
-function decodeError(response: Response, cause: unknown): RequestError {
-  return new RequestError('Failed to decode response', {
-    kind: 'decode',
-    status: response.status,
-    statusText: response.statusText,
-    cause,
-  });
-}
-
-export function decodeResponse(
-  response: Response,
-  schema: StandardSchemaV1 | undefined,
-  readJson?: (response: Response) => unknown,
-): unknown {
-  // Fast path for in-process SSR JSON responses with no schema: avoids async Promise allocation
-  // when `readJson` (`readAnswer`) already holds the decoded answer synchronously.
-  if (response.ok && schema === undefined && readJson !== undefined && response.status !== 204 && response.status !== 205) {
-    const contentType = response.headers.get('content-type');
-    if (contentType !== null && (contentType === 'application/json' || contentType.toLowerCase().includes('json'))) {
-      try {
-        const value = readJson(response);
-        if (value === null || (typeof value !== 'object' && typeof value !== 'function') || typeof (value as PromiseLike<unknown>).then !== 'function') {
-          return value;
-        }
-        return (value as PromiseLike<unknown>).then(undefined, (cause: unknown) => {
-          throw isAbortError(cause) ? cause : decodeError(response, cause);
-        });
-      } catch (cause) {
-        return Promise.reject(isAbortError(cause) ? cause : decodeError(response, cause));
-      }
-    }
-  }
-  return decodeResponseAsync(response, schema, readJson);
-}
-
-async function decodeResponseAsync(
-  response: Response,
-  schema: StandardSchemaV1 | undefined,
-  readJson?: (response: Response) => unknown,
-): Promise<unknown> {
-  // A call to a server function the server no longer has: this page is older than the server.
-  if (!response.ok && missingFunction(response)) {
-    const reloading = reloadForMissingFunction();
-    if (reloading !== null) {
-      await response.body?.cancel();
-      return reloading;
-    }
-  }
-  let data: unknown;
-  try {
-    if (response.status === 204 || response.status === 205) {
-      data = undefined;
-    } else {
-      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-      const decode = response.ok ? responseDecoder(schema) : undefined;
-      data = decode ? await decode(response) : contentType.includes('json')
-        // A schema may change what it checks and give the same object: that is then not what came.
-        ? await (readJson === undefined || schema !== undefined ? response.json() : readJson(response))
-        : await response.text();
-    }
-  } catch (cause) {
-    if (isAbortError(cause)) throw cause;
-    if (!response.ok) {
-      throw new RequestError(`Request failed with status ${response.status}`, {
-        kind: 'http', status: response.status, statusText: response.statusText, cause,
-      });
-    }
-    throw decodeError(response, cause);
-  }
-
-  if (!response.ok) {
-    // `json({ message: 'Email or password is invalid' }, { status: 401 })`:
-    // a body that explains itself is the message people should see.
-    const explained = typeof data === 'object' && data !== null &&
-      typeof (data as { message?: unknown }).message === 'string' &&
-      (data as { message: string }).message.trim() !== ''
-      ? (data as { message: string }).message : null;
-    throw new RequestError(
-      explained ?? `Request failed with status ${response.status}`,
-      {
-        kind: 'http',
-        status: response.status,
-        statusText: response.statusText,
-        data,
-      },
-    );
-  }
-
-  if (schema !== undefined) return validateValue(schema, data);
-  return data;
-}
-
-export function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
-}
-
-/**
- * What stops one request. Its `AbortSignal` is made when something asks for it: a server function
- * a page reads on its own server is over before anything could, and on Node a signal and its
- * listeners cost more than the call.
- */
-export class Cancellation {
-  #controller: AbortController | undefined;
-  #stop: ((reason: unknown) => void) | undefined;
-
-  get signal(): AbortSignal {
-    return (this.#controller ??= new AbortController()).signal;
-  }
-
-  get aborted(): boolean {
-    return this.#controller?.signal.aborted === true;
-  }
-
-  abort(reason?: unknown): void {
-    const { signal } = this;
-    this.#controller!.abort(reason);
-    this.#stop?.(abortReason(signal));
-  }
-
-  /** `operation`'s result, or a rejection as soon as this is aborted, whatever `operation` does. */
-  race<T>(operation: () => PromiseLike<T>): Promise<T> {
-    if (this.aborted) return Promise.reject(abortReason(this.signal));
-    return new Promise<T>((resolve, reject) => {
-      this.#stop = reject;
-      // One that throws at once rejects, as an executor's throw does.
-      operation().then(resolve, reject);
-    });
-  }
-}
-
-/** Reject client interest immediately even when a custom fetcher ignores signals. */
-export function abortable<T>(
-  operation: () => PromiseLike<T> | T,
-  signal: AbortSignal,
-): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortReason(signal));
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(abortReason(signal));
-    signal.addEventListener('abort', abort, { once: true });
-    try {
-      Promise.resolve(operation())
-        .then(resolve, reject)
-        .finally(() => {
-          signal.removeEventListener('abort', abort);
-        });
-    } catch (error) {
-      signal.removeEventListener('abort', abort);
-      reject(error);
-    }
-  });
 }
 
 export function encodeRequestBody(

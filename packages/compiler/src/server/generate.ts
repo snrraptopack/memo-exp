@@ -40,7 +40,7 @@ export function serverFunctionClient(
     lines.push(`import { checkServerFunctionArguments as __aw_args } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some((fn) => fn.method !== 'GET' && fn.method !== 'WEBSOCKET' && fn.parameters.length > 0)) {
-    lines.push(`import { serverFunctionRequest as __aw_request } from ${JSON.stringify(`${dataModule}/internal`)};`);
+    lines.push(`import { serverFunctionCallRequest as __aw_request } from ${JSON.stringify(`${dataModule}/internal`)};`);
   }
   if (module.functions.some(acceptsNativeForm)) {
     lines.push(`import { serverFormAction as __aw_form } from ${JSON.stringify(`${dataModule}/internal`)};`);
