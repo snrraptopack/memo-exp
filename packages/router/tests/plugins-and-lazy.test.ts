@@ -6,13 +6,17 @@ import { describe, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { createRouteRuntime as createCoreRouteRuntime } from '../src/runtime';
 import { createRouteRuntime } from '../src';
+import { findRouteControlContext } from '../src/control-context';
 import {
   disableScrollRestoration,
   enableHistoryHost,
   enableNavigationEngine,
+  enableNavigationHost,
   enablePageAnnouncer,
   enableScrollRestoration,
 } from '../src/plugins';
+import type { NavigationController, NavigationEventLike } from '../src/route-environment';
+import type { ScrollCoordinator } from '../src/scroll';
 import { waitFor } from '../../../test-support/helpers';
 
 describe('router plugins and lazy navigation engine', () => {
@@ -101,6 +105,159 @@ describe('router plugins and lazy navigation engine', () => {
       disconnect();
       runtime.dispose();
       await win.happyDOM.close();
+    }
+  });
+
+  it('never leaves an unguarded click gap between early interception and lazy browser host registration', async () => {
+    const win = new Window({ url: 'https://app.test/' });
+    const events: string[] = [];
+    let activeClickListeners = 0;
+    let droppedToZeroBeforeHostReady = false;
+    const origAdd = win.addEventListener.bind(win);
+    const origRemove = win.removeEventListener.bind(win);
+    const env = {
+      location: win.location as unknown as Location,
+      history: win.history as unknown as History,
+      addEventListener(type: 'popstate' | 'hashchange' | 'click', listener: EventListener) {
+        events.push(`add:${type}`);
+        if (type === 'click') activeClickListeners++;
+        origAdd(type, listener as never);
+      },
+      removeEventListener(type: 'popstate' | 'hashchange' | 'click', listener: EventListener) {
+        events.push(`remove:${type}`);
+        if (type === 'click') {
+          activeClickListeners--;
+          if (activeClickListeners === 0) droppedToZeroBeforeHostReady = true;
+        }
+        origRemove(type, listener as never);
+      },
+    };
+    const runtime = createCoreRouteRuntime({ environment: env });
+    const disconnect = runtime.connect();
+    try {
+      await waitFor(() => {
+        // Wait until the permanent host has registered its click listener and released the early one.
+        expect(events.filter(e => e === 'add:click').length).toBeGreaterThanOrEqual(2);
+        expect(events).toContain('remove:click');
+      });
+      // Early click listener must stay active until after the permanent host registers its own click listener.
+      expect(droppedToZeroBeforeHostReady).toBe(false);
+      expect(activeClickListeners).toBe(1);
+      const firstRemoveIdx = events.indexOf('remove:click');
+      const secondAddIdx = events.indexOf('add:click', events.indexOf('add:click') + 1);
+      expect(secondAddIdx).toBeLessThan(firstRemoveIdx);
+    } finally {
+      disconnect();
+      runtime.dispose();
+      await win.happyDOM.close();
+    }
+  });
+
+  it('routes HistoryHost scroll capture to a scroll coordinator installed after host creation', async () => {
+    const win = new Window({ url: 'https://app.test/' });
+    const capturedKeys: Array<string | null | undefined> = [];
+    const runtime = createCoreRouteRuntime({
+      environment: win as unknown as import('../src').RouteEnvironment,
+      scroll: false,
+    });
+    // Install and connect the HistoryHost while scroll is still NOOP_SCROLL_COORDINATOR.
+    enableHistoryHost(runtime);
+    const disconnect = runtime.connect();
+    try {
+      const spyCoordinator: ScrollCoordinator = {
+        capture(key) { capturedKeys.push(key); },
+        restore() {},
+        retarget() {},
+        beforeTransitionCapture() {},
+        cancel() {},
+        connect: () => () => {},
+        dispose() {},
+      };
+      findRouteControlContext(runtime)?.installScrollCoordinator?.(() => spyCoordinator);
+
+      // Simulate browser back/forward traversal handled by HistoryHost.onPopState.
+      win.history.pushState(null, '', 'https://app.test/next');
+      win.dispatchEvent(new win.Event('popstate'));
+
+      expect(runtime.route.pathname).toBe('/next');
+      expect(capturedKeys.length).toBeGreaterThan(0);
+    } finally {
+      disconnect();
+      runtime.dispose();
+      await win.happyDOM.close();
+    }
+  });
+
+  it('routes NavigationHost scroll capture and retarget to a scroll coordinator installed after host creation', async () => {
+    const capturedKeys: Array<string | null | undefined> = [];
+    const retargetedKeys: string[] = [];
+    const listeners = new Map<string, Set<EventListener>>();
+    const currentEntry = { key: 'entry-0' };
+    const navigation: NavigationController = {
+      currentEntry,
+      addEventListener(type, listener) {
+        let set = listeners.get(type);
+        if (!set) listeners.set(type, set = new Set());
+        set.add(listener);
+      },
+      removeEventListener(type, listener) {
+        listeners.get(type)?.delete(listener);
+      },
+      navigate() {},
+      back() {},
+      forward() {},
+    };
+    const runtime = createCoreRouteRuntime({
+      environment: {
+        location: new URL('https://app.test/') as unknown as Location,
+        navigation,
+      },
+      scroll: false,
+    });
+    // Install and connect NavigationHost while scroll is still NOOP_SCROLL_COORDINATOR.
+    enableNavigationHost(runtime);
+    const disconnect = runtime.connect();
+    try {
+      const spyCoordinator: ScrollCoordinator = {
+        capture(key) { capturedKeys.push(key); },
+        restore() {},
+        retarget(key) { retargetedKeys.push(key); },
+        beforeTransitionCapture() {},
+        cancel() {},
+        connect: () => () => {},
+        dispose() {},
+      };
+      findRouteControlContext(runtime)?.installScrollCoordinator?.(() => spyCoordinator);
+
+      let interceptHandler: (() => Promise<void> | void) | undefined;
+      const navEvent = Object.assign(new Event('navigate'), {
+        canIntercept: true,
+        hashChange: false,
+        navigationType: 'push' as const,
+        destination: {
+          url: 'https://app.test/articles',
+          key: '',
+          getState: () => null,
+        },
+        downloadRequest: null,
+        formData: null,
+        intercept(options?: { readonly handler?: () => Promise<void> | void }) {
+          interceptHandler = options?.handler;
+        },
+      }) as NavigationEventLike;
+      for (const listener of listeners.get('navigate') ?? []) {
+        listener(navEvent as unknown as Event);
+      }
+      // Browser commits the new entry key before invoking the intercept handler.
+      currentEntry.key = 'entry-1';
+      await interceptHandler?.();
+
+      expect(runtime.route.pathname).toBe('/articles');
+      expect(capturedKeys).toEqual(['entry-0']);
+      expect(retargetedKeys).toEqual(['entry-0', 'entry-1']);
+    } finally {
+      disconnect();
+      runtime.dispose();
     }
   });
 });

@@ -177,6 +177,22 @@ function isBinaryBodyInput(input: unknown): boolean {
     || ArrayBuffer.isView(input);
 }
 
+function snapshotBinaryInput(input: unknown): unknown {
+  if (input instanceof ArrayBuffer) return input.slice(0);
+  if (ArrayBuffer.isView(input)) {
+    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength).slice();
+  }
+  if (typeof FormData !== 'undefined' && input instanceof FormData) {
+    const copy = new FormData();
+    input.forEach((value, key) => copy.append(key, value));
+    return copy;
+  }
+  if (typeof URLSearchParams !== 'undefined' && input instanceof URLSearchParams) {
+    return new URLSearchParams(input.toString());
+  }
+  return input;
+}
+
 /** Snapshot a replayable body and its synchronous request-key material. */
 export function prepareRequestBody(
   input: unknown,
@@ -197,8 +213,10 @@ export function prepareRequestBody(
       const prepared = binaryBodyPreparer(input);
       if (prepared !== null) return prepared;
     }
+    // Capture mutable binary buffers/forms immediately so caller mutations before lazy
+    // transport finishes loading never alter the queued request body.
     return {
-      body: new PendingBinaryBody(input) as unknown as BodyInit,
+      body: new PendingBinaryBody(snapshotBinaryInput(input)) as unknown as BodyInit,
       identity: opaqueBodyIdentity(input as object),
     };
   }

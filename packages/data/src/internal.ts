@@ -1,4 +1,4 @@
-export { createDataRuntime } from './client';
+export { createDataRuntime, createServerDataRuntime } from './client';
 export { serverFormAction } from './server-form-target';
 export { formIssueErrors } from './server-form-state';
 export { restoreServerForm, type ServerFormState } from './server-form-store';

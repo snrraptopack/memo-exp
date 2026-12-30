@@ -51,6 +51,47 @@ function scalarQueryValue(
   return serverFunctionInputError(`Query parameter '${name}' must be 'true' or 'false'`);
 }
 
+const EMPTY_DIRECT_ARGS: unknown[] = [];
+
+/**
+ * Fast GET argument extraction for direct in-process SSR server-function calls.
+ * Avoids `URLSearchParams` allocation for 0-param and plain single-param queries while staying
+ * 100% identical to `queryArguments` / `querySchemaInput` for every edge case.
+ */
+export function extractDirectGetArguments(
+  rawQuery: string,
+  parameters: readonly ServerFunctionRouteParameter[],
+  schemaInput: boolean,
+  input: StandardSchemaV1 | undefined,
+): unknown[] | Response | Promise<unknown[] | Response> {
+  if (schemaInput) {
+    return validateServerFunctionArguments(input!, querySchemaInput(new URLSearchParams(rawQuery)));
+  }
+  const paramCount = parameters.length;
+  if (paramCount === 0) {
+    if (rawQuery === '') return EMPTY_DIRECT_ARGS;
+    return queryArguments(new URLSearchParams(rawQuery), parameters);
+  }
+  if (paramCount === 1) {
+    const p = parameters[0]!;
+    const kind = p.queryKind ?? 'string';
+    if (rawQuery === '') {
+      if (p.optional) return [undefined];
+      return serverFunctionInputError(`Missing query parameter '${p.name}'`);
+    }
+    if (!kind.endsWith('[]') && rawQuery.indexOf('&') === -1) {
+      const eq = rawQuery.indexOf('=');
+      if (eq === p.name.length && rawQuery.startsWith(p.name)) {
+        const rawVal = rawQuery.slice(eq + 1);
+        if (rawVal.indexOf('%') === -1 && rawVal.indexOf('+') === -1) {
+          return [scalarQueryValue(p.name, rawVal, kind as 'string' | 'number' | 'boolean')];
+        }
+      }
+    }
+  }
+  return queryArguments(new URLSearchParams(rawQuery), parameters);
+}
+
 /** A GET's arguments, by name from the query, each read as its declared type. */
 export function queryArguments(
   query: RequestQuery,

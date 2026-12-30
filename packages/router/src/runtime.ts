@@ -484,7 +484,8 @@ export function createRouteRuntime(
           if (routeHistory === undefined && options.browserHost !== false) attachEarlyClick();
           void loadEngine().then(loaded => {
             if (disposed || gen !== connectGeneration || connectionCount === 0) return;
-            removeEarlyClick?.();
+            // Keep the early click listener active until `loaded.connect()` finishes attaching
+            // the permanent browser host (`core.releaseEarlyClick()`), avoiding any SPA escape gap.
             loaded.connect();
           });
         }
@@ -705,6 +706,7 @@ export function createRouteRuntime(
       emit();
     },
     setWaitingReader(reader) { readWaitingNext = reader; },
+    releaseEarlyClick() { removeEarlyClick?.(); },
   };
   registerRouteEngineHost(runtime, engineHost, attached => { engine = attached; });
 

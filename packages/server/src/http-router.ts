@@ -24,6 +24,7 @@ import {
   FUNCTION_CALL,
   FunctionCall,
   withCacheControl,
+  type DirectServerFunctionRoute,
   type InternalServerFunctionRoute,
 } from './handler-results';
 import { InnerRequest } from './inner-request';
@@ -356,6 +357,14 @@ export interface ServerRouter<
   ): Answer;
   matches(pathname: string, method: string): boolean;
   allowedMethods(pathname: string): readonly string[];
+  /** @internal Static GET server function eligible for direct in-process SSR invocation. */
+  directGet?(pathname: string): DirectServerFunctionRoute<TLocals, TPlatform, TServices> | undefined;
+  /** @internal Route an error thrown by a direct in-process SSR server function through `onError` / 500. */
+  handleDirectError?(
+    request: Request,
+    context: ServerContext<TLocals, TPlatform, TServices>,
+    error: unknown,
+  ): Answer;
 }
 
 /**
@@ -422,6 +431,8 @@ interface PreparedRoute<TLocals extends object, TPlatform, TServices extends obj
   readonly checksAccess: 'always' | 'live' | 'never';
   /** A server function's id, which names its calls in a trace. */
   readonly functionId: string | undefined;
+  /** Direct in-process SSR invocation descriptor when eligible (`server-function-routes.ts`). */
+  readonly direct: DirectServerFunctionRoute<TLocals, TPlatform, TServices> | undefined;
 }
 
 interface PreparedGroup<TLocals extends object, TPlatform, TServices extends object> {
@@ -636,6 +647,7 @@ export function createServerRouter<
         ownPages: internal[SERVER_FUNCTION_ROUTE_KEY] === true || path === ROUTED_PATH,
         checksAccess: internal.__awSocket === true ? 'always' : internal.__awLive === true ? 'live' : 'never',
         functionId: internal[SERVER_FUNCTION_ROUTE_KEY] === true ? declared.id ?? path : undefined,
+        direct: method === 'GET' ? internal.__awDirect : undefined,
       });
       let methodRoutes = routesByMethod.get(method);
       if (methodRoutes === undefined) {
@@ -696,6 +708,26 @@ export function createServerRouter<
   );
   const globalMiddleware = Object.freeze([...(options.middleware ?? [])]);
   const fallbackAnswer = options.fallback === undefined ? undefined : answerOf(options.fallback);
+
+  // Precompute the set of static GET server functions that have zero middleware, no custom
+  // `createState`, no `onTrace`, and no `livePartition` — eligible for direct in-process SSR
+  // invocation without Request/Response boxing or child AsyncLocalStorage frames.
+  const directGetFunctions = new Map<string, DirectServerFunctionRoute<TLocals, TPlatform, TServices>>();
+  if (
+    options.onTrace === undefined
+    && options.livePartition === undefined
+    && options.createState === undefined
+    && globalMiddleware.length === 0
+  ) {
+    const getStatics = staticRoutes.get('GET');
+    if (getStatics !== undefined) {
+      for (const [pathname, route] of getStatics) {
+        if (route.direct !== undefined && route.middleware.length === 0 && matchingGroups(pathname).middleware.length === 0) {
+          directGetFunctions.set(pathname, route.direct);
+        }
+      }
+    }
+  }
 
   function matchMethod(
     pathname: string,
@@ -1086,6 +1118,20 @@ export function createServerRouter<
     },
     allowedMethods(pathname: string) {
       return allowedMethods(normalizeRoutePath(pathname));
+    },
+    directGet: directGetFunctions.size === 0 ? undefined : (pathname: string) => directGetFunctions.get(pathname),
+    handleDirectError(
+      request: Request,
+      context: ServerContext<TLocals, TPlatform, TServices>,
+      error: unknown,
+    ): Answer {
+      if (error instanceof BodyTooLargeError) return new Response(null, { status: 413 });
+      if (!hasAddress(request)) return new Response('Bad Request', { status: 400 });
+      if (options.onError === undefined) {
+        reportUnhandledError(request, error);
+        return new Response('Internal Server Error', { status: 500 });
+      }
+      return options.onError(error, context);
     },
   });
 }

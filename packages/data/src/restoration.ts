@@ -41,6 +41,7 @@ function isSerializedSourceRecord(v: unknown): v is SerializedSourceRecord {
 
 class RestoredFetchStore implements RestoredFetchStoreInternal {
   readonly restoreRecords = new Map<string, SerializedSourceRecord>();
+  generation = 0;
   streamWaiters: Map<string, Set<FetchEntry>> | undefined;
   streamHandler: StreamRestorationHandler | undefined;
   private hydrationBlocked = false;
@@ -139,6 +140,7 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
   }
 
   cancelHydration(): void {
+    this.generation++;
     this.hydrationBlocked = false;
     for (const entry of [...this.deferredStarts]) entry.cancelDeferredStart();
   }
@@ -156,6 +158,7 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
   }
 
   clear(): void {
+    this.generation++;
     this.restoreRecords.clear();
     this.streamWaiters?.clear();
     this.streamHandler?.clear();
@@ -164,19 +167,23 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
   }
 }
 
+/** Attach restoration directly onto `store` (used by both `enableDataRestoration` and lazy `ServerDataRuntime`). */
+export function attachDataRestoration(runtime: CoreDataRuntime, store: FetchStore): (state: SerializedDataState) => void {
+  const restoration = (store.restoration as RestoredFetchStore | undefined) ?? new RestoredFetchStore(store);
+  store.restoration = restoration;
+  return (state: SerializedDataState): void => {
+    if (state.form !== undefined) restoreServerForm(runtime, state.form);
+    restoration.install(state);
+  };
+}
+
 /** Public or SSR delivery enables transfer on the same runtime/cache boundary. */
 export function enableDataRestoration<T extends CoreDataRuntime>(runtime: T): T & Pick<DataRuntime, 'restoreState'> {
   if ('restoreState' in runtime) return runtime as T & Pick<DataRuntime, 'restoreState'>;
   installFetchTransferIdentity(runtime, fetchTransferIdentity);
   const store = fetchStoreForRuntime(runtime);
-  const restoration = new RestoredFetchStore(store);
-  store.restoration = restoration;
-  return Object.assign(runtime, {
-    restoreState(state: SerializedDataState): void {
-      if (state.form !== undefined) restoreServerForm(runtime, state.form);
-      restoration.install(state);
-    },
-  });
+  const restoreState = attachDataRestoration(runtime, store);
+  return Object.assign(runtime, { restoreState });
 }
 
 export function resumeDataHydration(runtime: CoreDataRuntime): void {

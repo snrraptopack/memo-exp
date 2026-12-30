@@ -45,14 +45,14 @@ import {
   serializeRoutedPreparationState,
   type LazyRouteRuntime,
 } from '@auwla/router/internal';
-import {
-  createDataRuntime,
-  type DataRuntime,
-  type SerializedDataState,
+import type {
+  DataRuntime,
+  SerializedDataState,
 } from '@auwla/data';
 import {
   Cancellation,
   createRequestScopedDataRuntime,
+  createServerDataRuntime,
   dataRuntimeWaits,
   followDataRuntimeSources,
   nextDataRuntimeSettlement,
@@ -148,7 +148,7 @@ export class RenderSession {
         // in-memory dispatch, or the caller's) resolves them against the request.
         // Without `baseURL: null` a process-wide `location`, from a DOM shim or
         // Deno's `--location`, would silently send them to another origin.
-        this._dataRuntime = createRequestScopedDataRuntime(() => createDataRuntime({
+        this._dataRuntime = createRequestScopedDataRuntime(() => createServerDataRuntime({
           baseURL: null,
           ...(this.options.fetch === undefined ? {} : { fetch: this.options.fetch }),
         }));

@@ -167,7 +167,7 @@ function isIterable(value: unknown): value is AsyncIterable<unknown> {
  * What a call that doesn't stream gets of a generator. SSR and read preparation consume only one
  * yield. A mutation's stream must run through its generated streaming client, never as a snapshot.
  */
-async function onlyFirst(
+export async function onlyFirst(
   definition: { readonly method: string },
   values: AsyncIterable<unknown>,
   stop: () => void = () => {},
@@ -529,6 +529,18 @@ export function createServerFunctionRoutes<
       [SERVER_FUNCTION_ROUTE_KEY]: true,
       __awLive: definition.method === 'GET' && definition.live !== undefined,
       __awNativeForm: definition.method === 'POST' && definition.nativeForm === true,
+      ...(definition.method === 'GET' && definition.live === undefined && definition.updates === undefined
+        ? {
+            __awDirect: {
+              id: definition.id,
+              path: definition.path,
+              parameters: definition.parameters,
+              schemaInput: definition.schemaInput === true,
+              input: definition.input,
+              handler: definition.handler,
+            },
+          }
+        : {}),
       id: definition.id,
       method: definition.method,
       path: definition.path,
