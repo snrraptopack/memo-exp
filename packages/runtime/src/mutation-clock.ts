@@ -209,11 +209,21 @@ function editedBelow(value: object, time: number, seen: Set<object>, uncertain: 
   }
 }
 
+/**
+ * Whether what `container` holds is in the part of a library's large object that nothing follows (`mutation.ts`,
+ * `isBeyond`): no edit of it was ever noted. Null until there is such an object.
+ */
+let beyond: ((container: object, value: object) => boolean) | null = null;
+
+export function leaveOut(test: (container: object, value: object) => boolean): void {
+  beyond = test;
+}
+
 function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   if (seen.has(value)) return false;
   seen.add(value);
   if ((editedAt.get(value) ?? 0) > time) return true;
-  const below = (item: unknown) => isObject(item) && editedBelow(item, time, seen, uncertain);
+  const below = (item: unknown) => isObject(item) && beyond?.(value, item) !== true && editedBelow(item, time, seen, uncertain);
   if (value instanceof Map) {
     let found = false;
     Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {

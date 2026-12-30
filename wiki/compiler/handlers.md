@@ -938,6 +938,43 @@ derived value it left out of date (`features/stale/`). Cases:
 `tests/cases/handlers.foreign-values.test.ts`, `tests/generator/foreign.test.ts` (random programs
 with a foreign library, against the reference), `runtime/tests/foreign-code.test.ts`.
 
+### Large library objects
+
+An object of a library's own class can reach a great deal: a MapLibre map holds its style, its tiles
+and their vertices. All of it was registered, snapshotted and compared before and after each call of
+the library, and an app with a map in a component hung for over 30 seconds as it opened (2026-12-30).
+`plain` was the only way out, with the map in a file of its own.
+
+So the runtime follows such an object only so far (`mutation.ts`, `Extent`, `followInstance`):
+
+- **Which**: an instance of a class (`isInstance`: not a plain object, a list, `Map`, `Set`, `Date` or bytes)
+  that foreign code made, and what is found new inside one. A result of a call that ran foreign code is
+  that code's (`observeMutation`, `finish`).
+- **How far**: the nearest objects first, up to `MOST_VALUES` (500) fields, entries and bytes for one
+  object with all that it holds. A marker that is put on a map shares the map's room. A list that grows
+  past the limit is left out from there on, and the object that holds it counts as changed (`outgrew`).
+- **What is left out** (`isBeyond`) is in no walk: not in a root's reach, not in a snapshot, not in what an effect's
+  inputs are compared by (`mutation-clock.ts`, `leaveOut`).
+- **The program's own data is always followed in full**, also where a library's large object holds it: it was
+  registered as it was handed over. An object of the program's own class is the program's.
+- **What a view shows** of the object does not depend on this. It reads it again after each call
+  (`noteShownChange`).
+
+What must be true for this to be right: a change deep in a library's object is seen only through the library, by a
+call or a read that the page makes again. What it misses is an effect that follows a value deep in a large
+object (`$effect(() => save(map.style.layers.length))`): it runs again when something near changes.
+
+Where only a library's own objects changed, or a `Map` or `Set` by its own method, nothing else of the data
+differs (`Edit`, `exact`). The indexes of the roots are extended from what changed, not made again: with 12 markers in a
+`Map`, each of a press's 70 calls walked through all the markers. That press took 2 to 3 times as long.
+
+Measured with MapLibre and 12 markers in one component: the page opens, and a press that replaces all markers
+takes about 90 ms, also with 5,000 points of the program's own given to the map. The program's points are
+compared once as a callback ends, about 40 ms for 5,000 on this machine.
+
+Tests: `packages/runtime/tests/foreign-code.test.ts`, from "a call of a library's large object reads a
+bounded part of it".
+
 ### Edits through a literal
 
 A literal that holds a value hands it on as the value itself would be (`core/resolve/writes.ts`,
