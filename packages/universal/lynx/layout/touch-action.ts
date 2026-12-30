@@ -7,7 +7,7 @@
  * nothing to do: a mouse that is dragged scrolls nothing.
  */
 import { isAndroid } from '../platform';
-import { hintsAt, importantHintsOf, stylesTouch } from '../styles/style-notes';
+import { hintsAt, importantHintsOf, marksOf, TOUCHES } from '../styles/style-notes';
 import { beforeFlush } from '../tree/flush';
 import { saidIn } from '../tree/native-style';
 import type { NativeNode } from '../tree/native-tree';
@@ -21,7 +21,7 @@ export function touchActionChanged(node: NativeNode, own?: string | null): void 
     return;
   }
   const style = own === undefined ? node.getAttribute('style') : own;
-  if (!(stylesTouch(node.shownClasses) || style?.includes('touch-action') === true || node.touchAction !== undefined)) {
+  if ((marksOf(node.shownClasses) & TOUCHES) === 0 && style?.includes('touch-action') !== true && node.touchAction === undefined) {
     return;
   }
   if (waiting.size === 0) {

@@ -177,7 +177,7 @@ function nextOf(svg: NativeNode): DrawnNode | undefined {
 /** A node of a drawing as rules find it, with the classes that an element of the page would have. */
 function placeOf(node: NativeNode, parent: PlacedNode | null, own: string): PlacedNode {
   const classes = withStates(`${HTML_CLASS} ${own}`.trim());
-  return { allClasses: classes, shownClasses: classes, parentNode: parent, ownVariable: (name) => node.ownVariable(name) };
+  return { allClasses: classes, shownClasses: classes, parentNode: parent, ownVariables: () => node.ownVariables() };
 }
 
 function classesOfShape(shape: NativeNode, index: number, beside: readonly NativeNode[]): string {

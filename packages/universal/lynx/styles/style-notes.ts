@@ -6,6 +6,10 @@
  *
  * For how an element is built, the app's classes around it are compared too: `.system span { text-align: center }`
  * says nothing of a `<span>` elsewhere. For the rest, only its own classes are.
+ *
+ * **Each answer is worked out once.** A row of a chat has the page ask some five hundred times, and Lynx runs this without
+ * a compiler. So what goes by an element's classes alone is kept with those (`Said`), and what goes by where it stands
+ * too, with that (`StyleContext`): the rows of a list are alike, and the next one finds all of it there.
  */
 import type { ColorNote, CssNotes, DrawnNote, DrawnStep, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
 import { PASSED_ON } from '../../src/shared/drawings';
@@ -26,47 +30,69 @@ interface Said {
   readonly hints: Hints;
   /** Those rules, if some count only within certain elements. */
   readonly byPlace: readonly StyleHint[] | undefined;
-  /** Whether any `byPlace` rule checks `@media`. */
-  readonly hasMedia: boolean;
-  /** Cached hints for a disconnected node (`parentNode === null`) when `!hasMedia`. */
-  detachedHints: Hints | undefined;
-  detachedPageVersion: number;
-  /** Cached combined hints for `byPlace`, keyed by the bitmask (or index list) of matching rules. */
-  readonly byMask: Map<number | string, Hints> | undefined;
-  /** Whether one of them says which way a finger may scroll: `touch-action`. */
-  readonly touches: boolean;
-  /** Whether any rule for these classes declares `moves` or `plays`. */
-  readonly hasMoves: boolean;
-  /** Whether any rule for these classes declares `zIndex`. */
-  readonly hasZIndex: boolean;
-  /** Whether any rule for these classes declares `clip`. */
-  readonly hasClip: boolean;
-  /** Whether any rule for these classes declares `corners`. */
-  readonly hasCorners: boolean;
-  /** Whether any rule for these classes declares `zIndex`, `fixed`, or `sticky`. */
-  readonly mayHang: boolean;
+  /** What there may be to see to for an element with these classes, each a bit (`marksOf`). */
+  readonly marks: number;
+  /** Those of the classes that some rule asks of an element around the one it is for. Null where there are none. */
+  readonly telling: Telling | null;
   /** The rules for its `::before` and its `::after`, those that weigh more behind the others. */
   readonly generated: readonly GeneratedBox[];
+  /** The sums to work out for it, by the variable each goes in. */
+  readonly sums: Readonly<Record<string, string>> | undefined;
+  /** The pictures to write for it (`gradients.ts`). */
+  readonly images: NonNullable<StyleNotes['images']> | undefined;
 }
+
+/** The classes of an element that count for what is in it. */
+interface Telling {
+  readonly names: ReadonlySet<string>;
+  /** The same as one text. */
+  readonly key: string;
+}
+
+/**
+ * What a rule may ask to be seen to for an element, wherever that stands. Most elements have none of it, which is one look
+ * for each new one, in place of a question for each of these.
+ */
+/** Some rule counts for it while the mouse is over it. */
+export const HOVERS = 1;
+/** Some rule may make a layer of it, in an app where things lie over each other. */
+export const LIFTS = 2;
+/** A `z-index`. */
+export const HAS_LEVEL = 4;
+/** What Lynx hangs further out than where it stands: a `z-index`, `position: fixed`, `position: sticky`. */
+export const HANGS = 8;
+/** A `clip-path` or corners that go by its size, or a box that some `@container` goes by. */
+export const GOES_BY_SIZE = 16;
+/** A `::before` or an `::after`. */
+export const GENERATES = 32;
+/** Something the page works out itself: a sum, a gradient, or a move that its own `style` may be beside. */
+export const WORKED_OUT = 64;
+/** A `touch-action`. */
+export const TOUCHES = 128;
+/** Of `WORKED_OUT`, a move. */
+const MOVES = 256;
 
 const NO_NOTES: StyleNotes = { hints: [], colors: [], vars: [], attributes: [], places: [], generated: [], breakpoints: [], schemes: [] };
 
 let notes = NO_NOTES;
 /** The page's active `:root` classes (e.g. `aw-at-0` for `[data-theme="dark"]`), for theme variables. */
 let pageClasses: ReadonlySet<string> = new Set();
-let pageClassesVersion = 0;
 
 /** The variables that code sets on the page, `document.documentElement.style.setProperty('--x', …)`. */
 let pageVariables: ReadonlyMap<string, string> = new Map();
 
 export function setPageVariables(variables: ReadonlyMap<string, string>): void {
   pageVariables = variables;
+  // No rule goes by them, only what a variable comes to.
+  valuesVersion += 1;
 }
 
 /** Record the page element's active classes so `colorOf` resolves `:root` variables for the current theme. */
 export function setPageClasses(classes: readonly string[]): void {
-  pageClasses = new Set(classes);
-  pageClassesVersion += 1;
+  if (classes.length !== pageClasses.size || !hasAll(pageClasses, classes)) {
+    pageClasses = new Set(classes);
+    forgetContexts();
+  }
 }
 
 /**
@@ -77,9 +103,6 @@ let known = new Map<string, Said>();
 
 /** The classes that some rule asks of an element around the one it is for. */
 let telling: ReadonlySet<string> = new Set();
-
-/** Cached telling-class tokens present in each distinct `shownClasses` string, or null when none match. */
-let tellingCache = new Map<string, ReadonlySet<string> | null>();
 
 /** The classes by which an element changes the styles of those in it, and which of them each set of classes has. */
 let around: ReadonlySet<string> = new Set();
@@ -92,59 +115,9 @@ let differentHints = new Map<string, Hints>();
 let hasFixed = false;
 /** The classes that may make a layer of an element, in an app where things lie over each other. */
 let lifts: ReadonlySet<string> = new Set();
-let knownLifts = new Map<string, boolean>();
-/** Whether some style has a `touch-action`, which most apps have none of. */
-let hasTouchAction = false;
 
-/** Per-flush cache of resolved descendant hints for each visited node (`beginHintsPass` / `endHintsPass`). */
-let hintsPassDepth = 0;
-const nodeHints = new Map<PlacedNode, { readonly classes: string; readonly hints: Hints }>();
-const nodeColors = new Map<PlacedNode, string | undefined>();
 let inheritedWithinSet: ReadonlySet<string> | undefined;
 let inheritedOwnSet: ReadonlySet<string> | undefined;
-
-/** Start caching `hintsOf(node)` across a flush's `settle()` pass so each node walks ancestors at most once. */
-export function beginHintsPass(): void {
-  if (hintsPassDepth === 0) {
-    nodeHints.clear();
-    nodeColors.clear();
-  }
-  hintsPassDepth += 1;
-}
-
-/** Finish the active `hintsOf(node)` flush pass and release node references. */
-export function endHintsPass(): void {
-  if (hintsPassDepth > 0) {
-    hintsPassDepth -= 1;
-    if (hintsPassDepth === 0) {
-      nodeHints.clear();
-      nodeColors.clear();
-    }
-  }
-}
-
-/** Clear cached per-node hints when an ancestor's telling classes change mid-pass. */
-export function invalidateHintsPass(): void {
-  if (nodeHints.size > 0) {
-    nodeHints.clear();
-  }
-  if (nodeColors.size > 0) {
-    nodeColors.clear();
-  }
-}
-
-/** Read or populate the per-flush inherited color cache (active only during a flush pass). */
-export function cachedInheritedColor(node: PlacedNode, compute: () => string | undefined): string | undefined {
-  if (hintsPassDepth === 0) {
-    return compute();
-  }
-  if (nodeColors.has(node)) {
-    return nodeColors.get(node);
-  }
-  const color = compute();
-  nodeColors.set(node, color);
-  return color;
-}
 
 let notesVersion = 0;
 
@@ -160,30 +133,24 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
   known = new Map();
   knownAfter = new Map();
   knownStates = new Map();
-  knownHovers = new Map();
   clipsBySize = notes.hints.some(({ clip }) => clip !== undefined);
   // Only the desktop draws them badly.
   fullCorners = notes.hints.some(({ corners }) => corners !== undefined) && !isPhone();
   knownStatesOfPage = new Map();
-  tellingCache = new Map();
   around = new Set(notes.around);
   knownAround = new Map();
   differentHints = new Map();
-  nodeHints.clear();
-  nodeColors.clear();
+  medias.clear();
+  forgetContexts();
   inheritedWithinSet = notes.inherited === undefined ? undefined : new Set(notes.inherited.within);
   inheritedOwnSet = notes.inherited === undefined ? undefined : new Set(notes.inherited.own);
   hintRules = new RulesByClass(notes.hints);
   colorRules = new RulesByClass(notes.colors ?? []);
   changesLetters = notes.hints.some(({ letters }) => letters !== undefined && letters !== 'none');
   hasFixed = notes.hints.some(({ fixed }) => fixed === true);
-  hasTouchAction = notes.hints.some(({ touch }) => touch !== undefined);
   lifts = new Set(notes.lifts);
-  knownLifts = new Map();
   scopeRules = new RulesByClass(notes.scopedVars ?? []);
-  knownScopes = new Map();
   pageRules = pageRulesByName();
-  knownColors = new Map();
   attributeNames = new Set(notes.attributes.map(({ name }) => name));
   telling = new Set([
     ...[...notes.hints, ...(notes.colors ?? []), ...(notes.drawn ?? []), ...(notes.scopedVars ?? []), ...notes.generated].flatMap(({ under = [] }) => under.flat()),
@@ -195,10 +162,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
     ...notes.hints.flatMap(({ classes, letters }) => (letters === undefined ? [] : classes)),
   ]);
   sumRules = new RulesByClass(notes.sums ?? []);
-  knownSums = new Map();
   imageRules = new RulesByClass((notes.images ?? []).filter(({ classes }) => classes.length > 0));
   pageImages = (notes.images ?? []).filter(({ classes }) => classes.length === 0);
-  knownImages = new Map();
   movesBeside = notes.hints.some(({ moves }) => moves !== undefined);
   boxRules = new RulesByClass(notes.generated);
   byPlaceGenerated = notes.generated.some(({ under, media }) => under !== undefined || media !== undefined);
@@ -213,24 +178,19 @@ function saidOf(classes: string): Said {
   return said;
 }
 
-/** Telling classes present in `classes`, or null when `classes` has none (avoids splitting per ancestor walk). */
-function tellingOf(classes: string): ReadonlySet<string> | null {
-  if (telling.size === 0 || classes === '') {
-    return null;
-  }
-  let cached = tellingCache.get(classes);
-  if (cached === undefined) {
-    let found: Set<string> | null = null;
-    for (const name of classes.split(' ')) {
-      if (telling.has(name)) {
-        found ??= new Set();
-        found.add(name);
-      }
+/** What there may be to see to for an element with these classes: `HOVERS`, `LIFTS` and the others, 0 for the most. */
+export function marksOf(classes: string): number {
+  return classes === '' ? 0 : saidOf(classes).marks;
+}
+
+/** Whether `own` has every one of `names`. */
+function hasAll(own: ReadonlySet<string>, names: readonly string[]): boolean {
+  for (let i = 0; i < names.length; i++) {
+    if (!own.has(names[i]!)) {
+      return false;
     }
-    cached = found;
-    tellingCache.set(classes, cached);
   }
-  return cached;
+  return true;
 }
 
 /** A rule of the notes, with its place among them: of two that say something else, the later one counts. */
@@ -279,39 +239,20 @@ let boxRules = new RulesByClass(NO_NOTES.generated);
 let scopeRules = new RulesByClass<ScopedVars>([]);
 
 let sumRules = new RulesByClass<NonNullable<StyleNotes['sums']>[number]>([]);
-let knownSums = new Map<string, Readonly<Record<string, string>> | undefined>();
 /** Whether some rule takes a move from an element's own `style`. */
 let movesBeside = false;
 
 /** The sums to work out for an element with these classes, by the variable each goes in. */
 export function sumsFor(classes: string): Readonly<Record<string, string>> | undefined {
-  if (sumRules.isEmpty || classes === '') {
-    return undefined;
-  }
-  if (!knownSums.has(classes)) {
-    const found = sumRules.for(new Set(classes.split(/\s+/))).map(({ sums }) => sums);
-    knownSums.set(classes, found.length === 0 ? undefined : Object.assign({}, ...found) as Record<string, string>);
-  }
-  return knownSums.get(classes);
+  return sumRules.isEmpty || classes === '' ? undefined : saidOf(classes).sums;
 }
 
 let imageRules = new RulesByClass<NonNullable<StyleNotes['images']>[number]>([]);
 let pageImages: NonNullable<StyleNotes['images']> = [];
-let knownImages = new Map<string, NonNullable<StyleNotes['images']> | undefined>();
 
 /** The pictures to write for an element with these classes, or for the page itself (`gradients.ts`). */
 export function imagesFor(classes: string): StyleNotes['images'] {
-  if (classes === '') {
-    return pageImages;
-  }
-  if (imageRules.isEmpty) {
-    return undefined;
-  }
-  if (!knownImages.has(classes)) {
-    const found = imageRules.for(new Set(classes.split(/\s+/)));
-    knownImages.set(classes, found.length === 0 ? undefined : found);
-  }
-  return knownImages.get(classes);
+  return classes === '' ? pageImages : imageRules.isEmpty ? undefined : saidOf(classes).images;
 }
 
 export function stylesMove(): boolean {
@@ -322,12 +263,6 @@ export function stylesMove(): boolean {
 export function movingVariables(): readonly string[] {
   return notes.moving ?? [];
 }
-
-/** The rules that set variables on an element, by its classes: this is asked of everything around a text or an icon. */
-let knownScopes = new Map<string, ScopedVars[]>();
-
-/** The rules that give an element a color, by its classes. */
-let knownColors = new Map<string, ColorNote[]>();
 
 /** The attributes some rule asks for. */
 let attributeNames: ReadonlySet<string> = new Set();
@@ -360,50 +295,75 @@ function isLight(name: string): boolean {
 
 function readNotes(own: ReadonlySet<string>): Said {
   // As CSS has it: the rule that names more wins, and of two that name as much the later one.
-  const rules = hintRules.for(own).sort((one, other) => weightOf(one) - weightOf(other));
+  const rules = byWeight(hintRules.for(own));
   const hasCondition = rules.some(({ under, media }) => under !== undefined || media !== undefined);
   const unconditional = hasCondition ? rules.filter(({ under, media }) => under === undefined && media === undefined) : rules;
-  let touches = false;
-  let hasMoves = false;
-  let hasZIndex = false;
-  let hasClip = false;
-  let hasCorners = false;
-  let mayHang = false;
-  let hasMedia = false;
-  for (let i = 0; i < rules.length; i++) {
-    const rule = rules[i]!;
-    if (rule.media !== undefined) hasMedia = true;
-    if (rule.touch !== undefined) touches = true;
-    if (rule.moves !== undefined || rule.plays !== undefined) hasMoves = true;
-    if (rule.zIndex === true) {
-      hasZIndex = true;
-      mayHang = true;
-    }
-    if (rule.fixed === true || rule.sticky === true) mayHang = true;
-    if (rule.clip !== undefined) hasClip = true;
-    if (rule.corners !== undefined) hasCorners = true;
-  }
+  const generated = byWeight(boxRules.for(own));
+  const sums = sumRules.for(own).map((rule) => rule.sums);
+  const images = imageRules.for(own);
   return {
     hints: together(unconditional),
     byPlace: hasCondition ? rules : undefined,
-    hasMedia,
-    detachedHints: undefined,
-    detachedPageVersion: -1,
-    byMask: hasCondition ? new Map() : undefined,
-    touches,
-    hasMoves,
-    hasZIndex,
-    hasClip,
-    hasCorners,
-    mayHang,
-    generated: boxRules.for(own).sort((one, other) => weightOf(one) - weightOf(other)),
+    marks: rules.reduce((marks, rule) => marks | marksOfRule(rule), 0)
+      | (generated.length > 0 ? GENERATES : 0)
+      | (sums.length > 0 || images.length > 0 ? WORKED_OUT : 0)
+      | ([...own].some((name) => lifts.has(name)) ? LIFTS : 0)
+      | (notes.hovers?.some((needs) => hasAll(own, needs)) === true ? HOVERS : 0),
+    telling: tellingIn(own),
+    generated,
+    sums: sums.length === 0 ? undefined : Object.assign({}, ...sums) as Record<string, string>,
+    images: images.length === 0 ? undefined : images,
   };
 }
 
+function marksOfRule(rule: StyleHint): number {
+  return (rule.touch === undefined ? 0 : TOUCHES)
+    | (movesBeside && (rule.moves !== undefined || rule.plays !== undefined) ? MOVES | WORKED_OUT : 0)
+    | (rule.zIndex === true ? HAS_LEVEL : 0)
+    | (rule.zIndex === true || rule.fixed === true || rule.sticky === true ? HANGS : 0)
+    | ((clipsBySize && rule.clip !== undefined) || (fullCorners && rule.corners !== undefined) || rule.container !== undefined ? GOES_BY_SIZE : 0);
+}
+
+function tellingIn(own: ReadonlySet<string>): Telling | null {
+  const names = telling.size === 0 ? [] : [...own].filter((name) => telling.has(name));
+  return names.length === 0 ? null : { names: new Set(names), key: names.join(' ') };
+}
+
+/** Rules that weigh more behind the others. */
+function byWeight<Rule extends Weighed>(rules: readonly Rule[]): Rule[] {
+  return [...rules].sort((one, other) => weightOf(one) - weightOf(other));
+}
+
+/** What each `@media` query said that some rule asked. */
+const medias = new Map<string, boolean>();
+
 /** Whether a rule's `@media` query currently holds on this host. */
 function matchesMedia(query: string): boolean {
+  let holds = medias.get(query);
+  if (holds === undefined) {
+    holds = askMedia(query);
+    medias.set(query, holds);
+  }
+  return holds;
+}
+
+function askMedia(query: string): boolean {
   const match = (globalThis as { readonly matchMedia?: (query: string) => { readonly matches: boolean } }).matchMedia;
   return match !== undefined && match(query).matches;
+}
+
+/**
+ * The window may have another size, or the phone may have turned dark. If a query says something else than it did, nothing
+ * counts any more that was worked out by it.
+ */
+export function mediaMayDiffer(): void {
+  for (const [query, held] of medias) {
+    if (askMedia(query) !== held) {
+      medias.clear();
+      forgetContexts();
+      return;
+    }
+  }
 }
 
 /** What some rules say together: the same object for the same answer. */
@@ -457,34 +417,270 @@ export function drawnSteps(name: string): readonly DrawnStep[] | undefined {
   return notes.drawnSteps?.[name];
 }
 
+// ---- Where an element stands ----------------------------------------------------------------------
+
+/**
+ * What an element stands in, as far as some rule goes by that: the classes around it that a rule asks for, and the
+ * variables that are set there. **All that stand alike have the same one, and with it each answer that was worked out for
+ * one of them.**
+ *
+ * An element that says nothing to those in it has them stand in what it stands in itself. So there are few of these: one
+ * for the page, and one for each kind of box with such a class or with a variable in its `style`.
+ *
+ * A node keeps the one for what is in it (`inside`) until something may have changed that (`insideMayDiffer`).
+ */
+class StyleContext {
+  /** What the rules say of an element that stands here, by its classes. */
+  readonly hints: Map<string, Hints>;
+  /** The color they give it, as they say it. Null for none. */
+  private readonly colors: Map<string, string | null>;
+  /** What stands in here and says something itself, by what that is. */
+  private readonly within = new Map<string, StyleContext>();
+  /** What a text comes to with the variables of here in it, since `valuesSince`. */
+  private readonly values = new Map<string, string | undefined>();
+  private valuesSince = valuesVersion;
+  /** The rules that set variables on the element this is the inside of. */
+  private scope: readonly ScopedVars[] | undefined;
+  /** What its rules say of the letters in it. Null until somebody asks. */
+  private saidOfLetters: string | undefined | null = null;
+  /** What that comes to, as it was found at `lettersSince`. */
+  private foundLetters: string | undefined;
+  private lettersSince = -1;
+
+  constructor(
+    /** What that element stands in itself. Null for the page. */
+    private readonly around: StyleContext | null,
+    /** Its classes that some rule asks for. */
+    private readonly names: ReadonlySet<string> | null,
+    /** The variables in its own `style`. */
+    readonly variables: ReadonlyMap<string, string> | undefined,
+  ) {
+    // No rule goes by a variable.
+    const isOther = around === null || names !== null;
+    this.hints = isOther ? new Map() : around.hints;
+    this.colors = isOther ? new Map() : around.colors;
+  }
+
+  /** What is in an element that stands here, and has these classes and these variables. */
+  inside(said: Telling | null, variables: ReadonlyMap<string, string> | undefined): StyleContext {
+    if (said === null && variables === undefined) {
+      return this;
+    }
+    const names = said === null ? '' : said.key;
+    const key = variables === undefined ? names : `${names};${[...variables].join(';')}`;
+    let found = this.within.get(key);
+    if (found === undefined) {
+      found = new StyleContext(this, said === null ? null : said.names, variables);
+      // A variable may have another value in each frame.
+      if (this.within.size >= MOST_KEPT) {
+        this.within.clear();
+      }
+      this.within.set(key, found);
+    }
+    return found;
+  }
+
+  /** What the rules say of how an element with these classes is built here: the same object each time. */
+  hintsFor(classes: string): Hints {
+    let hints = this.hints.get(classes);
+    if (hints === undefined) {
+      const said = saidOf(classes);
+      hints = said.byPlace === undefined ? said.hints : together(said.byPlace.filter((rule) => this.counts(rule)));
+      this.hints.set(classes, hints);
+    }
+    return hints;
+  }
+
+  /** The color of the rule that counts the most for these classes here, as it is written. */
+  colorFor(classes: string): string | null {
+    let color = this.colors.get(classes);
+    if (color === undefined) {
+      color = byWeight(colorRules.for(new Set(classes.split(/\s+/)))).findLast((rule) => this.counts(rule))?.color ?? null;
+      this.colors.set(classes, color);
+    }
+    return color;
+  }
+
+  /** Whether a rule for some element counts for one that stands here, as the window is now. */
+  counts({ media, under }: Pick<StyleHint, 'under' | 'media'>): boolean {
+    return (media === undefined || matchesMedia(media)) && (under === undefined || this.isIn(under));
+  }
+
+  /** Whether this is in elements with these classes, the last of them the nearest. */
+  private isIn(under: readonly (readonly string[])[]): boolean {
+    let left = under.length;
+    for (let at: StyleContext | null = this; at !== null && left > 0; at = at.around) {
+      if (at.names !== null && hasAll(at.names, under[left - 1]!)) {
+        left -= 1;
+      }
+    }
+    // The outermost may be the page itself, as in `:root[data-theme="dark"] .logo`. Its classes are not on a node.
+    return left === 0 || (left === 1 && hasAll(pageClasses, under[0]!));
+  }
+
+  /** `text` with the value of each variable in it, as they are here (`valueAt`). */
+  valueOf(text: string): string | undefined {
+    if (!text.includes('var(')) {
+      return text;
+    }
+    if (this.valuesSince !== valuesVersion) {
+      this.valuesSince = valuesVersion;
+      this.values.clear();
+    }
+    let value = this.values.get(text);
+    if (value === undefined && !this.values.has(text)) {
+      value = this.workedOut(text, 0);
+      if (this.values.size >= MOST_KEPT) {
+        this.values.clear();
+      }
+      this.values.set(text, value);
+    }
+    return value;
+  }
+
+  private workedOut(text: string, depth: number): string | undefined {
+    let written = '';
+    let done = 0;
+    for (const { index: at } of text.matchAll(VARIABLE)) {
+      if (at < done) {
+        // In what another says to take instead.
+        continue;
+      }
+      written += text.slice(done, at);
+      done = endOf(text, at + 3);
+      const [, name, instead] = /^\s*(--[\w-]+)\s*(?:,(.*))?$/s.exec(text.slice(at + 4, done - 1)) ?? [];
+      if (name === undefined || depth > MOST_WITHIN) {
+        return undefined;
+      }
+      const found = this.variable(name);
+      const value = (found && found.at.workedOut(found.value.trim(), depth + 1)) ?? (instead && this.workedOut(instead.trim(), depth + 1));
+      if (value === undefined) {
+        return undefined;
+      }
+      written += value;
+    }
+    return done === 0 ? text : written + text.slice(done);
+  }
+
+  /**
+   * What a variable is set to here, and where that is: by the `style` of the nearest element around or by a rule for that,
+   * and else what `:root` says, for the active page classes and `@media` state. As in a browser, the variables in the value
+   * are those of the place it is set at.
+   */
+  private variable(name: string): { readonly value: string; readonly at: StyleContext } | undefined {
+    for (let at: StyleContext | null = this; at !== null; at = at.around) {
+      const value = at.variables?.get(name) ?? at.scopeRules().findLast((rule) => name in rule.vars)?.vars[name];
+      if (value !== undefined && !PASSES_ON.test(value)) {
+        // With `initial` it has none, whatever is set further out.
+        return value === 'initial' ? undefined : { value, at };
+      }
+    }
+    const value = pageVariables.get(name) ?? pageVariable(name);
+    return value === undefined || value === 'initial' || PASSES_ON.test(value) ? undefined : { value, at: pageContext() };
+  }
+
+  /** The rules that give the element this is in a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
+  private scopeRules(): readonly ScopedVars[] {
+    const { around, names } = this;
+    return this.scope ??= around === null || names === null || scopeRules.isEmpty
+      ? NO_SCOPE
+      : byWeight(scopeRules.for(names)).filter((rule) => around.counts(rule));
+  }
+
+  /** The nearest `text-transform` around what is here. */
+  get letters(): string | undefined {
+    if (this.lettersSince !== valuesVersion) {
+      const said = this.lettersSaid();
+      const own = said === undefined ? undefined : this.valueOf(said);
+      this.foundLetters = own === undefined || own === 'inherit' ? this.around?.letters : own;
+      this.lettersSince = valuesVersion;
+    }
+    return this.foundLetters;
+  }
+
+  private lettersSaid(): string | undefined {
+    if (this.saidOfLetters === null) {
+      const { around, names } = this;
+      this.saidOfLetters = around === null || names === null
+        ? undefined
+        : byWeight(hintRules.for(names)).findLast((rule) => rule.letters !== undefined && around.counts(rule))?.letters;
+    }
+    return this.saidOfLetters;
+  }
+}
+
+/** No more of what may differ from frame to frame is kept than this. */
+const MOST_KEPT = 200;
+
+const NO_SCOPE: readonly ScopedVars[] = [];
+
+/** The place of what stands in nothing, and of what `:root` sets. */
+let page: StyleContext | undefined;
+
+function pageContext(): StyleContext {
+  return page ??= new StyleContext(null, null, undefined);
+}
+
+/** Goes up when something may stand in another context than it did, so that what each node keeps counts no more. */
+let contextsVersion = 0;
+
+/** The same for the variables of the page. */
+let valuesVersion = 0;
+
+/** The page itself is another as far as the rules go: none of the answers counts any more. */
+function forgetContexts(): void {
+  page = undefined;
+  contextsVersion += 1;
+  scopeOfPage = undefined;
+}
+
+/** What those in `node` stand in. */
+function insideOf(node: PlacedNode): StyleContext {
+  if (node.insideSince === contextsVersion) {
+    return node.inside!;
+  }
+  const found = findInside(node);
+  node.inside = found;
+  node.insideSince = contextsVersion;
+  return found;
+}
+
+function findInside(node: PlacedNode): StyleContext {
+  const { shownClasses, parentNode } = node;
+  const around = parentNode === null ? pageContext() : insideOf(parentNode);
+  return around.inside(telling.size === 0 || shownClasses === '' ? null : saidOf(shownClasses).telling, node.ownVariables?.());
+}
+
+/**
+ * `node` has other classes, another `style`, or stands in something else. If those in it stand in another context by that, no node
+ * may go by the one it keeps.
+ *
+ * One look is enough: a node that keeps one that counts was asked, and so was all that it stands in. So a node that was not
+ * asked has nobody in it who was.
+ */
+export function insideMayDiffer(node: PlacedNode): void {
+  if (node.insideSince === contextsVersion && findInside(node) !== node.inside) {
+    contextsVersion += 1;
+  }
+}
+
+/** What `node` itself stands in. */
+function contextOf({ parentNode }: PlacedNode): StyleContext {
+  return parentNode === null ? pageContext() : insideOf(parentNode);
+}
+
 /** Whether a rule that is for an element with the classes of `node` counts where that stands, and as the window is now. */
-export function countsAt({ media, under }: Pick<StyleHint, 'under' | 'media'>, node: PlacedNode): boolean {
-  return (media === undefined || matchesMedia(media)) && (under === undefined || standsIn(node, under));
+export function countsAt(rule: Pick<StyleHint, 'under' | 'media'>, node: PlacedNode): boolean {
+  return contextOf(node).counts(rule);
 }
 
 /** The CSS `color` declared for `node` by the highest-priority matching rule (`!important`, specificity, order). */
 export function colorOf(node: PlacedNode): string | undefined {
-  if ((notes.colors?.length ?? 0) === 0 || node.allClasses === '') {
+  if (colorRules.isEmpty || node.allClasses === '') {
     return undefined;
   }
-  let rules = knownColors.get(node.allClasses);
-  if (rules === undefined) {
-    rules = colorRules.for(new Set(node.allClasses.split(/\s+/)));
-    knownColors.set(node.allClasses, rules);
-  }
-  let best: ColorNote | undefined;
-  let bestScore = -1;
-  for (let i = 0; i < rules.length; i++) {
-    const rule = rules[i]!;
-    if (countsAt(rule, node)) {
-      const score = weightOf(rule);
-      if (score >= bestScore) {
-        bestScore = score;
-        best = rule;
-      }
-    }
-  }
-  return best === undefined ? undefined : valueAt(best.color, node);
+  const color = contextOf(node).colorFor(node.allClasses);
+  return color === null ? undefined : insideOf(node).valueOf(color);
 }
 
 /** An element's own `style`, with its color in the variable that `currentColor` is here (`src/css/css-companions.ts`). */
@@ -521,28 +717,8 @@ export function pageColor(): string | undefined {
  *
  * As in a browser, the value stands there as it is written: with `--a: 1px + 2px`, `calc(2 * var(--a))` is 4px.
  */
-export function valueAt(text: string, node: PlacedNode, depth = 0): string | undefined {
-  let written = '';
-  let done = 0;
-  for (const { index: at } of text.matchAll(VARIABLE)) {
-    if (at < done) {
-      // In what another says to take instead.
-      continue;
-    }
-    written += text.slice(done, at);
-    done = endOf(text, at + 3);
-    const [, name, instead] = /^\s*(--[\w-]+)\s*(?:,(.*))?$/s.exec(text.slice(at + 4, done - 1)) ?? [];
-    if (name === undefined || depth > MOST_WITHIN) {
-      return undefined;
-    }
-    const found = variableAt(name, node);
-    const value = (found && valueAt(found.value.trim(), found.node, depth + 1)) ?? (instead && valueAt(instead.trim(), node, depth + 1));
-    if (value === undefined) {
-      return undefined;
-    }
-    written += value;
-  }
-  return done === 0 ? text : written + text.slice(done);
+export function valueAt(text: string, node: PlacedNode): string | undefined {
+  return insideOf(node).valueOf(text);
 }
 
 /** Where one begins, and not `avatar(`. */
@@ -551,35 +727,19 @@ const VARIABLE = /(?<![\w-])var\(/g;
 /** So many variables may stand in each other. One that stands in itself has no value. */
 const MOST_WITHIN = 20;
 
-/** The page as the place of what `:root` sets. */
-const PAGE: PlacedNode = { allClasses: '', shownClasses: '', parentNode: null };
-
-/**
- * What a variable is set to at `node`, and where: by the `style` of the nearest element around it or by a rule for that,
- * and else what `:root` says, for the active page classes and `@media` state. As in a browser, the variables in the value
- * are those of the place it is set at.
- */
-function variableAt(name: string, node: PlacedNode): { readonly value: string; readonly node: PlacedNode } | undefined {
-  for (let around: PlacedNode | null = node; around !== null; around = around.parentNode) {
-    const value = around.ownVariable?.(name) ?? scopedRule(name, around)?.vars[name];
-    if (value !== undefined && !PASSES_ON.test(value)) {
-      // With `initial` it has none, whatever is set further out.
-      return value === 'initial' ? undefined : { value, node: around };
-    }
-  }
-  const value = pageVariables.get(name) ?? pageVariable(name);
-  return value === undefined || value === 'initial' || PASSES_ON.test(value) ? undefined : { value, node: PAGE };
-}
-
 /** What leaves a variable as it is around the element. */
 const PASSES_ON = /^(?:inherit|unset|revert(?:-layer)?)$/;
+
+/** The rules for elements that set variables and fit the page too, as its classes are now. */
+let scopeOfPage: readonly ScopedVars[] | undefined;
 
 /**
  * What the rules for the page itself say of a variable. `[data-theme="dark"]` alone may be one too, and is noted with the
  * rules for elements. The one that names more counts, and of two that name as much the later one.
  */
 function pageVariable(name: string): string | undefined {
-  const rule = scopedRule(name, { allClasses: '', shownClasses: [...pageClasses].join(' '), parentNode: null });
+  scopeOfPage ??= byWeight(scopeRules.for(pageClasses)).filter((rule) => pageContext().counts(rule));
+  const rule = scopeOfPage.findLast((one) => name in one.vars);
   // Each has `:root` before its classes, which weighs as much as one.
   let found = rule === undefined ? undefined : { value: rule.vars[name], weight: weightOf(rule), order: (rule.after ?? 0) - 0.5 };
   for (const { entry, weight, order } of pageRules.get(name) ?? NO_PAGE_RULES) {
@@ -617,46 +777,14 @@ function pageRulesByName(): ReadonlyMap<string, readonly PageRule[]> {
   return byName;
 }
 
-/** The rule that gives `node` a variable: `[data-theme="kiosk"] { --title-letters: uppercase }`. */
-function scopedRule(name: string, node: PlacedNode): ScopedVars | undefined {
-  if (scopeRules.isEmpty || node.shownClasses === '') {
-    return undefined;
-  }
-  let rules = knownScopes.get(node.shownClasses);
-  if (rules === undefined) {
-    rules = scopeRules.for(new Set(node.shownClasses.split(/\s+/))).sort((one, other) => weightOf(one) - weightOf(other));
-    knownScopes.set(node.shownClasses, rules);
-  }
-  return rules.findLast((rule) => name in rule.vars && countsAt(rule, node));
-}
-
 /** What the CSS says of how an element with these classes is built: the same object each time. */
 export function hintsFor(classes: string): Hints {
   return saidOf(classes).hints;
 }
 
-/** Whether some rule for these classes has a `touch-action`, wherever the element stands. */
-export function stylesTouch(classes: string): boolean {
-  return hasTouchAction && classes !== '' && saidOf(classes).touches;
-}
-
-/** Class-only pre-filters: O(1) cached checks that skip `hintsAt` ancestor walks for unrelated elements. */
+/** Whether some rule may move an element with these classes in a way that its own `style` may be beside. */
 export function mayHaveMoves(classes: string): boolean {
-  return movesBeside && classes !== '' && saidOf(classes).hasMoves;
-}
-
-export function mayHaveZIndex(classes: string): boolean {
-  return classes !== '' && saidOf(classes).hasZIndex;
-}
-
-export function mayNeedSizeStyle(classes: string): boolean {
-  if (classes === '') return false;
-  const said = saidOf(classes);
-  return (clipsBySize && said.hasClip) || (fullCorners && said.hasCorners);
-}
-
-export function mayHangElsewhere(classes: string): boolean {
-  return classes !== '' && saidOf(classes).mayHang;
+  return movesBeside && (marksOf(classes) & MOVES) !== 0;
 }
 
 /** Whether some style changes the letters of a text, which most apps have none of. */
@@ -674,17 +802,7 @@ export function lettersAsShown(text: string, element: PlacedNode | null): string
 
 /** The nearest `text-transform` around what is in `element`. */
 export function lettersOf(element: PlacedNode | null): string | undefined {
-  if (!changesLetters) {
-    return undefined;
-  }
-  for (let around = element; around !== null; around = around.parentNode) {
-    const said = hintsAt(around).letters;
-    const letters = said === undefined ? undefined : valueAt(said, around);
-    if (letters !== undefined && letters !== 'inherit') {
-      return letters;
-    }
-  }
-  return undefined;
+  return changesLetters && element !== null ? insideOf(element).letters : undefined;
 }
 
 function changeLetters(text: string, letters: string): string {
@@ -709,22 +827,29 @@ export interface PlacedNode {
   readonly parentNode: PlacedNode | null;
   /** What its own `style` says of how it is built (`own-hints.ts`). */
   readonly ownHints?: Hints | undefined;
-  /** The value of a variable its own `style` sets. */
-  ownVariable?(name: string): string | undefined;
+  /** The variables that its own `style` sets, if it sets any. */
+  ownVariables?(): ReadonlyMap<string, string> | undefined;
+  /** What those in it stand in, as it was found at `insideSince` (`insideOf`). */
+  inside?: StyleContext | undefined;
+  insideSince?: number;
 }
+
+export type { StyleContext };
 
 /** The same for any element: one with a tag that HTML does not have has its classes in `shownClasses` alone. */
 export function hintsAt(node: PlacedNode): Hints {
-  const { allClasses, shownClasses, parentNode } = node;
-  return allClasses !== '' ? hintsOf(node) : shownClasses === '' ? NO_HINTS : hintsOf({ allClasses: shownClasses, shownClasses, parentNode });
+  const { allClasses, shownClasses } = node;
+  return allClasses !== '' ? hintsOf(node) : shownClasses === '' ? NO_HINTS : contextOf(node).hintsFor(shownClasses);
 }
 
 const NO_HINTS: Hints = {};
 
 /** What the CSS and its own `style` say of how this element is built, where it stands: the same object each time. */
 export function hintsOf(node: PlacedNode): Hints {
-  const hints = hintsByRules(node);
-  const { ownHints } = node;
+  const { allClasses, ownHints, parentNode } = node;
+  // Asked more than anything else, so it looks here itself before it calls.
+  const context = parentNode === null ? pageContext() : parentNode.insideSince === contextsVersion ? parentNode.inside! : insideOf(parentNode);
+  const hints = context.hints.get(allClasses) ?? context.hintsFor(allClasses);
   if (ownHints === undefined) {
     return hints;
   }
@@ -739,7 +864,7 @@ export function hintsOf(node: PlacedNode): Hints {
 
 /** What rules say with `!important`, which counts over the element's own `style` too. Undefined for the most, where none does. */
 export function importantHintsOf(node: PlacedNode): Hints | undefined {
-  return node.allClasses === '' ? undefined : importantIn.get(hintsByRules(node));
+  return node.allClasses === '' ? undefined : importantIn.get(contextOf(node).hintsFor(node.allClasses));
 }
 
 /** The same, by what all of the rules say together. */
@@ -748,174 +873,26 @@ const importantIn = new WeakMap<Hints, Hints>();
 /** What rules and an element's own `style` say together, by the two. */
 const withOwn = new WeakMap<Hints, Map<Hints, Hints>>();
 
-function hintsByRules(node: PlacedNode): Hints {
-  const said = saidOf(node.allClasses);
-  const { hints, byPlace, byMask } = said;
-  if (byPlace === undefined) {
-    return hints;
-  }
-  // A disconnected node has no ancestors: when no rule checks `@media`, its hints depend only on `pageClasses`.
-  if (node.parentNode === null && !said.hasMedia) {
-    if (said.detachedPageVersion === pageClassesVersion && said.detachedHints !== undefined) {
-      return said.detachedHints;
-    }
-    const resolved = resolveByPlace(node, byPlace, byMask!, NO_ANCESTORS);
-    said.detachedHints = resolved;
-    said.detachedPageVersion = pageClassesVersion;
-    return resolved;
-  }
-  if (hintsPassDepth > 0) {
-    const cached = nodeHints.get(node);
-    if (cached !== undefined && cached.classes === node.allClasses) {
-      return cached.hints;
-    }
-  }
-  // Collect non-null ancestor telling-class sets once instead of walking the ancestor chain per `byPlace` rule.
-  let ancestors: ReadonlySet<string>[] | null = null;
-  for (let around = node.parentNode; around !== null; around = around.parentNode) {
-    let own = tellingCache.get(around.shownClasses);
-    if (own === undefined) {
-      own = tellingOf(around.shownClasses);
-    }
-    if (own !== null) {
-      if (ancestors === null) ancestors = [own];
-      else ancestors.push(own);
-    }
-  }
-  const resolved = resolveByPlace(node, byPlace, byMask!, ancestors ?? NO_ANCESTORS);
-  if (hintsPassDepth > 0) {
-    nodeHints.set(node, { classes: node.allClasses, hints: resolved });
-  }
-  return resolved;
-}
-
-const NO_ANCESTORS: readonly ReadonlySet<string>[] = [];
-
-function resolveByPlace(
-  _node: PlacedNode,
-  byPlace: readonly StyleHint[],
-  byMask: Map<number | string, Hints>,
-  ancestors: readonly ReadonlySet<string>[],
-): Hints {
-  if (byPlace.length <= 30) {
-    let mask = 0;
-    for (let i = 0; i < byPlace.length; i++) {
-      const { under, media } = byPlace[i]!;
-      if ((media === undefined || matchesMedia(media)) && (under === undefined || standsInAncestors(ancestors, under))) {
-        mask |= 1 << i;
-      }
-    }
-    const existing = byMask.get(mask);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const matched: StyleHint[] = [];
-    for (let i = 0; i < byPlace.length; i++) {
-      if ((mask & (1 << i)) !== 0) {
-        matched.push(byPlace[i]!);
-      }
-    }
-    const resolved = together(matched);
-    byMask.set(mask, resolved);
-    return resolved;
-  }
-  const matched: StyleHint[] = [];
-  let key = '';
-  for (let i = 0; i < byPlace.length; i++) {
-    const rule = byPlace[i]!;
-    if ((rule.media === undefined || matchesMedia(rule.media)) && (rule.under === undefined || standsInAncestors(ancestors, rule.under))) {
-      matched.push(rule);
-      key += `${i},`;
-    }
-  }
-  const existing = byMask.get(key);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const resolved = together(matched);
-  byMask.set(key, resolved);
-  return resolved;
-}
-
-/** Match `under` against pre-collected ancestor telling-class sets (nearest first). */
-function standsInAncestors(ancestors: readonly ReadonlySet<string>[], under: readonly (readonly string[])[]): boolean {
-  let left = under.length;
-  for (let a = 0; a < ancestors.length && left > 0; a++) {
-    const own = ancestors[a]!;
-    const needed = under[left - 1]!;
-    let matches = true;
-    for (let i = 0; i < needed.length; i++) {
-      if (!own.has(needed[i]!)) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) {
-      left -= 1;
-    }
-  }
-  return left === 0 || (left === 1 && under[0]!.every((name) => pageClasses.has(name)));
-}
-
-/** Whether `node` stands in elements with these classes, the last of them the nearest. */
-function standsIn(node: PlacedNode, under: readonly (readonly string[])[]): boolean {
-  let left = under.length;
-  for (let around = node.parentNode; around !== null && left > 0; around = around.parentNode) {
-    // Known already, but for the first of its kind: this goes up the whole page for every rule that asks.
-    let own = tellingCache.get(around.shownClasses);
-    if (own === undefined) {
-      own = tellingOf(around.shownClasses);
-    }
-    if (own === null) {
-      continue;
-    }
-    const needed = under[left - 1]!;
-    let matches = true;
-    for (let i = 0; i < needed.length; i++) {
-      if (!own.has(needed[i]!)) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) {
-      left -= 1;
-    }
-  }
-  // The outermost may be the page itself, as in `:root[data-theme="dark"] .logo`. Its classes are not on a node.
-  return left === 0 || (left === 1 && under[0]!.every((name) => pageClasses.has(name)));
-}
-
 /** Whether an element whose classes were `before` and are `now` may change how those in it are built. */
 export function tellsThoseWithin(before: string, now: string): boolean {
   if (telling.size === 0 || before === now) {
     return false;
   }
-  const prev = tellingOf(before);
-  const next = tellingOf(now);
-  if (prev === next) {
-    return false;
-  }
-  if (prev === null || next === null || prev.size !== next.size) {
-    return true;
-  }
-  for (const name of prev) {
-    if (!next.has(name)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Whether any generated-box rule (`::before`/`::after`) can match `classes`. */
-export function mayGenerate(classes: string): boolean {
-  return notes.generated.length > 0 && classes !== '' && saidOf(classes).generated.length > 0;
+  const had = before === '' ? null : saidOf(before).telling;
+  const has = now === '' ? null : saidOf(now).telling;
+  // The same ones may come in another order.
+  return had === null || has === null
+    ? had !== has
+    : had.key !== has.key && (had.names.size !== has.names.size || ![...had.names].every((name) => has.names.has(name)));
 }
 
 /** What the CSS puts in an element by itself: the content of its `::before` or its `::after`. */
 export function generatedIn(node: PlacedNode, place: GeneratedPlace): NonNullable<GeneratedBox['content']> | undefined {
-  return notes.generated.length === 0 ? undefined : saidOf(node.allClasses).generated.findLast((box) => (
-    box.place === place && (box.media === undefined || matchesMedia(box.media)) && (box.under === undefined || standsIn(node, box.under))
-  ))?.content ?? undefined;
+  if (notes.generated.length === 0) {
+    return undefined;
+  }
+  const { generated } = saidOf(node.allClasses);
+  return generated.length === 0 ? undefined : generated.findLast((box) => box.place === place && countsAt(box, node))?.content ?? undefined;
 }
 
 /** Whether what is around an element, or the page's size, has a say in that. */
@@ -988,16 +965,6 @@ export function hasPiles(): boolean {
   return notes.lifts !== undefined;
 }
 
-/** Whether some rule may make a layer of an element with these classes. */
-export function mayLift(classes: string): boolean {
-  let may = knownLifts.get(classes);
-  if (may === undefined) {
-    may = classes.split(' ').some((name) => lifts.has(name));
-    knownLifts.set(classes, may);
-  }
-  return may;
-}
-
 /** Whether some rule may give an element with these classes a background or an edge. Known in an app with levels below 0. */
 export function mayPaint(classes: string): boolean {
   return notes.paints !== undefined && classes.split(' ').some((name) => notes.paints!.includes(name));
@@ -1036,22 +1003,6 @@ export function askedContainers(): NonNullable<StyleNotes['containers']> {
 
 const NO_CONTAINERS: NonNullable<StyleNotes['containers']> = [];
 
-/** Whether some rule counts for an element with these classes while the mouse is over it. */
-export function asksForHover(classes: string): boolean {
-  if (notes.hovers === undefined) {
-    return false;
-  }
-  let asks = knownHovers.get(classes);
-  if (asks === undefined) {
-    const own = new Set(classes.split(' '));
-    asks = notes.hovers.some((needs) => needs.every((name) => own.has(name)));
-    knownHovers.set(classes, asks);
-  }
-  return asks;
-}
-
-let knownHovers = new Map<string, boolean>();
-
 /** Whether some rule may ask for rounder corners than its box has room for (`round-corners.ts`). */
 export function hasFullCorners(): boolean {
   return fullCorners;
@@ -1078,7 +1029,6 @@ export function selectedAttributes(): StyleNotes['attributes'] {
   return notes.attributes;
 }
 
-/** Whether some rule asks for an attribute of this name. */
 /** Whether an attribute with this value, or none, is what a note asks for. */
 export function attributeFits({ value, by }: StyleNotes['attributes'][number], is: string | null): boolean {
   if (is === null || value === null) {
@@ -1101,6 +1051,7 @@ export function hasSelectedAttributes(): boolean {
   return attributeNames.size > 0;
 }
 
+/** Whether some rule asks for an attribute of this name. */
 export function selectsAttribute(name: string): boolean {
   return attributeNames.has(name);
 }

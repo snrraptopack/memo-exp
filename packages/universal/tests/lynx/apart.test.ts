@@ -25,6 +25,7 @@ mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree: () => layOut
 const { flushPage } = await import('../../lynx/tree/flush');
 const { setStyleNotes } = await import('../../lynx/styles/style-notes');
 const { NativeNode, nativeRuntimeDocument } = await import('../../lynx/tree/native-tree');
+const { checkMediaLists } = await import('../../lynx/window/match-media');
 type Node = InstanceType<typeof NativeNode>;
 
 beforeEach(() => {
@@ -242,6 +243,7 @@ it('is in the line again where a wide window has it so', () => {
   flushPage();
   expect(fake(box).children.some(isMarker)).toBeTrue();
   isWide = true;
+  checkMediaLists();
   side.className = 'side now';
   flushPage();
   expect(fake(box).children.map(({ tag }) => tag)).toEqual(['text', 'text']);

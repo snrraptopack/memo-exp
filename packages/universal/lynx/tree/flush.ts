@@ -33,7 +33,7 @@ import { bringBackHolders, putInAgain } from './moved-elements';
 import { mayHaveMoved } from './moves';
 import { endRenewal, forgetRenewals, markForRenewal } from '../styles/inherited';
 import { HIDDEN, showOwnStyle } from '../styles/show-style';
-import { beginHintsPass, endHintsPass } from '../styles/style-notes';
+import { mediaMayDiffer } from '../styles/style-notes';
 import { afterEachFrame } from '../web-platform/frames';
 
 /** Whether the app is on the page. Lynx shows what is built before that by itself, all at once. */
@@ -167,18 +167,14 @@ export function prepareFlush(): void {
   if (preparations.length === 0) {
     return;
   }
-  beginHintsPass();
-  try {
-    // One may lead to another: a line that became a box is news for what it stands in.
-    while (preparations.length > 0) {
-      const prepare = preparations;
-      preparations = [];
-      for (const call of prepare) {
-        call();
-      }
+  mediaMayDiffer();
+  // One may lead to another: a line that became a box is news for what it stands in.
+  while (preparations.length > 0) {
+    const prepare = preparations;
+    preparations = [];
+    for (const call of prepare) {
+      call();
     }
-  } finally {
-    endHintsPass();
   }
 }
 

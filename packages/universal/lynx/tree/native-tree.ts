@@ -83,7 +83,7 @@ import { isPhone } from '../platform';
 import { renewInherited, renewInheritedOnPage, stylesOwnMore, type Reach } from '../styles/inherited';
 import { liveStyles, type LiveStyle } from '../styles/live-hook';
 import { movesIn, withOwnMoves } from '../styles/own-moves';
-import { askedContainers, attributeFits, colorOf, generatedIn, generatesByPlace, hasClips, hasFullCorners, hasPiles, hasSelectedAttributes, hintsAt, hintsFor, hintsOf, importantHintsOf, invalidateHintsPass, lettersAsShown, mayGenerate, mayHangElsewhere, mayHaveZIndex, mayLift, mayNeedSizeStyle, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints } from '../styles/style-notes';
+import { askedContainers, attributeFits, colorOf, generatedIn, GENERATES, generatesByPlace, GOES_BY_SIZE, HANGS, HAS_LEVEL, hasFullCorners, hasPiles, hasSelectedAttributes, hintsAt, hintsFor, hintsOf, importantHintsOf, insideMayDiffer, lettersAsShown, LIFTS, marksOf, mediaMayDiffer, reachOfInherited, selectedAttributes, selectedPlaces, selectsAttribute, selectsPlaceholder, stylesChangeLetters, tellsThoseAfter, tellsThoseWithin, withColorVariable, withGrowingField, withLimitsLifted, withStates, type Hints, type StyleContext } from '../styles/style-notes';
 import { ownHintsIn } from '../styles/own-hints';
 import { overAll } from '../styles/over-all';
 import { HIDDEN, showOwnStyle } from '../styles/show-style';
@@ -120,7 +120,7 @@ const FRAGMENT = 11;
 type NodeType = typeof ELEMENT | typeof TEXT | typeof COMMENT | typeof FRAGMENT;
 
 /** What in an element's own `style` may make a layer of it. */
-const LIFTS = /(?:^|[;\s])(?:opacity|transform|translate|rotate|scale|animation)\s*:/;
+const LIFTS_ITSELF = /(?:^|[;\s])(?:opacity|transform|translate|rotate|scale|animation)\s*:/;
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -387,6 +387,9 @@ export class NativeNode extends TagMembers {
   declare shownClasses: string;
   /** The same, for an element whose classes the page has notes of (`style-notes.ts`): an HTML one or a drawing. */
   declare allClasses: string;
+  /** What those in it stand in, as far as styles go by that, and since when that is known (`insideOf`, `style-notes.ts`). */
+  declare inside: StyleContext | undefined;
+  declare insideSince: number;
   /** Whether its classes are off until `restyle` (`undress`). */
   declare private isUndressed: boolean;
   /** Its own `style` as the Lynx element was given it last. */
@@ -442,6 +445,8 @@ export class NativeNode extends TagMembers {
     every.hiddenAsItLeft = false;
     every.shownClasses = '';
     every.allClasses = '';
+    every.inside = undefined;
+    every.insideSince = -1;
     every.isUndressed = false;
     every.shownStyle = '';
     every.shownInlineStyle = '';
@@ -1024,6 +1029,7 @@ export class NativeNode extends TagMembers {
       this.childNodes.splice(index, 0, node);
     }
     node.parentNode = this;
+    insideMayDiffer(node);
     treeChanges?.children(this, [node], [], this.childNodes[index - 1] ?? null, before);
     withinChanged();
     this.emptyMayDiffer();
@@ -1144,6 +1150,7 @@ export class NativeNode extends TagMembers {
       holdsHung = node.putAway(isKept) && (!isKept || isPhone());
     }
     this.detach(node, holdsHung, isKept);
+    insideMayDiffer(node);
   }
 
   /**
@@ -1259,8 +1266,7 @@ export class NativeNode extends TagMembers {
    * one, which gets a `z-index` (`raiseSticky`, `src/css/css-layers.ts`), and one in the window.
    */
   private isHungElsewhere(): boolean {
-    const classes = this.allClasses !== '' ? this.allClasses : this.shownClasses;
-    if (mayHangElsewhere(classes)) {
+    if ((marksOf(this.shownClasses) & HANGS) !== 0) {
       const { zIndex, fixed, sticky } = hintsAt(this);
       if (zIndex === true || (isPhone() && (fixed === true || sticky === true))) {
         return true;
@@ -1363,6 +1369,7 @@ export class NativeNode extends TagMembers {
   private attributeChanged(name: string): void {
     if (name === 'style') {
       this.inlineStyle?.follow(this.getAttribute('style') ?? '');
+      insideMayDiffer(this);
     }
     if (this.holdsShapes) {
       redraw(this);
@@ -1534,10 +1541,10 @@ export class NativeNode extends TagMembers {
     return this.inlineStyle;
   }
 
-  /** The value of a variable that this element's own `style` sets: `style="--accent: #b85d43"`. */
-  ownVariable(name: string): string | undefined {
+  /** The variables that this element's own `style` sets: `style="--accent: #b85d43"`. Undefined where it sets none. */
+  ownVariables(): ReadonlyMap<string, string> | undefined {
     const inline = this.attributes.get('style');
-    return inline === undefined || !inline.includes(name) ? undefined : variablesIn(inline).get(name);
+    return inline === undefined || !inline.includes('--') ? undefined : variablesIn(inline);
   }
 
   /** This element's own `style`, in Lynx's words as far as those are the same wherever it stands. */
@@ -1613,7 +1620,7 @@ export class NativeNode extends TagMembers {
         if (own.includes('z-index')) {
           levelMayDiffer(this);
         }
-        if (!this.isLifted && LIFTS.test(own)) {
+        if (!this.isLifted && LIFTS_ITSELF.test(own)) {
           mayBeLayer(this);
         }
       }
@@ -1905,6 +1912,7 @@ export class NativeNode extends TagMembers {
     const mayHoldDrawings = this.localName !== DRAWING_TAG && this.childNodes.length > 0;
     const previousColor = mayHoldDrawings && before !== '' && this.allClasses !== '' ? colorOf(this) : undefined;
     this.shownClasses = all;
+    insideMayDiffer(this);
     __SetClasses(this.element!, all);
     if (this.isUndressed) {
       this.isUndressed = false;
@@ -1948,16 +1956,17 @@ export class NativeNode extends TagMembers {
     liveStyles?.changed(this);
     this.sizeMayCount();
     watchHover(this);
+    const marks = marksOf(all);
     if (hasPiles()) {
-      if (mayHaveZIndex(all) && hintsAt(this).zIndex === true) {
+      if ((marks & HAS_LEVEL) !== 0 && hintsAt(this).zIndex === true) {
         levelMayDiffer(this);
       }
-      if (!this.isLifted && mayLift(all)) {
+      if (!this.isLifted && (marks & LIFTS) !== 0) {
         mayBeLayer(this);
       }
     }
     if (this.generatedAs === undefined && (this.flow !== undefined || this.field?.isToggle === true)) {
-      if (this.generated.size > 0 || mayGenerate(all) || this.localName === 'summary') {
+      if (this.generated.size > 0 || (marks & GENERATES) !== 0 || this.localName === 'summary') {
         this.generate('before');
         this.generate('after');
       }
@@ -1996,13 +2005,12 @@ export class NativeNode extends TagMembers {
 
   /** Its styles may go by its size now: a `clip-path`, or those of the elements in it (`@container`). Once it is in its place. */
   private sizeMayCount(): void {
-    const classes = this.allClasses !== '' ? this.allClasses : this.shownClasses;
     if (
       askedContainers().length > 0
       || this.clip !== undefined
       || this.roundBox !== undefined
       || this.sizes !== undefined
-      || mayNeedSizeStyle(classes)
+      || (marksOf(this.shownClasses) & GOES_BY_SIZE) !== 0
     ) {
       sizeChecks.add(this);
       if (!sizeCheckScheduled) {
@@ -2040,7 +2048,6 @@ export class NativeNode extends TagMembers {
    * and drawn in another color.
    */
   tellThoseWithin(): void {
-    invalidateHintsPass();
     for (const child of this.shownNodes) {
       if (child.nodeType === TEXT) {
         if (child.element !== undefined && stylesChangeLetters()) {
@@ -2074,6 +2081,7 @@ export class NativeNode extends TagMembers {
     if (this.kind !== undefined && this.element !== undefined) {
       this.isUndressed = true;
       this.shownClasses = '';
+      insideMayDiffer(this);
       __SetClasses(this.element, '');
       if (this.flow?.inner !== undefined) {
         __SetClasses(this.flow.inner, '');
@@ -2091,6 +2099,7 @@ export class NativeNode extends TagMembers {
    * goes on.
    */
   restyle(): void {
+    mediaMayDiffer();
     // Lynx took all that the classes gave for taken away, and has the copies to match (`styles/inherited.ts`).
     this.renewInherited('all in it');
     liveStyles?.renew();

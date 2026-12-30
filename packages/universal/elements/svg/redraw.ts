@@ -8,7 +8,7 @@ import { ancestorsOf } from '../../lynx/tree/ancestors';
 import { beforeFlush } from '../../lynx/tree/flush';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import type { AnimateOptions, Frames, PlayedAnimation } from '../../lynx/tree/animate';
-import { cachedInheritedColor, colorOf, hintsAt, pageColor } from '../../lynx/styles/style-notes';
+import { colorOf, hintsAt, pageColor } from '../../lynx/styles/style-notes';
 import { DRAWING_TAG } from '../../src/shared/html-tags';
 import { drawingOf, withoutSize, type DrawnNode } from './drawing';
 import { ShownDrawing } from './shown-drawing';
@@ -197,18 +197,16 @@ function withCurrentColor(text: string, drawing: NativeNode): string {
 
 /** The CSS `color` of `node`, or of the nearest element around it that has one. */
 export function inheritedColor(node: NativeNode): string | undefined {
-  return cachedInheritedColor(node, () => {
-    const ownStyle = node.attributes.get('style');
-    if (ownStyle !== undefined && /color/i.test(ownStyle)) {
-      const own = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(ownStyle)?.[1]!.trim();
-      if (own !== undefined && own !== '' && !/^inherit$|^currentcolor$/i.test(own) && !own.includes('var(')) {
-        return own;
-      }
+  const ownStyle = node.attributes.get('style');
+  if (ownStyle !== undefined && /color/i.test(ownStyle)) {
+    const own = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(ownStyle)?.[1]!.trim();
+    if (own !== undefined && own !== '' && !/^inherit$|^currentcolor$/i.test(own) && !own.includes('var(')) {
+      return own;
     }
-    const color = (node.localName === DRAWING_TAG ? styles?.color(node) : undefined) ?? (node.allClasses === '' ? undefined : colorOf(node));
-    if (color !== undefined) {
-      return color;
-    }
-    return node.parentNode !== null ? inheritedColor(node.parentNode) : pageColor();
-  });
+  }
+  const color = (node.localName === DRAWING_TAG ? styles?.color(node) : undefined) ?? (node.allClasses === '' ? undefined : colorOf(node));
+  if (color !== undefined) {
+    return color;
+  }
+  return node.parentNode !== null ? inheritedColor(node.parentNode) : pageColor();
 }

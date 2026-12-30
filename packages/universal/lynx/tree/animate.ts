@@ -14,7 +14,7 @@
  * https://developer.mozilla.org/en-US/docs/Web/API/Element/animate
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import type { ElementRef } from '@lynx-js/type-element-api';
+import type { ElementEvent, ElementRef } from '@lynx-js/type-element-api';
 import { flushPage } from './flush';
 import { listen, unlisten } from './listeners';
 import { withOneTransform } from '../styles/own-moves';

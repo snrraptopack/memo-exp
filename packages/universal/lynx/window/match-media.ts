@@ -4,6 +4,7 @@
  * Style files need little of it. Lynx reads their own `@media` for the window's size, and the host tells it of a dark phone
  * directly. For any other, the page has a class (`src/css/css-media.ts`).
  */
+import { mediaMayDiffer } from '../styles/style-notes';
 import { Event, EventTarget, type EventListenerOrObject } from '../web-platform/events';
 import { readQuery } from './media-query';
 
@@ -76,8 +77,9 @@ export function matchMedia(query: string): MediaQueryList {
   return known;
 }
 
-/** Something that a query may ask for has changed. */
+/** Something that a query may ask for has changed. The page's own styles are the first to go by it. */
 export function checkMediaLists(): void {
+  mediaMayDiffer();
   for (const list of mediaLists.values()) {
     list.check();
   }

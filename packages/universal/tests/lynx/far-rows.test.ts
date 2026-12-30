@@ -118,7 +118,7 @@ async function draw(count = 1): Promise<void> {
 
 /** The lists of a test, which end with it. */
 const lists: { dispose(): void }[] = [];
-let clock: { mockRestore(): void };
+let clock: { mockRestore(): void; mockImplementation(now: () => number): unknown };
 let app: Node | undefined;
 let view: Node;
 beforeEach(() => {

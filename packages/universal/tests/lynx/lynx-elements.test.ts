@@ -718,7 +718,7 @@ it('has a box that scrolls count its padding outside of its size, as others do',
   const [list, within, across, part] = ['list', 'list within', 'across set', 'part'].map((name) => html('div', name, view));
   const contacts = html('ul', 'list', view);
   flushPage();
-  const inner = (node: NativeNode) => fake(node).children[0]!.styles;
+  const inner = (node: InstanceType<typeof NativeNode>) => fake(node).children[0]!.styles;
   const alone = 'padding: 0px !important;';
 
   // The scroll view has the padding for its size, and the box in it lies over that and has it too.

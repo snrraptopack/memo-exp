@@ -4,7 +4,7 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { isPhone } from '../platform';
-import { asksForHover } from '../styles/style-notes';
+import { HOVERS, marksOf } from '../styles/style-notes';
 import { afterDrawing } from './after-drawing';
 import { flushPage } from './flush';
 import { listen } from './listeners';
@@ -16,7 +16,7 @@ const heard = new WeakSet<ElementRef>();
 /** Watch the mouse for `node`, if a rule asks for it. */
 export function watchHover(node: NativeNode): void {
   const { element } = node;
-  if (element === undefined || isPhone() || heard.has(element) || !asksForHover(node.shownClasses)) {
+  if (element === undefined || (marksOf(node.shownClasses) & HOVERS) === 0 || isPhone() || heard.has(element)) {
     return;
   }
   heard.add(element);
