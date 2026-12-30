@@ -134,7 +134,6 @@ it.each([
   [{ android: { permissions: 'READ_CONTACTS' } }, '`android.permissions` must be a list of Android\'s names'],
   [{ android: { permissions: ['READ_CONTACTS" />'] } }, '`android.permissions` must be a list of Android\'s names'],
   [{ leaveOut: ['camera'] }, '`leaveOut` names "camera", which is no native API'],
-  [{ reasons: { vibrate: 'To buzz.' } }, '`reasons` names "vibrate", which asks the person for nothing. There are: location, notification, and the app\'s plugins.'],
   [{ reasons: { location: ' ' } }, '`reasons.location` must be a sentence'],
   [{ icon: './none.png' }, 'there is no icon at ./none.png'],
 ])('refuses %j', (config, message) => {
@@ -152,6 +151,8 @@ it('takes a reason for a plugin, and refuses one for something the finished app 
   expect(() => checkReasons(settings, ['torch'])).toThrow(
     'auwla: native.config.ts: `reasons` names "contacts", which asks the person for nothing. There are: location, notification, torch.',
   );
+  // One of our own that asks nobody. Refused here since a plugin may have its name: `contacts` is one of ours too.
+  expect(() => checkReasons(check({ reasons: { vibrate: 'To buzz.' } }), [])).toThrow('`reasons` names "vibrate", which asks the person for nothing.');
 });
 
 it('takes a square PNG of 512 pixels or more as the icon', () => {

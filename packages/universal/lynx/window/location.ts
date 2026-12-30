@@ -27,6 +27,8 @@ export interface LocationHandlers {
   navigate(url: URL, options: { readonly replace: boolean }): void;
   /** Start the current page afresh, as a browser's reload does. */
   reload(): void;
+  /** Show the app's page at `path`, unless it is the one shown. */
+  open(path: string): void;
 }
 
 let handlers: LocationHandlers | null = null;
@@ -34,6 +36,11 @@ let handlers: LocationHandlers | null = null;
 /** Set what the app does when code goes somewhere with `location`, or clear it with null. */
 export function setLocationHandlers(next: LocationHandlers | null): void {
   handlers = next;
+}
+
+/** Show the app's page at `path`, `/alert/7`, as something outside the page asks for it. An app without routes has only the one. */
+export function openPage(path: string): void {
+  handlers?.open(path);
 }
 
 export class Location {

@@ -13,7 +13,9 @@
  * To add one, make such a folder, and name it here and in `desktop/host-calls.js`.
  */
 import type { NativeApi } from './api.ts';
+import { battery } from './battery/about.ts';
 import { clipboard } from './clipboard/about.ts';
+import { contacts } from './contacts/about.ts';
 import { download } from './download/about.ts';
 import { files } from './files/about.ts';
 import { letters } from './letters/about.ts';
@@ -27,6 +29,7 @@ import { random } from './random/about.ts';
 import { share } from './share/about.ts';
 import { unlock } from './unlock/about.ts';
 import { vibrate } from './vibrate/about.ts';
+import { wakelock } from './wakelock/about.ts';
 
 export type { NativeApi };
 
@@ -44,5 +47,8 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   download,
   pictures,
   letters,
+  wakelock,
+  contacts,
+  battery,
   plugins,
 ];

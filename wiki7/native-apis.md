@@ -33,7 +33,10 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Keep a file: a phone's downloads, a save dialog on a PC | `<a href="…" download="drawing.png">`, and `document.createElement('a')` with `click()` |
 | Pictures in code, and on a canvas | `new Image()`, `createImageBitmap()`, `drawImage()`, `createPattern()` |
 | Take a photo, on a phone | `takePhoto()`, from the same |
-| Notifications from the app | `new Notification()`, `Notification.requestPermission()` |
+| Notifications from the app | `new Notification()`, `Notification.requestPermission()`, with `navigate` for the page a press opens |
+| Someone from the phone's contacts | `navigator.contacts.select(['name', 'tel'])` |
+| The screen stays on | `navigator.wakeLock.request('screen')` |
+| How full the phone is | `navigator.getBattery()` |
 | Where the phone is | `navigator.geolocation` |
 | What the person allows | `navigator.permissions.query()`, and `openSettings()` from `@auwla/universal/permissions` |
 | Sign-in cookies | nothing: `Set-Cookie` works |
@@ -70,6 +73,14 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
   as a new place or the press of a notification.
 - **The host names what it has** in the page's start data, and the page adds only that to `navigator`.
   So `'share' in navigator` is true on a phone and false on the desktop.
+
+**The app can be opened at one of its pages.** An intent with `dev.auwla.open` (`AppScreen.opening`, and `AppPage.at` for a plugin) says which. An app that
+was closed starts there with its first page behind it (`StartData.openAt`), and one that runs goes there (`HostRequest.openAt`, `openPage`). A press of
+`new Notification()` goes through the API instead, since a handler may keep the app where it is. What comes while the page is still starting is kept until
+it has (`MainActivity.openedWith`). Android may make the screen anew with an intent of days ago, which counts for nothing then. Checked on an emulator
+(Android 16, 2026-12-30): open, closed, and at 0.3, 1 and 1.8 seconds into a start.
+
+**Types that `lib.dom` lacks** are in [web-types.ts](../packages/compiler/src/web-types.ts), so every app has them.
 
 **An app has only what it uses.** The build bundles the app, then looks in the finished code, its
 libraries' included, for each API: a member of `navigator`, a global, or a text that only a module's code
@@ -179,9 +190,6 @@ Most have a name on the web already:
 
 | What | What the app writes | Permission on Android |
 | --- | --- | --- |
-| Keep the screen on | `navigator.wakeLock.request('screen')` | none |
-| Choose a contact | `navigator.contacts.select(['name', 'tel'])` | none: the phone's own list is opened |
-| The battery | `navigator.getBattery()` | none |
 | Which way the phone is held, and its movements | `deviceorientation`, `devicemotion`, `screen.orientation` | none |
 | Scan a code | `BarcodeDetector` | none for a photo |
 | Camera, torch and microphone in the page | `navigator.mediaDevices.getUserMedia()`, `MediaRecorder`, a track's `torch` | the person is asked |

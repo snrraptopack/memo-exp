@@ -13,6 +13,9 @@
 | share a text or a link | [Share](./share.md) | on phones | no | yes |
 | lock the app with a fingerprint | [Lock the app](./unlock.md) | no | no | yes |
 | know what the person allows | [What the person allows](./permissions.md) | yes | yes | yes |
+| let people choose a contact | [Choose a contact](./contacts.md) | some | no | yes |
+| keep the screen on | [Keep the screen on](./screen-on.md) | yes | no | yes |
+| know how full the battery is | [The battery](./battery.md) | some | no | yes |
 | buzz | [Buzz](./vibration.md) | some | no | yes |
 | open a website, a mail or a call | [Links out of the app](./links-out.md) | yes | yes | yes |
 | keep people signed in | [Signing in](./sign-in.md) | yes | yes | yes |

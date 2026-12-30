@@ -12,6 +12,9 @@ it.each([
   ['navigator.clipboard.writeText("x")', ['clipboard']],
   ['globalThis.navigator?.share({url})', ['share']],
   ['navigator.vibrate?.(10)', ['vibrate']],
+  ["if('wakeLock'in navigator)await navigator.wakeLock.request('screen')", ['wakelock']],
+  ['navigator.contacts.select(["tel"])', ['contacts']],
+  ['(await navigator.getBattery()).level', ['battery']],
   ['window.navigator["share"](data)', ['share']],
   ['if("canShare"in navigator)show()', ['share']],
   // `?.`, as the bundler rewrites it.

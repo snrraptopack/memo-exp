@@ -10,6 +10,7 @@ import { setLinkOpener } from '../../lynx/pages/open-link';
 import { startRouter, type NativeRouter, type PageHistory } from '../../lynx/pages/router';
 import { attachPage } from '../../lynx/tree/attached-page';
 import { pageDocument } from '../../lynx/window/document';
+import { openPage } from '../../lynx/window/location';
 
 let router: NativeRouter | undefined;
 
@@ -63,6 +64,49 @@ it('does not go back past a page that replaced the one before it', async () => {
   await settle();
   expect(shown()).toBe('/');
   expect(router.back()).toBe(false);
+});
+
+it('opens at the page it was opened for, with the start behind it', async () => {
+  const opened = (openAt: string, history?: PageHistory) => {
+    router?.dispose();
+    router = startRouter({ startPath: '/', origin: 'https://banter.dev', openAt, ...(history === undefined ? {} : { history }) });
+    return shown();
+  };
+  expect(opened('/alert/7?from=note#map')).toBe('/alert/7?from=note#map');
+  expect(router!.back()).toBe(true);
+  await settle();
+  expect([shown(), router!.back()]).toEqual(['/', false]);
+
+  // The start itself has nothing behind it, and what is no page of the app opens the start.
+  for (const path of ['/', '//example.com/a', 'https://example.com', 'javascript:alert(1)']) {
+    expect([opened(path), router!.back()]).toEqual(['/', false]);
+  }
+
+  // After the pages of an earlier start, without those the person had gone back from.
+  const history = { entries: [{ href: '/', state: null }, { href: '/people', state: null }, { href: '/gone', state: null }], index: 1 };
+  expect(opened('/alert/7', history)).toBe('/alert/7');
+  expect(router!.back()).toBe(true);
+  await settle();
+  expect(shown()).toBe('/people');
+});
+
+it('opens a page from outside once, and not again while it is the one shown', async () => {
+  router = startRouter({ startPath: '/', origin: undefined });
+  for (const path of ['/alert/7', '/alert/7']) {
+    openPage(path);
+    await settle();
+  }
+  expect([shown(), router.back()]).toEqual(['/alert/7', true]);
+  await settle();
+  expect([shown(), router.back()]).toEqual(['/', false]);
+
+  // A handler of the app's own that goes there too, as browsers without `navigate` need one.
+  router.go('/alert/8');
+  openPage('/alert/8');
+  await settle();
+  expect([shown(), router.back()]).toEqual(['/alert/8', true]);
+  await settle();
+  expect([shown(), router.back()]).toEqual(['/', false]);
 });
 
 it('follows a link to the page before this one by going back to it', async () => {

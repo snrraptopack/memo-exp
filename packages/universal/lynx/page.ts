@@ -87,6 +87,7 @@ import type { NativeNode } from './tree/native-tree';
 import { setLinkOpener } from './pages/open-link';
 import { setMediaBase } from './tree/media-address';
 import { documentElement } from './window/html-element';
+import { openPage } from './window/location';
 import { liveStyles } from './styles/live-hook';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './styles/style-notes';
 import { setSafeArea, type SafeArea } from './layout/safe-area';
@@ -212,6 +213,8 @@ interface HostRequest {
    * there is one, and otherwise asks the host to leave the app.
    */
   readonly back?: boolean;
+  /** The app was opened again at this page from outside. Empty for none: what a request leaves out stays as the last one had it. */
+  readonly openAt?: string;
   /** What the phone draws over at each edge has changed, as when it is turned (`safe-area.ts`). */
   readonly safeArea?: SafeArea;
   /** The network, the look the person prefers, or the app's place in front, has changed. */
@@ -226,6 +229,8 @@ interface StartData {
   readonly mediaBase?: string;
   /** The page the app opens at, `/` when not given: `/notes/7`. */
   readonly path?: string;
+  /** The page the app was opened for from outside, as by the press of a notification: `/alert/7`. Empty for none. */
+  readonly openAt?: string;
   /**
    * For a host that starts the page again while the app is worked on (`auwla android --watch`): the
    * pages the last one said the person went through, to open on, as the text it was sent as. Empty
@@ -360,6 +365,7 @@ export function renderPage(app: NativeApp): void {
       startPath: data.path ?? '/',
       origin: server === undefined ? undefined : new URL(server).origin,
       ...(data.history ? { history: JSON.parse(data.history) as PageHistory } : {}),
+      ...(data.openAt ? { openAt: data.openAt } : {}),
     });
     if (data.history !== undefined) {
       startTouchNotes((text) => sendMessage(PAGE_NOTE, { text }));
@@ -475,6 +481,10 @@ export function renderPage(app: NativeApp): void {
         if (!wentBack) {
           sendMessage(LEAVE, {});
         }
+      }
+
+      if (request.openAt) {
+        openPage(request.openAt);
       }
 
       const check = request.check === undefined ? undefined : app.checks[request.check];

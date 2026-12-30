@@ -5,6 +5,7 @@
  */
 import type { RouteTable } from '@auwla/router';
 import type { DOMIntrinsicElements } from './jsx/dom-types';
+import type {} from './web-types';
 
 declare global {
   /** Compiler-owned calls; the compiler supplies runtime imports when needed (`core/resolve/ambient.ts`). */

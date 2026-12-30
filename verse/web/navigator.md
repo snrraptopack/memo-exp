@@ -9,6 +9,9 @@
 | [`geolocation`](../features/location.md) | where the phone is | yes | no | yes |
 | [`permissions`](../features/permissions.md) | what the person allows the app | yes | yes | yes |
 | [`vibrate()`](../features/vibration.md) | a buzz | some | no | yes |
+| [`contacts`](../features/contacts.md) | someone the person chooses | some | no | yes |
+| [`wakeLock`](../features/screen-on.md) | keeps the screen on | yes | no | yes |
+| [`getBattery()`](../features/battery.md) | how full it is | some | no | yes |
 | `userAgent` | `'Auwla'` in a native app | yes | yes | yes |
 
 Each link has the whole of it, with an example. What else a phone can do has no place in `navigator`, on the web either:
@@ -52,5 +55,5 @@ const greeting = navigator.language.startsWith('fr') ? 'Bonjour' : 'Hello';
 
 ## What is not there
 
-`serviceWorker`, `mediaDevices`, `storage`, `wakeLock`, `bluetooth`, `credentials`, `getBattery()` and `sendBeacon()`.
+`serviceWorker`, `mediaDevices`, `storage`, `bluetooth`, `credentials` and `sendBeacon()`.
 An app needs no service worker to [work offline](../features/offline.md).

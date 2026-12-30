@@ -99,11 +99,13 @@ export function startRouter(options: {
   readonly startPath: string;
   readonly origin: string | undefined;
   readonly history?: PageHistory;
+  /** The page the app was opened for from outside, as by the press of a notification. The phone's back button leads from it to the start. */
+  readonly openAt?: string;
 }): NativeRouter {
+  const { entries, index } = openedAt(options.openAt, options.history ?? { entries: [{ href: options.startPath, state: null }], index: 0 });
   const routeHistory = createMemoryRouteHistory({
-    ...(options.history === undefined
-      ? { initialEntries: [options.startPath] }
-      : { initialEntries: options.history.entries, initialIndex: options.history.index }),
+    initialEntries: entries,
+    initialIndex: index,
     ...(options.origin === undefined ? {} : { origin: options.origin }),
   });
   const runtime = createRouteRuntime({ routeHistory, page: markedPage });
@@ -160,6 +162,12 @@ export function startRouter(options: {
       // The page shown prepares its data again and is built anew, as a browser's reload shows it.
       runtime.reloadPage();
     },
+    open(path) {
+      const shown = runtime.snapshot().href;
+      if (new URL(path, shown).href !== shown) {
+        go(path);
+      }
+    },
   });
 
   return {
@@ -191,6 +199,18 @@ export function startRouter(options: {
       runtime.dispose();
     },
   };
+}
+
+/** `history` with the page at `href` after the one it shows, unless it shows that one. What is no page of the app is left out. */
+function openedAt(href: string | undefined, history: PageHistory): PageHistory {
+  // Any origin does: this only tells `/alert/7` from an address elsewhere, such as `//example.com`.
+  const base = 'http://app.invalid';
+  const url = href !== undefined && URL.canParse(href, base) ? new URL(href, base) : undefined;
+  const path = url?.origin === base ? url.pathname + url.search + url.hash : undefined;
+  if (path === undefined || path === history.entries[history.index]?.href) {
+    return history;
+  }
+  return { entries: [...history.entries.slice(0, history.index + 1), { href: path, state: null }], index: history.index + 1 };
 }
 
 /** The pages in `routeHistory`, as paths of the app: its server's address may change between two starts. */

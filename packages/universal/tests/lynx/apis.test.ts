@@ -4,6 +4,8 @@
  */
 import { beforeEach, expect, it } from 'bun:test';
 import { installClipboard } from '../../apis/clipboard/page';
+import { installBattery } from '../../apis/battery/page';
+import { installContacts } from '../../apis/contacts/page';
 import { installFiles } from '../../apis/files/page';
 import { connectHostCalls } from '../../lynx/host/host-calls';
 import { installGeolocation } from '../../apis/location/page';
@@ -11,8 +13,10 @@ import { installNotification } from '../../apis/notification/page';
 import { installPermissions } from '../../apis/permissions/page';
 import { installShare } from '../../apis/share/page';
 import { installVibrate } from '../../apis/vibrate/page';
+import { installWakeLock } from '../../apis/wakelock/page';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { pageDocument } from '../../lynx/window/document';
+import { setLocationHandlers } from '../../lynx/window/location';
 import { Event as PageEvent } from '../../lynx/web-platform/events';
 import { File as PageFile } from '../../lynx/web-platform/blob';
 import { createFetch } from '../../lynx/web-platform/fetch';
@@ -53,6 +57,9 @@ installClipboard(native as unknown as Record<string, unknown>);
 installShare(native as unknown as Record<string, unknown>);
 installVibrate(native as unknown as Record<string, unknown>);
 installGeolocation(native as unknown as Record<string, unknown>);
+installWakeLock(native as unknown as Record<string, unknown>);
+installContacts(native as unknown as Record<string, unknown>);
+installBattery(native as unknown as Record<string, unknown>);
 installNotification({}, 'default');
 
 beforeEach(() => {
@@ -193,12 +200,105 @@ it('shows a notification once the person allows it, and hears of its press', asy
   note.onshow = () => heard.push('show');
   note.addEventListener('click', () => heard.push(`click ${(note.data as { room: number }).room}`));
   await settle();
-  expect(calls.at(-1)).toEqual({ api: 'notification', method: 'show', value: { key: 'room-7', title: 'Ama', body: 'At six', silent: false } });
+  expect(calls.at(-1)).toEqual({ api: 'notification', method: 'show', value: { key: 'room-7', title: 'Ama', body: 'At six', silent: false, path: '' } });
 
   tell({ api: 'notification', value: { key: 'room-7' } });
   // Pressed, it is gone: another press of the same name is none of its business.
   tell({ api: 'notification', value: { key: 'room-7' } });
   expect(heard).toEqual(['error', 'show', 'click 7']);
+});
+
+it('opens the page of a notification that is pressed, unless a handler prevents it', async () => {
+  const opened: string[] = [];
+  setLocationHandlers({ navigate() {}, reload() {}, open: (path) => opened.push(path) });
+
+  const note = new Notified('Alert', { tag: 'alert-7', navigate: '/alert/7?from=note#map' });
+  await settle();
+  expect((calls.at(-1)!.value as { path: string }).path).toBe('/alert/7?from=note#map');
+  tell({ api: 'notification', value: { key: 'alert-7', path: '/alert/7?from=note#map' } });
+
+  const kept = new Notified('Alert', { tag: 'alert-8', navigate: '/alert/8' });
+  kept.onclick = (event) => event.preventDefault();
+  await settle();
+  tell({ api: 'notification', value: { key: 'alert-8', path: '/alert/8' } });
+
+  // Made before the app was closed: the page has nothing of it, and the host kept where it leads.
+  tell({ api: 'notification', value: { key: 'from-yesterday', path: '/alert/9' } });
+  tell({ api: 'notification', value: { key: 'without-a-page', path: null } });
+  expect(opened).toEqual(['/alert/7?from=note#map', '/alert/9']);
+
+  // Another site is no page of the app.
+  void new Notified('Out', { tag: 'out', navigate: 'https://example.com/a' });
+  await settle();
+  expect((calls.at(-1)!.value as { path: string }).path).toBe('');
+  expect(note.navigate).toEndWith('/alert/7?from=note#map');
+  setLocationHandlers(null);
+});
+
+// ---- The screen, contacts and the battery ----------------------------------------------------------
+
+/** The app is left, or come back to. */
+function show(state: 'visible' | 'hidden'): void {
+  Object.defineProperty(pageDocument, 'visibilityState', { configurable: true, value: state });
+  pageDocument.dispatchEvent(new PageEvent('visibilitychange'));
+}
+
+it('keeps the screen on while anything holds it, and no longer than the app is in front', async () => {
+  // Coming back, the page asks again whether notifications are allowed.
+  answerTo = ({ method }) => ({ value: method === 'permission' ? 'granted' : null });
+  const released: string[] = [];
+  const [one, two] = [await native.wakeLock.request('screen'), await native.wakeLock.request()];
+  one.onrelease = () => released.push('one');
+  two.addEventListener('release', () => released.push('two'));
+  await one.release();
+  await one.release();
+  expect([one.released, two.released, calls.map(({ value }) => value)]).toEqual([true, false, [true, true]]);
+
+  show('hidden');
+  expect([two.released, released, calls.at(-1)!.value]).toEqual([true, ['one', 'two'], false]);
+  await expect(native.wakeLock.request('screen')).rejects.toMatchObject({ name: 'NotAllowedError' });
+  show('visible');
+  const again = await native.wakeLock.request('screen');
+  expect(again.released).toBe(false);
+  await again.release();
+});
+
+it('gives whom the person chose, with a list for each that was asked for', async () => {
+  answerTo = ({ value }) => ({ value: value === 'email' ? { name: 'Ama', email: 'ama@example.com' } : { name: 'Kofi', tel: '+233 20 123' } });
+  expect(await native.contacts.select(['name', 'tel'])).toEqual([{ name: ['Kofi'], tel: ['+233 20 123'] }]);
+  expect(await native.contacts.select(['email'])).toEqual([{ email: ['ama@example.com'] }]);
+  expect(await native.contacts.select(['name', 'email', 'tel'])).toEqual([{ name: ['Kofi'], email: [], tel: ['+233 20 123'] }]);
+  expect(calls.map(({ value }) => value)).toEqual(['tel', 'email', 'tel']);
+
+  answerTo = () => ({ value: null });
+  expect(await native.contacts.select(['name'])).toEqual([]);
+  await expect(native.contacts.select([])).rejects.toThrow(TypeError);
+  await expect(native.contacts.select(['address'])).rejects.toThrow('not "address"');
+
+  // One list at a time, and another once it is closed, also after a failure.
+  answerTo = () => ({ error: { name: 'NotSupportedError', message: 'no list' } });
+  const [first, second] = await Promise.allSettled([native.contacts.select(['tel']), native.contacts.select(['tel'])]);
+  expect([(first as PromiseRejectedResult).reason.name, (second as PromiseRejectedResult).reason.name]).toEqual(['NotSupportedError', 'InvalidStateError']);
+  await expect(native.contacts.select(['tel'])).rejects.toMatchObject({ name: 'NotSupportedError' });
+});
+
+it('tells how full the phone is, and of what changes', async () => {
+  answerTo = () => ({ error: { name: 'NotAllowedError', message: 'not yet' } });
+  await expect(native.getBattery()).rejects.toThrow('not yet');
+
+  answerTo = () => ({ value: { level: 0.4, charging: false, untilFull: -1 } });
+  const battery = await native.getBattery();
+  expect(await native.getBattery()).toBe(battery);
+  expect([battery.level, battery.charging, battery.chargingTime, battery.dischargingTime]).toEqual([0.4, false, Infinity, Infinity]);
+
+  const heard: string[] = [];
+  battery.onlevelchange = () => heard.push(`level ${battery.level}`);
+  battery.addEventListener('chargingchange', () => heard.push(`charging ${battery.charging}`));
+  battery.onchargingtimechange = () => heard.push(`full in ${battery.chargingTime}`);
+  tell({ api: 'battery', value: { level: 0.39, charging: false, untilFull: -1 } });
+  tell({ api: 'battery', value: { level: 0.39, charging: false, untilFull: -1 } });
+  tell({ api: 'battery', value: { level: 0.39, charging: true, untilFull: 1800 } });
+  expect(heard).toEqual(['level 0.39', 'charging true', 'full in 1800']);
 });
 
 it('gives each notification without a tag a name of its own, and closes it by that', async () => {

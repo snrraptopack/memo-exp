@@ -36,11 +36,15 @@ final class NotificationApi implements NativeApi {
 
         screen.onOpenedAgain((intent) -> {
             String key = intent.getStringExtra(PRESSED);
-            if (key != null) {
-                JavaOnlyMap event = new JavaOnlyMap();
-                event.putString("key", key);
-                screen.tell("notification", event);
+            if (key == null) {
+                return false;
             }
+            // The page may keep the app where it is, so it goes there by itself.
+            JavaOnlyMap event = new JavaOnlyMap();
+            event.putString("key", key);
+            event.putString("path", intent.getStringExtra(AppScreen.OPEN_AT));
+            screen.tell("notification", event);
+            return true;
         });
     }
 
@@ -96,10 +100,7 @@ final class NotificationApi implements NativeApi {
                 silent ? "Quiet notifications" : "Notifications",
                 silent ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_HIGH));
 
-        // Back to the screen as it is, not a new one over it.
-        Intent open = new Intent(activity, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(PRESSED, key);
+        Intent open = AppScreen.opening(activity, value.getString("path")).putExtra(PRESSED, key);
         PendingIntent press = PendingIntent.getActivity(activity, key.hashCode(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 

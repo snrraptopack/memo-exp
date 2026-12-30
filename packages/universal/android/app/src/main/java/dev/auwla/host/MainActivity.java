@@ -109,6 +109,9 @@ public final class MainActivity extends Activity implements PageHost {
     /** Whether the page has started, so it can answer the back button. */
     private boolean pageStarted = false;
 
+    /** What the app was opened with from outside, until the page is there to be told. */
+    private Intent openedWith;
+
     /** How long the phone may show the app's icon, in milliseconds. A page that takes longer shows its background meanwhile. */
     private static final long LONGEST_WAIT_FOR_PAGE = 6000;
 
@@ -176,6 +179,10 @@ public final class MainActivity extends Activity implements PageHost {
         calls = new HostCalls(screen, this::sendToPage);
         device = new Device(this, this::onDeviceChange);
         updates = new LiveUpdates(this);
+
+        // Android makes a screen anew with what it was first opened with, such as a notification pressed days ago.
+        boolean isOpenedAnew = savedInstanceState == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+        openedWith = isOpenedAnew ? getIntent() : null;
 
         frame = new FrameLayout(this);
         page = createPage();
@@ -310,6 +317,7 @@ public final class MainActivity extends Activity implements PageHost {
                     .put("pageMotion", true)
                     // Left out when null, as it is in every released app.
                     .put("history", updates.history())
+                    .put("openAt", openedWith == null ? null : openedWith.getStringExtra(AppScreen.OPEN_AT))
                     .put("safeArea", inPagePixels(safeArea))
                     .toString();
         } catch (JSONException error) {
@@ -334,6 +342,7 @@ public final class MainActivity extends Activity implements PageHost {
         barIcons.setBars(edges.top, edges.bottom);
         if (first) {
             page.renderTemplateUrl(BUNDLE, startData());
+            openedWith = null;
         } else {
             JSONObject change = new JSONObject();
             try {
@@ -404,7 +413,24 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        screen.openedAgain(intent);
+        if (pageStarted) {
+            tellOpened(intent);
+        } else {
+            openedWith = intent;
+        }
+    }
+
+    /** Show the page that someone outside the app opened it at. */
+    private void tellOpened(Intent intent) {
+        String path = intent.getStringExtra(AppScreen.OPEN_AT);
+        if (screen.openedAgain(intent) || path == null || page == null) {
+            return;
+        }
+        try {
+            ask(new JSONObject().put("openAt", path).put("back", false));
+        } catch (JSONException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     /** Send the page a global event. Called on any thread. */
@@ -419,6 +445,10 @@ public final class MainActivity extends Activity implements PageHost {
     private void ask(JSONObject request) {
         try {
             request.put("request", ++requests);
+            // The page keeps what a request leaves out as the last one had it, and would open that page once more.
+            if (!request.has("openAt")) {
+                request.put("openAt", "");
+            }
         } catch (JSONException error) {
             throw new IllegalStateException(error);
         }
@@ -589,6 +619,10 @@ public final class MainActivity extends Activity implements PageHost {
         @Override
         public void onLoadSuccess() {
             pageStarted = true;
+            if (openedWith != null) {
+                tellOpened(openedWith);
+                openedWith = null;
+            }
         }
 
         @Override

@@ -33,7 +33,7 @@ This page starts from nothing. You need no Android experience: every Java line i
 
 Usually not. Look in this order:
 
-1. **Is it on [Device & Native APIs](./device-apis.md)?** Sharing, the clipboard, photos, location, notifications, vibration and unlocking with a fingerprint already work.
+1. **Is it on [Device & Native APIs](./device-apis.md)?** Sharing, the clipboard, photos, location, notifications, choosing a contact, keeping the screen on, the battery, vibration and unlocking with a fingerprint already work.
 2. **Can an npm package written in JavaScript do it?** Most run as they are: charts, dates and QR codes need no native code. One that draws with WebGL, such as MapLibre, does not work in a native app yet. See [Web APIs & npm packages](./web-apis-and-packages.md).
 3. **Does it need the device itself, or a library that exists only for Android?** Then write a plugin.
 
@@ -441,6 +441,51 @@ Your plugin's class exists only while the app is open. Android can also start a 
 
 - **It can't reach the page or your plugin's class**, as neither is there. It does its work alone, such as showing a notification, and saves what the page should know later, for example in Android's `SharedPreferences`.
 - **An event with no listener is lost.** `emit` keeps nothing for later. So give the page a method that returns what was saved, and call it as the app opens.
+- **It can open the app at a page.** `AppPage.at(context, "/alert/7")` is an intent that does so, whether the app is open or closed. The phone's back button leads from there to your first page.
+
+This shows a notification that opens a page when it is pressed. A service can call it while the app is closed, as a service is a `Context` too:
+
+```java
+// src/plugins/alarm/android/Alarm.java
+package plugins.alarm;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+
+import dev.auwla.plugin.AppPage;
+import dev.auwla.plugin.FromPage;
+import dev.auwla.plugin.Plugin;
+
+public final class Alarm extends Plugin {
+
+    /** `alarm.call('show', title, path)` in index.ts. */
+    @FromPage
+    public void show(String title, String path) {
+        show(activity(), title, path);
+    }
+
+    static void show(Context context, String title, String path) {
+        NotificationManager phone = context.getSystemService(NotificationManager.class);
+        phone.createNotificationChannel(new NotificationChannel("alarms", "Alarms", NotificationManager.IMPORTANCE_HIGH));
+
+        PendingIntent press = PendingIntent.getActivity(context, path.hashCode(), AppPage.at(context, path),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        phone.notify(path.hashCode(), new Notification.Builder(context, "alarms")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle(title)
+                .setContentIntent(press)
+                .setAutoCancel(true)
+                .build());
+    }
+}
+```
+
+- A **channel** is a kind of notification that the person can turn off by itself in the phone's settings. Android wants every notification to have one, with a name people understand.
+- A `PendingIntent` is an intent that Android keeps, and uses once the notification is pressed. `path.hashCode()` is a number for it, so that two pages have two notifications.
+- The person must have allowed notifications: call `Notification.requestPermission()` in your page first. (For a notification while the app runs you need none of this: `new Notification()` [has it all](./device-apis.md#notifications).)
 
 ---
 
@@ -661,7 +706,7 @@ A permission you list there is always put in the app. Still call `ask` in your c
 
 ## Opening another app and getting its answer
 
-Often another app can do the work, and then you need no permission. To let someone choose **one** contact, open the phone's own list. The person sees all their contacts, and your app gets only the one they tap.
+Often another app can do the work, and then you need no permission. As an example, let someone choose **one** contact in the phone's own list. The person sees all their contacts, and your app gets only the one they tap. (In your app, `navigator.contacts.select()` [already does this](./device-apis.md#contacts). It is shown here because opening any other app goes the same way.)
 
 Android calls such a request an **intent**. Add this method to `Contacts.java`, and `import android.content.Intent;` at the top:
 
@@ -691,7 +736,7 @@ export function pickContact(): Promise<Contact | null> {
 }
 ```
 
-If one contact is all you need, use this alone, without `all`. Then your app needs no permission and no line in `native.config.ts`.
+Without `all`, this plugin needs no permission and no line in `native.config.ts`.
 
 ---
 
@@ -709,16 +754,16 @@ There are three things to know:
 
 ```java
 @FromPage
-public void set(boolean on) {
+public void set(double level) {
     onScreenThread(() -> {
-        if (on) {
-            activity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        } else {
-            activity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        }
+        WindowManager.LayoutParams window = activity().getWindow().getAttributes();
+        window.screenBrightness = (float) level;
+        activity().getWindow().setAttributes(window);
     });
 }
 ```
+
+This one makes the screen brighter while someone scans a code on it.
 
 **Libraries may call you back on a thread of their own.** `emit` and `Answer` work from any thread, so usually you do nothing. If the callback also changes the fields of your class, go back to the plugin's thread first with `onPluginThread(() -> { … })`.
 
@@ -934,28 +979,24 @@ In a browser and on your server there is no native side. `isHere` is `false`, `o
 Often the browser has its own way to do the same. Put it in `index.ts`, and your components needn't know which one runs:
 
 ```ts
-// src/plugins/awake/index.ts
+// src/plugins/voice/index.ts
 import { hostPlugin } from '@auwla/universal/plugin';
 
-const awake = hostPlugin<{
-  set(on: boolean): void;
-}>('awake');
+const voice = hostPlugin<{
+  say(text: string): void;
+}>('voice');
 
-let lock: WakeLockSentinel | undefined;
-
-/** Keep the screen on, or let it go dark by itself again. */
-export async function keepAwake(on: boolean): Promise<void> {
-  if (awake.isHere) {
-    await awake.call('set', on);
-  } else if (on) {
-    lock = await navigator.wakeLock.request('screen');
+/** Read `text` out loud. */
+export async function say(text: string): Promise<void> {
+  if (voice.isHere) {
+    await voice.call('say', text);
   } else {
-    await lock?.release();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   }
 }
 ```
 
-The phone's side of this one is the `set` method under [Threads](#threads-what-runs-where), in a class called `Awake`.
+On the phone, `Voice.java` would use Android's own `TextToSpeech` class for it.
 
 ---
 
@@ -1124,6 +1165,7 @@ Methods you can call:
 | --- | --- |
 | `@FromPage` | Lets the page call the public method under it |
 | `Answer` | `ok(value)`, `ok()` and `fail(name, message)`, for an answer that comes later |
+| `AppPage.at(context, path)` | An intent that opens the app at a page. Works while the app is closed |
 
 ### `Plugin`, for the desktop (`@auwla/universal/desktop`)
 
@@ -1158,6 +1200,5 @@ Methods you can call:
 ## What plugins can't do yet
 
 - **Draw a native view inside a page**, such as Google's map. A plugin can open a screen of its own with `startActivity`. A map library that draws with WebGL, such as MapLibre, does not work in the page either.
-- **Open a certain page from a notification of its own.** A tap can open the app, but the plugin can't yet say at which page.
 - **Send bytes.** Text, numbers and lists cross, a picture or a recording doesn't. A small one can go as a base64 text.
 - **Run on an iPhone.** Auwla makes no iPhone apps to publish yet. Your web app runs there, where `isHere` is `false`.

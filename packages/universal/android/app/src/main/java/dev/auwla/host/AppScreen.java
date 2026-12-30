@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The app's screen, as the native APIs use it (`NativeApi`). Some of what a phone does takes a while,
@@ -30,6 +30,9 @@ final class AppScreen {
 
     /** The event that tells the page of something it did not just ask for (`lynx/host/host-calls.ts`). */
     private static final String EVENT = "host-event";
+
+    /** What someone who opens the app from outside brings with them: the page to open it at, `/alert/7`. */
+    static final String OPEN_AT = "dev.auwla.open";
 
     /** What another app gave back: whether the person went through with it, and with what. */
     interface Result {
@@ -49,7 +52,7 @@ final class AppScreen {
     private int lastRequest = 0;
 
     /** Who wants to know when the app is opened again from outside, as by a notification. */
-    private final List<Consumer<Intent>> openings = new ArrayList<>();
+    private final List<Predicate<Intent>> openings = new ArrayList<>();
 
     /** Who wants to know each time the person has answered a question for permission. */
     private final List<Runnable> answers = new ArrayList<>();
@@ -162,8 +165,16 @@ final class AppScreen {
         events.send(EVENT, arguments);
     }
 
-    /** Hear of each time the app is opened again while it runs. */
-    void onOpenedAgain(Consumer<Intent> listener) {
+    /** What opens the app at `path`, one of its pages, or as it is when that is empty: for a notification. */
+    static Intent opening(Context context, String path) {
+        // Back to the screen as it is, not a new one over it.
+        return new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(OPEN_AT, path);
+    }
+
+    /** Hear of each time the app is opened again while it runs. `listener` says whether it saw to it. */
+    void onOpenedAgain(Predicate<Intent> listener) {
         openings.add(listener);
     }
 
@@ -183,9 +194,8 @@ final class AppScreen {
         }
     }
 
-    void openedAgain(Intent intent) {
-        for (Consumer<Intent> listener : openings) {
-            listener.accept(intent);
-        }
+    /** Whether one of the APIs saw to it. */
+    boolean openedAgain(Intent intent) {
+        return openings.stream().anyMatch((listener) -> listener.test(intent));
     }
 }

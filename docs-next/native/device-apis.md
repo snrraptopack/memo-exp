@@ -20,6 +20,9 @@ You write `navigator.share()`, `navigator.clipboard`, `navigator.geolocation`, `
 | Biometric / PIN unlock | `unlock()` (`@auwla/universal/unlock`) | No | No | Yes |
 | Permissions status | `navigator.permissions.query()` | Yes | Yes | Yes |
 | Open OS app settings | `openSettings()` (`@auwla/universal/permissions`) | No | No | Yes |
+| Choose a contact | `navigator.contacts.select()` | Android browsers | No | Yes |
+| Keep the screen on | `navigator.wakeLock` | Yes | No | Yes |
+| Battery | `navigator.getBattery()` | Chromium | No | Yes |
 | Haptic vibration | `navigator.vibrate()` | Some | No | Yes |
 | External links (`https:`, `mailto:`, `tel:`) | `<a href="…">` | Yes | Yes | Yes |
 | Online / offline status | `navigator.onLine`, `online` / `offline` | Yes | Yes | Yes |
@@ -102,11 +105,14 @@ async function notifyMessage(sender: string, body: string, roomCode: string) {
   if (typeof Notification === 'undefined') return;
   if (await Notification.requestPermission() !== 'granted') return;
 
-  const note = new Notification(sender, { body, tag: `room-${roomCode}` });
-  note.onclick = () => navigate('/r/:code', { params: { code: roomCode } });
+  const page = `/r/${roomCode}` as const;
+  const note = new Notification(sender, { body, tag: `room-${roomCode}`, navigate: page });
+  // For browsers that don't know `navigate` yet. The app doesn't open the page twice.
+  note.onclick = () => navigate(page);
 }
 ```
 
+- **`navigate`** is the page a press opens, **also when the app was closed since**. Back then leads to your first page.
 - Reusing `tag` replaces the previous notification for that thread instead of stacking duplicates.
 - Local notifications require the app to be running (server push notifications via FCM are planned for a future release).
 
@@ -131,6 +137,49 @@ function findMe() {
 ```
 
 `watchPosition()` and `clearWatch()` are supported while the app is in the foreground.
+
+### Contacts
+
+```tsx
+async function choose() {
+  const [friend] = await navigator.contacts.select(['name', 'tel']);
+  if (friend !== undefined) {
+    number = friend.tel?.[0] ?? '';
+  }
+}
+```
+
+It opens the phone's own list, and your app gets only the one the person taps. So it needs **no permission**. You get an empty list when they go back. `getProperties()` gives what you can ask for: `name`, `tel` and `email`. Android gives a number or an email address, not both at once.
+
+### Screen and battery
+
+```tsx
+$effect(() => {
+  let lock: WakeLockSentinel | undefined;
+
+  async function keepOn() {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      lock = await navigator.wakeLock.request('screen');
+    }
+  }
+
+  void keepOn();
+  // A lock ends when the person leaves the app, so ask again when they are back.
+  document.addEventListener('visibilitychange', keepOn);
+  return () => {
+    document.removeEventListener('visibilitychange', keepOn);
+    void lock?.release();
+  };
+});
+```
+
+```tsx
+const battery = await navigator.getBattery();
+const isLow = battery.level < 0.15 && !battery.charging;
+battery.addEventListener('levelchange', () => { level = battery.level; });
+```
+
+Neither needs a permission.
 
 ### Connectivity, app lifecycle, links, and dark mode
 
