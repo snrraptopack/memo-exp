@@ -77,6 +77,11 @@ export class Cancellation implements CancellationLike {
     this.#stop?.(abortReason(signal));
   }
 
+  /** Register a direct abort handler without allocating an extra `.race()` wrapper Promise. */
+  onAbort(handler: (reason: unknown) => void): void {
+    this.#stop = handler;
+  }
+
   /** `operation`'s result, or a rejection as soon as this is aborted, whatever `operation` does. */
   race<T>(operation: () => PromiseLike<T>): Promise<T> {
     if (this.aborted) return Promise.reject(abortReason(this.signal));

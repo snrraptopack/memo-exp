@@ -164,19 +164,23 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
   }
 }
 
+/** Attach restoration directly onto `store` (used by both `enableDataRestoration` and lazy `ServerDataRuntime`). */
+export function attachDataRestoration(runtime: CoreDataRuntime, store: FetchStore): (state: SerializedDataState) => void {
+  const restoration = (store.restoration as RestoredFetchStore | undefined) ?? new RestoredFetchStore(store);
+  store.restoration = restoration;
+  return (state: SerializedDataState): void => {
+    if (state.form !== undefined) restoreServerForm(runtime, state.form);
+    restoration.install(state);
+  };
+}
+
 /** Public or SSR delivery enables transfer on the same runtime/cache boundary. */
 export function enableDataRestoration<T extends CoreDataRuntime>(runtime: T): T & Pick<DataRuntime, 'restoreState'> {
   if ('restoreState' in runtime) return runtime as T & Pick<DataRuntime, 'restoreState'>;
   installFetchTransferIdentity(runtime, fetchTransferIdentity);
   const store = fetchStoreForRuntime(runtime);
-  const restoration = new RestoredFetchStore(store);
-  store.restoration = restoration;
-  return Object.assign(runtime, {
-    restoreState(state: SerializedDataState): void {
-      if (state.form !== undefined) restoreServerForm(runtime, state.form);
-      restoration.install(state);
-    },
-  });
+  const restoreState = attachDataRestoration(runtime, store);
+  return Object.assign(runtime, { restoreState });
 }
 
 export function resumeDataHydration(runtime: CoreDataRuntime): void {

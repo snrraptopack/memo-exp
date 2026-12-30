@@ -50,6 +50,7 @@ function createRequestId(): string {
 export interface FetchEnvironment {
   stream?: (descriptor: FetchDescriptor, signal: AbortSignal, delivery: StreamDelivery) => Promise<unknown>;
   readonly fetch: () => NonNullable<import('./types').DataRuntimeOptions['fetch']>;
+  readonly directFetch?: unknown;
   readonly nativeFetch?: boolean;
   readonly webSocket?: typeof WebSocket;
   readonly baseURL: string | URL | undefined;
@@ -395,6 +396,11 @@ class FetchEntry {
 
     if (request === null) {
       // Completed synchronously on the direct in-process SSR fast path.
+      if (this.snapshot.error !== null) {
+        const failed = Promise.reject(this.snapshot.error);
+        failed.catch(() => {});
+        return failed;
+      }
       return Promise.resolve(this.snapshot.data);
     }
 
@@ -1101,15 +1107,19 @@ function resolveBaseURL(baseURL: string | URL | null | undefined): string | URL 
   return typeof location === 'undefined' ? undefined : location.href;
 }
 
+const DIRECT_FETCH_SYMBOL = Symbol.for('auwla:direct-fetch');
+
 export function createFetchEnvironment(
   fetcher: import('./types').DataRuntimeOptions['fetch'],
   baseURL: string | URL | null | undefined,
   webSocket?: typeof WebSocket,
 ): FetchEnvironment {
   const resolvedBaseURL = resolveBaseURL(baseURL);
+  const directFetch = fetcher === undefined ? undefined : (fetcher as { readonly [DIRECT_FETCH_SYMBOL]?: unknown })[DIRECT_FETCH_SYMBOL];
   return {
     baseURL: resolvedBaseURL,
     nativeFetch: fetcher === undefined,
+    ...(directFetch === undefined ? {} : { directFetch }),
     ...(webSocket === undefined ? {} : { webSocket }),
     fetch() {
       const implementation = fetcher ?? globalThis.fetch;

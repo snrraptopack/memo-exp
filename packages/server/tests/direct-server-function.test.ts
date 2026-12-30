@@ -5,7 +5,7 @@
  * `NODE_ENV=development` JSON loss checks, generators, and recursion limits.
  */
 import { describe, expect, it, vi } from 'bun:test';
-import { createDefine, error, serve } from '../src';
+import { after, createDefine, error, serve } from '../src';
 import { createServerFunctionRoutes, type ServerRoute } from '../src/http-router';
 import { $fetch, type FetchResource, type StandardSchemaV1 } from '@auwla/data';
 import { subscribeFetchResource } from '@auwla/data/internal';
@@ -392,5 +392,127 @@ describe('direct in-process SSR server-function path', () => {
     const html = await response.text();
     // Terminates cleanly with a 500 error rather than hanging infinitely
     expect(html).not.toContain('"err":"none"');
+  });
+
+  it('aborts ctx.request.signal inside a running direct server function when resource.abort() is called', async () => {
+    let signalAborted = false;
+    let releaseHandler!: () => void;
+    const handlerStarted = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
+    const app = serve({ define: createDefine() });
+    registerFnRoutes(app, createServerFunctionRoutes([
+      {
+        id: 'cancel/slow',
+        path: '/_fn/cancel/slow',
+        method: 'GET',
+        parameters: [],
+        handler: async (ctx) => {
+          const sig = ctx.request.signal;
+          sig.addEventListener('abort', () => { signalAborted = true; }, { once: true });
+          releaseHandler();
+          await new Promise<void>((resolve) => {
+            if (sig.aborted) { signalAborted = true; resolve(); return; }
+            sig.addEventListener('abort', () => resolve(), { once: true });
+            setTimeout(resolve, 200);
+          });
+          return { done: true };
+        },
+      },
+    ]));
+
+    const Page = makeFetchPage('CancelPage', () => {
+      const r = $fetch('/_fn/cancel/slow');
+      void handlerStarted.then(() => r.abort());
+      return { resources: [r], read: () => ({ status: r.status }) };
+    });
+    app.ssr(Page);
+
+    await app.fetch(new Request('http://app.test/'));
+    expect(signalAborted).toBe(true);
+  });
+
+  it('routes async generator errors thrown before first yield through custom onError with HTTP status', async () => {
+    const onError = vi.fn(() => error({ message: 'generator-failed' }, { status: 503 }));
+    const app = serve({ define: createDefine(), onError });
+    registerFnRoutes(app, createServerFunctionRoutes([
+      {
+        id: 'gen/fail',
+        path: '/_fn/gen/fail',
+        method: 'GET',
+        parameters: [],
+        handler: async function* () {
+          await Promise.resolve();
+          throw new Error('boom-before-yield');
+        },
+      },
+    ]));
+
+    let capturedError: { kind?: string; status?: number | null } | null = null;
+    const Page = makeFetchPage('GenFailPage', () => {
+      const r = $fetch('/_fn/gen/fail');
+      return {
+        resources: [r],
+        read: () => {
+          if (r.pending) return undefined;
+          capturedError = r.error ? { kind: r.error.kind, status: r.error.status } : null;
+          return { status: r.error?.status ?? null, kind: r.error?.kind ?? null };
+        },
+      };
+    });
+    app.ssr(Page);
+
+    const html = await (await app.fetch(new Request('http://app.test/'))).text();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(capturedError).toEqual({ kind: 'http', status: 503 });
+    expect(html).toContain('"status":503,"kind":"http"');
+  });
+
+  it('runs after() scheduled by a direct server function as soon as that function answers, before the page finishes', async () => {
+    let resolveAfter!: () => void;
+    const afterCompleted = new Promise<void>((resolve) => { resolveAfter = resolve; });
+    let afterVisibleToSecondFn = false;
+
+    const app = serve({ define: createDefine() });
+    registerFnRoutes(app, createServerFunctionRoutes([
+      {
+        id: 'life/first',
+        path: '/_fn/life/first',
+        method: 'GET',
+        parameters: [],
+        handler: async () => {
+          after(() => { resolveAfter(); });
+          return { first: true };
+        },
+      },
+      {
+        id: 'life/second',
+        path: '/_fn/life/second',
+        method: 'GET',
+        parameters: [],
+        handler: async () => {
+          const winner = await Promise.race([
+            afterCompleted.then(() => 'after'),
+            new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 150)),
+          ]);
+          afterVisibleToSecondFn = winner === 'after';
+          return { sawAfter: afterVisibleToSecondFn };
+        },
+      },
+    ]));
+
+    const Page = makeFetchPage('LifecyclePage', () => {
+      const a = $fetch('/_fn/life/first');
+      const b = $fetch('/_fn/life/second');
+      return {
+        resources: [a, b],
+        read: () => (a.pending || b.pending ? undefined : { a: a.data, b: b.data }),
+      };
+    });
+    app.ssr(Page);
+
+    const html = await (await app.fetch(new Request('http://app.test/'))).text();
+    expect(afterVisibleToSecondFn).toBe(true);
+    expect(html).toContain('"sawAfter":true');
   });
 });

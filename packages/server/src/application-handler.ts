@@ -365,25 +365,34 @@ class ActiveRequest implements ActiveServerContext, RequestScope {
 }
 
 const DIRECT_FETCH = Symbol.for('auwla:direct-fetch');
+const FETCH_INIT = Symbol.for('auwla:fetch-init');
 const DIRECT_SLOT = Symbol('auwla:direct-context');
 const EMPTY_DIRECT_PARAMS: Readonly<Record<string, string>> = Object.freeze(
   Object.create(null) as Record<string, string>,
 );
-const EMPTY_GET_INIT: RequestInit = Object.freeze({ method: 'GET' });
 const GET_DEFINITION = Object.freeze({ method: 'GET' });
 
-type DirectFetchOutcome =
-  | { readonly kind: 'direct'; readonly data: object; readonly text: string }
-  | { readonly kind: 'response'; readonly response: Response };
+interface DirectCancellationLike {
+  readonly signal: AbortSignal;
+  readonly aborted: boolean;
+}
+
+interface DirectFetchSink {
+  onDirect(data: object, text: string): void;
+  onResponse(response: Response): void;
+  onError(error: unknown): void;
+}
 
 type DirectFetchFn = (
   url: string,
-  isAborted: () => boolean,
-) => DirectFetchOutcome | Promise<DirectFetchOutcome> | undefined;
+  cancellation: DirectCancellationLike,
+  sink: DirectFetchSink,
+) => false | 'sync' | 'async';
 
 interface DirectContextSlot<TLocals extends object, TPlatform, TServices extends object> {
   readonly parent: ServerContext<TLocals, TPlatform, TServices>;
   readonly relativeUrl: string;
+  readonly cancellation: DirectCancellationLike;
   state: TLocals | undefined;
   url: URL | undefined;
   request: Request | undefined;
@@ -393,6 +402,9 @@ interface DirectContextSlot<TLocals extends object, TPlatform, TServices extends
  * Lightweight ServerContext for direct in-process SSR server-function calls.
  * Lazily materializes `state`, `url`, and `request` only when the handler actually reads them,
  * using a symbol slot (no private fields) so Proxy wrappers still work identically.
+ * Wires both `parent.request.signal` and the resource's `cancellation.signal` lazily so
+ * `resource.abort()` reaches `ctx.request.signal` without allocating an `AbortController`
+ * when the handler never reads `ctx.request`.
  */
 class DirectServerContext<TLocals extends object, TPlatform, TServices extends object>
 implements ServerContext<TLocals, TPlatform, TServices> {
@@ -401,8 +413,12 @@ implements ServerContext<TLocals, TPlatform, TServices> {
   readonly platform: TPlatform | undefined;
   readonly services: TServices;
 
-  constructor(parent: ServerContext<TLocals, TPlatform, TServices>, relativeUrl: string) {
-    this[DIRECT_SLOT] = { parent, relativeUrl, state: undefined, url: undefined, request: undefined };
+  constructor(
+    parent: ServerContext<TLocals, TPlatform, TServices>,
+    relativeUrl: string,
+    cancellation: DirectCancellationLike,
+  ) {
+    this[DIRECT_SLOT] = { parent, relativeUrl, cancellation, state: undefined, url: undefined, request: undefined };
     this.platform = parent.platform;
     this.services = parent.services;
   }
@@ -421,7 +437,13 @@ implements ServerContext<TLocals, TPlatform, TServices> {
     const slot = this[DIRECT_SLOT];
     if (slot.request === undefined) {
       const fullUrl = slot.parent.url.origin + slot.relativeUrl;
-      let req = InnerRequest.of(fullUrl, slot.parent.request, EMPTY_GET_INIT);
+      const { cancellation } = slot;
+      const init: RequestInit & { readonly [FETCH_INIT]: { readonly headers: undefined; readonly cancellation: DirectCancellationLike } } = {
+        method: 'GET',
+        get signal() { return cancellation.signal; },
+        [FETCH_INIT]: { headers: undefined, cancellation },
+      };
+      let req = InnerRequest.of(fullUrl, slot.parent.request, init);
       if (req === undefined) {
         const headers = hasForwardedHeaders(slot.parent.request)
           ? forwardedHeaders(undefined, slot.parent.request)
@@ -429,7 +451,7 @@ implements ServerContext<TLocals, TPlatform, TServices> {
         req = new Request(fullUrl, {
           method: 'GET',
           ...(headers === undefined ? {} : { headers }),
-          signal: slot.parent.request.signal,
+          signal: signalOf([slot.parent.request.signal, cancellation.signal]),
         });
       }
       pageRequests.add(req);
@@ -452,11 +474,6 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   return value !== null && typeof value === 'object' && Symbol.asyncIterator in value && !(value instanceof ReadableStream);
 }
 
-interface DirectCallBudget {
-  syncDepth: number;
-  totalCalls: number;
-}
-
 function routerMatches(
   router: ServerRouter<object, unknown, object>,
   pathname: string,
@@ -465,45 +482,92 @@ function routerMatches(
   return router.matches(pathname, method) || router.allowedMethods(pathname).length > 0;
 }
 
+function directAbortError(parent: ServerContext<object, unknown, object>, cancellation: DirectCancellationLike): unknown {
+  if (parent.request.signal.aborted) {
+    return parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+  }
+  return cancellation.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+}
+
+function deliverDirect(
+  scope: ActiveRequest,
+  sink: DirectFetchSink,
+  data: object,
+  text: string,
+): 'sync' | 'async' {
+  if (scope.holds()) {
+    scope.released().then(
+      () => { scope.answered(); sink.onDirect(data, text); },
+      error => { scope.answered(); sink.onError(error); },
+    );
+    return 'async';
+  }
+  scope.answered();
+  sink.onDirect(data, text);
+  return 'sync';
+}
+
+function deliverResponse(
+  scope: ActiveRequest,
+  sink: DirectFetchSink,
+  response: Response,
+): 'sync' | 'async' {
+  if (scope.holds()) {
+    scope.released().then(
+      () => { scope.answered(); sink.onResponse(response); },
+      error => { scope.answered(); sink.onError(error); },
+    );
+    return 'async';
+  }
+  scope.answered();
+  sink.onResponse(response);
+  return 'sync';
+}
+
 function finishDirectValue<TLocals extends object, TPlatform, TServices extends object>(
+  router: ServerRouter<TLocals, TPlatform, TServices>,
+  parent: ServerContext<TLocals, TPlatform, TServices>,
   value: unknown,
   ctx: DirectServerContext<TLocals, TPlatform, TServices>,
   direct: DirectServerFunctionRoute<TLocals, TPlatform, TServices>,
   serverFetch: typeof globalThis.fetch,
-): DirectFetchOutcome | Promise<DirectFetchOutcome> {
+  cancellation: DirectCancellationLike,
+  scope: ActiveRequest,
+  sink: DirectFetchSink,
+): 'sync' | 'async' {
   if (value instanceof Response) {
-    return { kind: 'response', response: withCacheControl(value, PRIVATE_RESPONSE) };
+    return deliverResponse(scope, sink, withCacheControl(value, PRIVATE_RESPONSE));
   }
   if (value !== null && typeof value === 'object') {
     if (isServerPage(value)) {
-      const fc = new FunctionCall(ctx.request, undefined);
+      const fc = new FunctionCall(ctx.request, (err, c) => router.handleDirectError!(ctx.request, c, err) as Response | Promise<Response>);
       fc.context = ctx as unknown as ServerContext<object, unknown, object>;
       fc.fetch = serverFetch;
-      return serverFunctionValue(value, ctx as unknown as ServerContext<object, unknown, object>, { [FUNCTION_CALL]: fc }, true).then(
-        rendered => ({
-          kind: 'response' as const,
-          response: withCacheControl(normalizeHandlerResult(rendered, PRIVATE_RESPONSE), PRIVATE_RESPONSE),
-        }),
+      serverFunctionValue(value, ctx as unknown as ServerContext<object, unknown, object>, { [FUNCTION_CALL]: fc }, true).then(
+        rendered => { deliverResponse(scope, sink, withCacheControl(normalizeHandlerResult(rendered, PRIVATE_RESPONSE), PRIVATE_RESPONSE)); },
+        error => { failDirect(router, parent, ctx, error, cancellation, scope, sink); },
       );
+      return 'async';
     }
     if (isAsyncIterable(value)) {
-      return onlyFirst(GET_DEFINITION, value).then(response => ({
-        kind: 'response' as const,
-        response: withCacheControl(response, PRIVATE_RESPONSE),
-      }));
+      onlyFirst(GET_DEFINITION, value).then(
+        response => { deliverResponse(scope, sink, withCacheControl(response, PRIVATE_RESPONSE)); },
+        error => { failDirect(router, parent, ctx, error, cancellation, scope, sink); },
+      );
+      return 'async';
     }
     if (value instanceof ReadableStream) {
-      return { kind: 'response', response: normalizeHandlerResult(value, PRIVATE_RESPONSE) };
+      return deliverResponse(scope, sink, normalizeHandlerResult(value, PRIVATE_RESPONSE));
     }
     if (inDevelopment()) assertNothingLost(value, direct.path);
     const directAnswer = directAnswerOf(value);
     if (directAnswer !== undefined) {
-      return { kind: 'direct', data: directAnswer.data, text: directAnswer.text };
+      return deliverDirect(scope, sink, directAnswer.data, directAnswer.text);
     }
   } else if (inDevelopment()) {
     assertNothingLost(value, direct.path);
   }
-  return { kind: 'response', response: normalizeHandlerResult(value, PRIVATE_RESPONSE) };
+  return deliverResponse(scope, sink, normalizeHandlerResult(value, PRIVATE_RESPONSE));
 }
 
 function failDirect<TLocals extends object, TPlatform, TServices extends object>(
@@ -511,59 +575,82 @@ function failDirect<TLocals extends object, TPlatform, TServices extends object>
   parent: ServerContext<TLocals, TPlatform, TServices>,
   ctx: DirectServerContext<TLocals, TPlatform, TServices>,
   error: unknown,
-  isAborted: () => boolean,
-): DirectFetchOutcome | Promise<DirectFetchOutcome> {
-  if (parent.request.signal.aborted) return Promise.reject(parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError'));
-  if (isAborted()) return Promise.reject(new DOMException('The operation was aborted', 'AbortError'));
-  const handled = router.handleDirectError!(ctx.request, ctx, error);
-  return isPromiseLike(handled)
-    ? Promise.resolve(handled).then(response => ({ kind: 'response' as const, response }))
-    : { kind: 'response', response: handled };
+  cancellation: DirectCancellationLike,
+  scope: ActiveRequest,
+  sink: DirectFetchSink,
+): 'sync' | 'async' {
+  scope.answered();
+  if (parent.request.signal.aborted || cancellation.aborted) {
+    sink.onError(directAbortError(parent as unknown as ServerContext<object, unknown, object>, cancellation));
+    return 'sync';
+  }
+  let handled: Answer;
+  try {
+    handled = router.handleDirectError!(ctx.request, ctx, error);
+  } catch (handlerError) {
+    sink.onError(handlerError);
+    return 'sync';
+  }
+  if (isPromiseLike(handled)) {
+    const promise = handled instanceof Promise ? handled : Promise.resolve(handled);
+    promise.then(
+      response => sink.onResponse(response),
+      handlerError => sink.onError(handlerError),
+    );
+    return 'async';
+  }
+  sink.onResponse(handled);
+  return 'sync';
 }
 
 function runDirectWithArgs<TLocals extends object, TPlatform, TServices extends object>(
   router: ServerRouter<TLocals, TPlatform, TServices>,
   parent: ServerContext<TLocals, TPlatform, TServices>,
   serverFetch: typeof globalThis.fetch,
-  budget: DirectCallBudget,
   direct: DirectServerFunctionRoute<TLocals, TPlatform, TServices>,
   ctx: DirectServerContext<TLocals, TPlatform, TServices>,
   args: unknown[] | Response,
-  isAborted: () => boolean,
-): DirectFetchOutcome | Promise<DirectFetchOutcome> {
+  cancellation: DirectCancellationLike,
+  scope: ActiveRequest,
+  sink: DirectFetchSink,
+): 'sync' | 'async' {
   if (args instanceof Response) {
-    return { kind: 'response', response: withCacheControl(args, PRIVATE_RESPONSE) };
+    return deliverResponse(scope, sink, withCacheControl(args, PRIVATE_RESPONSE));
   }
-  budget.syncDepth++;
   let returned: unknown;
   try {
-    returned = settled(direct.handler(ctx, ...args));
+    returned = activeServerContext.run(scope, () => settled(direct.handler(ctx, ...args)));
   } catch (error) {
-    budget.syncDepth--;
-    return failDirect(router, parent, ctx, error, isAborted);
+    return failDirect(router, parent, ctx, error, cancellation, scope, sink);
   }
-  budget.syncDepth--;
 
   if (!isPromiseLike(returned)) {
     try {
-      return finishDirectValue(returned, ctx, direct, serverFetch);
+      return finishDirectValue(router, parent, returned, ctx, direct, serverFetch, cancellation, scope, sink);
     } catch (error) {
-      return failDirect(router, parent, ctx, error, isAborted);
+      return failDirect(router, parent, ctx, error, cancellation, scope, sink);
     }
   }
 
-  return Promise.resolve(returned).then(
+  const promise = returned instanceof Promise ? returned : Promise.resolve(returned);
+  promise.then(
     value => {
-      if (parent.request.signal.aborted) throw parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
-      if (isAborted()) throw new DOMException('The operation was aborted', 'AbortError');
+      if (parent.request.signal.aborted || cancellation.aborted) {
+        scope.answered();
+        sink.onError(directAbortError(parent as unknown as ServerContext<object, unknown, object>, cancellation));
+        return;
+      }
       try {
-        return finishDirectValue(value, ctx, direct, serverFetch);
+        finishDirectValue(router, parent, value, ctx, direct, serverFetch, cancellation, scope, sink);
       } catch (error) {
-        return failDirect(router, parent, ctx, error, isAborted);
+        failDirect(router, parent, ctx, error, cancellation, scope, sink);
       }
     },
-    error => failDirect(router, parent, ctx, error, isAborted),
+    error => {
+      failDirect(router, parent, ctx, error, cancellation, scope, sink);
+    },
   );
+  return 'async';
 }
 
 function executeDirectFetch<TLocals extends object, TPlatform, TServices extends object>(
@@ -571,52 +658,61 @@ function executeDirectFetch<TLocals extends object, TPlatform, TServices extends
   directGet: NonNullable<ServerRouter<TLocals, TPlatform, TServices>['directGet']>,
   parent: ServerContext<TLocals, TPlatform, TServices>,
   serverFetch: typeof globalThis.fetch,
-  budget: DirectCallBudget,
   url: string,
-  isAborted: () => boolean,
-): DirectFetchOutcome | Promise<DirectFetchOutcome> | undefined {
+  cancellation: DirectCancellationLike,
+  sink: DirectFetchSink,
+): false | 'sync' | 'async' {
   // Static server-function paths are always `/_fn/...` without `//` or `#`.
   if (url.length < 6 || url.charCodeAt(0) !== 47 || url.charCodeAt(1) === 47 || url.indexOf('#') !== -1) {
-    return undefined;
+    return false;
   }
   const queryIndex = url.indexOf('?');
   const pathname = queryIndex === -1 ? url : url.slice(0, queryIndex);
   const direct = directGet(pathname);
-  if (direct === undefined) return undefined;
+  if (direct === undefined) return false;
 
-  // Fall back to full router.dispatch when recursion depth approaches MAX_DISPATCH_DEPTH
-  // (or after 64 direct calls on one page, catching async self-fetch loops too) so exact
-  // depth enforcement and error messages stay identical.
   const current = activeServerContext.getStore();
-  if ((current?.dispatchDepth ?? 0) + budget.syncDepth >= MAX_DISPATCH_DEPTH || budget.totalCalls >= 64) return undefined;
-  budget.totalCalls++;
-  if (parent.request.signal.aborted) {
-    return Promise.reject(parent.request.signal.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+  const dispatchDepth = (current?.dispatchDepth ?? 0) + 1;
+  if (dispatchDepth > MAX_DISPATCH_DEPTH) {
+    sink.onError(new Error(
+      'auwla: in-memory $fetch dispatch exceeded the maximum depth; a route handler appears to fetch itself',
+    ));
+    return 'sync';
   }
-  if (isAborted()) {
-    return Promise.reject(new DOMException('The operation was aborted', 'AbortError'));
+  if (parent.request.signal.aborted || cancellation.aborted) {
+    sink.onError(directAbortError(parent as unknown as ServerContext<object, unknown, object>, cancellation));
+    return 'sync';
   }
 
   const rawQuery = queryIndex === -1 ? '' : url.slice(queryIndex + 1);
-  const ctx = new DirectServerContext(parent, url);
+  const ctx = new DirectServerContext(parent, url, cancellation);
+  // Establish an independent ActiveRequest scope so `after()`, `beforeAnswer()`, and nested
+  // `dispatchDepth` behave identically to full `router.dispatch()`.
+  const scope = new ActiveRequest(ctx as unknown as ServerContext<object, unknown, object>, dispatchDepth, undefined);
   let argsOrPromise: unknown[] | Response | Promise<unknown[] | Response>;
   try {
     argsOrPromise = extractDirectGetArguments(rawQuery, direct.parameters, direct.schemaInput, direct.input);
   } catch (error) {
     if (error instanceof ServerFunctionInputError) {
-      return { kind: 'response', response: withCacheControl(serverFunctionError(error), PRIVATE_RESPONSE) };
+      return deliverResponse(scope, sink, withCacheControl(serverFunctionError(error), PRIVATE_RESPONSE));
     }
-    return failDirect(router, parent, ctx, error, isAborted);
+    return failDirect(router, parent, ctx, error, cancellation, scope, sink);
   }
   if (isPromiseLike(argsOrPromise)) {
-    return Promise.resolve(argsOrPromise).then(
-      args => runDirectWithArgs(router, parent, serverFetch, budget, direct, ctx, args, isAborted),
-      error => error instanceof ServerFunctionInputError
-        ? { kind: 'response', response: withCacheControl(serverFunctionError(error), PRIVATE_RESPONSE) }
-        : failDirect(router, parent, ctx, error, isAborted),
+    const promise = argsOrPromise instanceof Promise ? argsOrPromise : Promise.resolve(argsOrPromise);
+    promise.then(
+      args => { runDirectWithArgs(router, parent, serverFetch, direct, ctx, args, cancellation, scope, sink); },
+      error => {
+        if (error instanceof ServerFunctionInputError) {
+          deliverResponse(scope, sink, withCacheControl(serverFunctionError(error), PRIVATE_RESPONSE));
+        } else {
+          failDirect(router, parent, ctx, error, cancellation, scope, sink);
+        }
+      },
     );
+    return 'async';
   }
-  return runDirectWithArgs(router, parent, serverFetch, budget, direct, ctx, argsOrPromise, isAborted);
+  return runDirectWithArgs(router, parent, serverFetch, direct, ctx, argsOrPromise, cancellation, scope, sink);
 }
 
 function createServerFetch<
@@ -710,9 +806,8 @@ function createServerFetch<
 
   const directGet = router.directGet;
   if (directGet !== undefined) {
-    const budget: DirectCallBudget = { syncDepth: 0, totalCalls: 0 };
-    serverFetch[DIRECT_FETCH] = (url, isAborted) =>
-      executeDirectFetch(router, directGet, parent, serverFetch, budget, url, isAborted);
+    serverFetch[DIRECT_FETCH] = (url, cancellation, sink) =>
+      executeDirectFetch(router, directGet, parent, serverFetch, url, cancellation, sink);
   }
 
   return serverFetch;
