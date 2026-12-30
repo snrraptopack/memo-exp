@@ -142,12 +142,8 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     refuse('`android.permissions` must be a list of Android\'s names, such as ["READ_CONTACTS"].');
   }
 
-  const asking = NATIVE_APIS.filter((api) => api.asks === true).map((api) => api.name);
+  // Whether there is something of each name is for `checkReasons`: a plugin may be called as one of our APIs is, such as `contacts`.
   for (const [name, reason] of Object.entries(reasons)) {
-    // One that is no API of ours is a plugin's, which only the finished app tells (`checkReasons`).
-    if (!asking.includes(name) && apis.includes(name)) {
-      refuse(`\`reasons\` names "${name}", which asks the person for nothing. There are: ${asking.join(', ')}, and the app's plugins.`);
-    }
     if (typeof reason !== 'string' || reason.trim() === '') {
       refuse(`\`reasons.${name}\` must be a sentence for the person, such as "To show what is near you."`);
     }

@@ -10,6 +10,7 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import { alignedAs, snapsAs, type Axis } from '../../src/shared/scrolled-styles';
 import { withSumsWorkedOut } from '../../src/shared/sums';
 import { hintsOf, valueAt } from '../styles/style-notes';
+import { afterDrawing } from '../tree/after-drawing';
 import { callMethod } from '../tree/call-method';
 import { keepBinding, unbind, type EventBinding } from '../tree/event-delivery';
 import { afterLayout } from '../tree/flush';
@@ -29,6 +30,8 @@ const FLICK = 0.25;
 const RECENT = 100;
 /** How long it stands still before it goes to its place. */
 const REST = 120;
+/** How often it is looked for again, when it is on its way and does not move, before it counts as cut short. Desktops hung for half a second. */
+const PATIENCE = 5;
 /** How far beside the place that it was sent to Lynx may stop, in pixels. */
 const BESIDE = 4;
 /** How near a place has to be with `proximity`, as a part of what is seen. */
@@ -68,12 +71,16 @@ export class Snapping {
   /** Where it was in the last moments. */
   private moves: { readonly at: number; readonly time: number }[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** How often it began to wait for a standstill, to know the last time from an earlier one. */
+  private waits = 0;
   /** Where it was sent last, and from where. */
   private asked: { readonly to: number; readonly from: number } | undefined;
+  /** How often it is still looked for on its way there. */
+  private patience = 0;
   /** What it rests at, to stay there as the box or what is in it gets another size. */
   private restsAt: NativeNode | undefined;
   /** Whether it stands still there. */
-  private isStill = false;
+  isStill = false;
   private seen: number | undefined;
   private readonly binding: EventBinding;
   private readonly stopSizes: () => void;
@@ -137,6 +144,16 @@ export class Snapping {
     return restPlace(this.places(), offset, 0, this.strictness, this.seen ?? 0);
   }
 
+  /** The app has it glide to `to`, which may be further than it goes. */
+  sentTo(to: number): void {
+    const [around, content] = this.boxes();
+    const from = this.drawnAt();
+    if (around !== undefined && content !== undefined && from !== undefined) {
+      this.asked = { to: Math.min(to, Math.max(0, content.size - around.size)), from };
+      this.patience = PATIENCE;
+    }
+  }
+
   private held(): void {
     this.isHeld = true;
     this.isStill = false;
@@ -159,12 +176,39 @@ export class Snapping {
 
   private restSoon(): void {
     clearTimeout(this.timer);
+    this.waits++;
     if (!this.isHeld) {
-      this.timer = setTimeout(() => this.rest(0), REST);
+      this.timer = setTimeout(() => this.rest(0, false), REST);
     }
   }
 
-  private rest(speed: number): void {
+  /**
+   * Nothing was heard of it for a while, and it is at `from`, between two places. That is also so when the device hangs for a moment
+   * while the box is on its way, and to go to the nearest place then would stop it halfway. So it goes there only if it is at `from`
+   * still after two drawn frames.
+   */
+  private restIfStill(from: number): void {
+    const { waits } = this;
+    const look = (frames: number) => {
+      afterDrawing(this, () => {
+        // Something moved it meanwhile, or holds it: that looks again by itself.
+        if (waits !== this.waits || this.isHeld) {
+          return;
+        }
+        if (frames > 1) {
+          look(frames - 1);
+        } else if (Math.abs((this.drawnAt() ?? from) - from) < 1) {
+          this.rest(0);
+        } else {
+          this.restSoon();
+        }
+      });
+    };
+    look(2);
+  }
+
+  /** Come to rest from where it is. `isSure`: that nothing moves it any more. */
+  private rest(speed: number, isSure = true): void {
     if (isDestroyed() || !this.node.isConnected || this.node.element === undefined) {
       return;
     }
@@ -173,9 +217,27 @@ export class Snapping {
     if (from === undefined) {
       return;
     }
+    const { asked } = this;
+    if (!isSure && asked !== undefined && Math.abs(asked.to - from) > BESIDE && (asked.to - from) * (from - asked.from) >= 0) {
+      // Between where it left and where it was sent it is on its way, however long nothing was heard: the desktop's Lynx may draw
+      // nothing for half a second, and then goes on. The nearest place would be one that it only passes.
+      if (this.patience-- > 0) {
+        this.restSoon();
+        return;
+      }
+      if (Math.abs(asked.from - from) >= 1) {
+        this.go(asked.to, from, true);
+        return;
+      }
+    }
     const to = restPlace(places, from, speed, this.strictness, this.seen ?? 0);
+    const isThere = to === undefined || Math.abs(to - from) <= 1;
+    if (!isThere && !isSure) {
+      this.restIfStill(from);
+      return;
+    }
     this.restsAt = places.find(({ at }) => at === to)?.node;
-    this.isStill = to === undefined || Math.abs(to - from) <= 1;
+    this.isStill = isThere;
     if (this.isStill) {
       this.asked = undefined;
     }
@@ -190,6 +252,7 @@ export class Snapping {
     const isAskedAgain = asked !== undefined && asked.to === to && Math.abs(asked.from - from) < 1 && Math.abs(to - from) <= BESIDE;
     if (!isAskedAgain || !smooth) {
       this.asked = { to, from };
+      this.patience = PATIENCE;
       callMethod(this.node, 'scrollTo', { offset: to, smooth });
     }
   }

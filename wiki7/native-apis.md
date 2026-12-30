@@ -33,8 +33,13 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Keep a file: a phone's downloads, a save dialog on a PC | `<a href="…" download="drawing.png">`, and `document.createElement('a')` with `click()` |
 | Pictures in code, and on a canvas | `new Image()`, `createImageBitmap()`, `drawImage()`, `createPattern()` |
 | Take a photo, on a phone | `takePhoto()`, from the same |
-| Notifications from the app | `new Notification()`, `Notification.requestPermission()` |
+| Notifications from the app | `new Notification()`, `Notification.requestPermission()`, with `navigate` for the page a press opens |
+| Notifications from the server, on a phone, while the app is closed | `window.pushManager.subscribe()`, and `sendPush()` of `@auwla/server/push` |
+| Someone from the phone's contacts | `navigator.contacts.select(['name', 'tel'])` |
+| The screen stays on | `navigator.wakeLock.request('screen')` |
+| How full the phone is | `navigator.getBattery()` |
 | Where the phone is | `navigator.geolocation` |
+| Where it is while the screen is off | `whileHidden` of `watchPosition()` |
 | What the person allows | `navigator.permissions.query()`, and `openSettings()` from `@auwla/universal/permissions` |
 | Sign-in cookies | nothing: `Set-Cookie` works |
 | Online or not | `navigator.onLine`, `online`, `offline` |
@@ -68,8 +73,20 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
   [AppScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppScreen.java) hands
   each answer to the API that asked, and sends the page what an API tells by itself (`host-event`), such
   as a new place or the press of a notification.
+- **What the host says becomes JavaScript's own** where it enters the page (`ownData`, [host-calls.ts](../packages/universal/lynx/host/host-calls.ts)).
+  Lynx hands over tables of its own. They read like objects and lists, but `list.sort()` throws, `Object.defineProperty` does nothing, and
+  `Reflect.ownKeys`, `WeakRef` and `Proxy` refuse them, so Auwla could not see an edit of one (found on Android, 2026-12-30). A new way
+  for a value to reach an app from Lynx or the host has to do the same.
 - **The host names what it has** in the page's start data, and the page adds only that to `navigator`.
   So `'share' in navigator` is true on a phone and false on the desktop.
+
+**The app can be opened at one of its pages.** An intent with `dev.auwla.open` (`AppScreen.opening`, and `AppPage.at` for a plugin) says which. An app that
+was closed starts there with its first page behind it (`StartData.openAt`), and one that runs goes there (`HostRequest.openAt`, `openPage`). A press of
+`new Notification()` goes through the API instead, since a handler may keep the app where it is. What comes while the page is still starting is kept until
+it has (`MainActivity.openedWith`). Android may make the screen anew with an intent of days ago, which counts for nothing then. Checked on an emulator
+(Android 16, 2026-12-30): open, closed, and at 0.3, 1 and 1.8 seconds into a start.
+
+**Types that `lib.dom` lacks** are in [web-types.ts](../packages/compiler/src/web-types.ts), so every app has them.
 
 **An app has only what it uses.** The build bundles the app, then looks in the finished code, its
 libraries' included, for each API: a member of `navigator`, a global, or a text that only a module's code
@@ -95,7 +112,12 @@ found. A person is asked at the first use, by the API itself.
 - **It can change while the app is open.** `navigator.permissions` and `Notification.permission` ask the host again as the app comes
   back to the front, which is when the person may come from the phone's settings.
 - **A permission that shows people something they would not expect**, such as contacts, the microphone or the place in the background, is not to go in
-  by itself, since a library could bring it. No API here needs one. A plugin's takes a line in `native.config.ts`.
+  by itself, since a library could bring it. It takes a line in `native.config.ts`, for a plugin's as for ours. Ours name it as `sensitive` in
+  `about.ts`, and `checkSensitive` stops the build. So far that is only `location-hidden`.
+- **One question at a time** (`AppScreen.ask`). Android turns down a second question while the first is on the screen, as if the person had
+  said no. So the others wait, and those that ask the same get the same answer.
+- **The exact place is asked for again** when the app first wants it from someone who allowed the rough one (`AppScreen.hasAsked`). Whoever keeps
+  the rough one is not asked a third time.
 
 ## Plugins
 
@@ -122,8 +144,56 @@ Checks: `tests/native-plugins.test.ts`, `tests/lynx/plugins.test.ts`, and the ap
 check opens. On a phone (2026-12-30) its calls, errors, events and the torch worked. Not built: a plugin that draws in the page, and the
 iPhone's side.
 
+## News from the server
+
+It is the web's own push in its form without a service worker (declarative Web Push): the message says by itself what to show and which page
+a press opens. [The guide](../docs-next/native/push.md) is for an app's developer. How it works:
+
+```text
+page                          phone                                     server
+pushManager.subscribe() ──▶ PushApi ─▶ GooglePush ─▶ Play services
+                              keeps keys, gives an address  ──────────▶ saves it
+                            PushReceiver ◀── Google ◀────────────────── sendPush()
+                              opens the message, shows it, app closed
+```
+
+- **No Firebase** ([GooglePush.java](../packages/universal/apis/push/android/GooglePush.java)). The app asks Play services itself for a token
+  with the server's public key as its sender, as Chrome does for a site. `https://fcm.googleapis.com/fcm/send/<token>` then takes standard
+  messages (RFC 8030, 8291, 8292) from who has the private key. So the server's code is one for phones and browsers, and nobody needs an
+  account. This way in is not in Google's documents. Chrome and the UnifiedPush library rest on it, so it will hardly go without notice.
+- **Only the phone can read a message.** Its private key is in a file that Android's backups leave out
+  ([PushSubscription.java](../packages/universal/apis/push/android/PushSubscription.java)). A copy on another phone would have an address that
+  leads to the first.
+- **A message starts none of Lynx.** Android starts the app's process for [PushReceiver.java](../packages/universal/apis/push/android/PushReceiver.java)
+  alone, and `AuwlaApplication.startLynx` waits for a screen. On the emulator it took 0.4 s and 9 MB from there to the notification.
+- **`navigate`** is a path, or an address below the app's own server, for one of its pages (`AppScreen.opening`). Any other `https` address
+  opens the browser.
+- **A button takes its notification away** in `AppScreen.opened`, as Android does so only for a press beside it.
+- **The page gives the address again at each start** (`getSubscription`), as Google may change it. `PushReceiver` keeps a new one.
+- **`sendPush`** ([push/](../packages/server/src/push)) needs `fetch` and WebCrypto only, so it runs on Bun, Node and Workers. A person's page
+  gives the address, so it refuses what is no public `https` name and follows no redirect.
+
+Checked on an emulator with Google Play (Android 16, 2026-12-30): with the app open, behind, closed, and after a restart of the phone without
+opening it; `tag`, `renotify` and buttons; other keys (403), an address of nobody and an ended one (`gone`). Not tried: a phone without Google
+Play, and Safari. Not built: the iPhone (APNs), the desktop, and browsers without `window.pushManager`, which need a small service worker.
+
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
 lines and no permission.
+
+## The place while the app is hidden
+
+`watchPosition(…, { whileHidden: 'Ama can see where you are.' })`. The web has no name for it, so this is an option of ours, which browsers
+ignore. It is an API of its own, [apis/location-hidden/](../packages/universal/apis/location-hidden), so an app without it has no service and
+none of its permissions.
+
+- **`LocationApi` finds the places as ever.** What is added is a foreground service of the kind `location` that does nothing itself
+  ([HiddenLocationService.java](../packages/universal/apis/location-hidden/android/HiddenLocationService.java)). While it is there, Android
+  gives a hidden app the place and the network, in its deepest sleep too, and does not end it. It must show the person a notification.
+- **No `ACCESS_BACKGROUND_LOCATION`.** That one is for an app that begins while nobody uses it, and a person has to allow it in the settings.
+  A service that began with the app on the screen needs only the permission for the place.
+- **The phone stays awake for 10 seconds after each place**, or it would sleep again before the page has sent it anywhere.
+- **It ends with the page.** The code that hears the places is the page's, so nothing is left to do once the person swipes the app away.
+- Tried on Android 16: with the app in front, behind another, the screen off, and `dumpsys deviceidle force-idle`. Each place reached a server.
 
 ## The device's state and cookies
 
@@ -165,7 +235,6 @@ These need no call to the host, so every app has them.
 
 | What | What the app writes | Notes |
 | --- | --- | --- |
-| Notifications from the server | `push.subscribe()` | The largest one here: Android's go through Google's Firebase, which needs an account and a key per app. |
 | Keep a secret | `secrets.get()`, `secrets.set()` | A module. The phone's keystore; a browser has nothing as safe, so it says it can't. |
 | Dates and times to pick | `<DateInput>` | A component: each system has its own picker. |
 
@@ -179,9 +248,6 @@ Most have a name on the web already:
 
 | What | What the app writes | Permission on Android |
 | --- | --- | --- |
-| Keep the screen on | `navigator.wakeLock.request('screen')` | none |
-| Choose a contact | `navigator.contacts.select(['name', 'tel'])` | none: the phone's own list is opened |
-| The battery | `navigator.getBattery()` | none |
 | Which way the phone is held, and its movements | `deviceorientation`, `devicemotion`, `screen.orientation` | none |
 | Scan a code | `BarcodeDetector` | none for a photo |
 | Camera, torch and microphone in the page | `navigator.mediaDevices.getUserMedia()`, `MediaRecorder`, a track's `torch` | the person is asked |
@@ -194,5 +260,4 @@ Without a name there, each a small module: a local database, calendars, payments
 ## Order
 
 1. Links that open the app.
-2. Notifications from the server.
-3. The table above, from the top.
+2. The table above, from the top.

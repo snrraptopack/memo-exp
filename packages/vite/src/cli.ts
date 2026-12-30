@@ -56,7 +56,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android|push-keys] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone', 'android'].includes(command) || positionals.length > 1) {
+  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone', 'android', 'push-keys'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
   }
   if (values.target !== undefined && command !== 'deploy') {
@@ -168,6 +168,13 @@ async function main(): Promise<void> {
   // Read configuration under Node so Worker tooling never has to initialize in Bun.
   if (process.versions.bun && !values['runtime-child']) {
     await launchHost('node', false, script, command === 'start');
+    return;
+  }
+  if (command === 'push-keys') {
+    // The server's pair for `sendPush`. As lines of a file with settings, to add to one: `auwla push-keys >> .env`.
+    const { createPushKeys } = await import('@auwla/server/push');
+    const { publicKey, privateKey } = await createPushKeys();
+    console.log(`PUSH_PUBLIC_KEY=${publicKey}\nPUSH_PRIVATE_KEY=${privateKey}`);
     return;
   }
   if (command === 'package') {

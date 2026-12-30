@@ -4,15 +4,21 @@
  */
 import { beforeEach, expect, it } from 'bun:test';
 import { installClipboard } from '../../apis/clipboard/page';
+import { installBattery } from '../../apis/battery/page';
+import { installContacts } from '../../apis/contacts/page';
 import { installFiles } from '../../apis/files/page';
-import { connectHostCalls } from '../../lynx/host/host-calls';
+import { callHost, connectHostCalls, onHostEvent } from '../../lynx/host/host-calls';
 import { installGeolocation } from '../../apis/location/page';
+import { installHiddenLocation } from '../../apis/location-hidden/page';
 import { installNotification } from '../../apis/notification/page';
 import { installPermissions } from '../../apis/permissions/page';
+import { installPush } from '../../apis/push/page';
 import { installShare } from '../../apis/share/page';
 import { installVibrate } from '../../apis/vibrate/page';
+import { installWakeLock } from '../../apis/wakelock/page';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { pageDocument } from '../../lynx/window/document';
+import { setLocationHandlers } from '../../lynx/window/location';
 import { Event as PageEvent } from '../../lynx/web-platform/events';
 import { File as PageFile } from '../../lynx/web-platform/blob';
 import { createFetch } from '../../lynx/web-platform/fetch';
@@ -53,7 +59,12 @@ installClipboard(native as unknown as Record<string, unknown>);
 installShare(native as unknown as Record<string, unknown>);
 installVibrate(native as unknown as Record<string, unknown>);
 installGeolocation(native as unknown as Record<string, unknown>);
+installHiddenLocation(native as unknown as Record<string, unknown>);
+installWakeLock(native as unknown as Record<string, unknown>);
+installContacts(native as unknown as Record<string, unknown>);
+installBattery(native as unknown as Record<string, unknown>);
 installNotification({}, 'default');
+installPush();
 
 beforeEach(() => {
   calls = [];
@@ -171,6 +182,67 @@ it('follows the phone until it is told to stop', async () => {
   expect(calls.map(({ method }) => method)).toEqual(['watch', 'stop']);
 });
 
+it('says that location is turned off, and goes on once it is on again', async () => {
+  const heard: unknown[] = [];
+  const watch = native.geolocation.watchPosition(({ coords }) => heard.push(coords.latitude), ({ code, message }) => heard.push([code, message]));
+  const quiet = native.geolocation.watchPosition(({ coords }) => heard.push(coords.latitude));
+  await settle();
+  tell({ api: 'location', value: { watch, problem: 'location is turned off on this phone.' } });
+  tell({ api: 'location', value: { watch: quiet, problem: 'location is turned off on this phone.' } });
+  tell({ api: 'location', value: { watch, position: ACCRA } });
+  expect(heard).toEqual([[2, 'location is turned off on this phone.'], 5.6]);
+  native.geolocation.clearWatch(watch);
+  native.geolocation.clearWatch(quiet);
+});
+
+it('goes on while the app is hidden for a watch that says why, from the answer of the person to its end', async () => {
+  const watch = native.geolocation.watchPosition(() => {}, null, { whileHidden: 'Ama can see where you are.', enableHighAccuracy: true });
+  await settle();
+  expect(calls).toEqual([
+    { api: 'location', method: 'watch', value: { watch, precise: true } },
+    // Answered with the first, so the person is asked once.
+    { api: 'location', method: 'allow', value: { precise: true } },
+    { api: 'location-hidden', method: 'keep', value: { watch, text: 'Ama can see where you are.' } },
+  ]);
+  native.geolocation.clearWatch(watch);
+  native.geolocation.clearWatch(watch);
+  expect(calls.slice(3)).toEqual([
+    { api: 'location', method: 'stop', value: { watch } },
+    { api: 'location-hidden', method: 'end', value: { watch } },
+  ]);
+});
+
+it('keeps nothing going for a watch the person refused, or one that was stopped while they were asked', async () => {
+  answerTo = () => ({ error: { name: 'NotAllowedError', message: 'no' } });
+  const codes: number[] = [];
+  native.geolocation.watchPosition(() => {}, ({ code }) => codes.push(code), { whileHidden: 'Ama can see where you are.' });
+  await settle();
+  expect([codes, calls.map(({ api }) => api)]).toEqual([[1], ['location', 'location']]);
+
+  calls = [];
+  answerTo = () => ({ value: null });
+  const answered = connectSlowly();
+  native.geolocation.clearWatch(native.geolocation.watchPosition(() => {}, null, { whileHidden: 'Ama can see where you are.' }));
+  answered();
+  await settle();
+  expect(calls.some(({ api, method }) => api === 'location-hidden' && method === 'keep')).toBe(false);
+});
+
+it('warns when the phone does not let a watch go on, and the watch itself stays', async () => {
+  answerTo = ({ api }) => (api === 'location-hidden' ? { error: { name: 'NotAllowedError', message: 'the app is in the background' } } : { value: null });
+  const warned: string[] = [];
+  const { warn } = console;
+  console.warn = (text: string) => { warned.push(text); };
+  const seen: number[] = [];
+  const watch = native.geolocation.watchPosition(({ coords }) => seen.push(coords.latitude), null, { whileHidden: 'Ama can see where you are.' });
+  await settle();
+  console.warn = warn;
+  tell({ api: 'location', value: { watch, position: ACCRA } });
+  native.geolocation.clearWatch(watch);
+  expect(warned).toEqual([expect.stringMatching(/whileHidden[^]*in the background[^]*Fix: /)]);
+  expect(seen).toEqual([5.6]);
+});
+
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 // ---- Notifications ------------------------------------------------------------------------------
@@ -193,12 +265,150 @@ it('shows a notification once the person allows it, and hears of its press', asy
   note.onshow = () => heard.push('show');
   note.addEventListener('click', () => heard.push(`click ${(note.data as { room: number }).room}`));
   await settle();
-  expect(calls.at(-1)).toEqual({ api: 'notification', method: 'show', value: { key: 'room-7', title: 'Ama', body: 'At six', silent: false } });
+  expect(calls.at(-1)).toEqual({ api: 'notification', method: 'show', value: { key: 'room-7', title: 'Ama', body: 'At six', silent: false, renotify: false, path: '' } });
 
   tell({ api: 'notification', value: { key: 'room-7' } });
   // Pressed, it is gone: another press of the same name is none of its business.
   tell({ api: 'notification', value: { key: 'room-7' } });
   expect(heard).toEqual(['error', 'show', 'click 7']);
+});
+
+it('opens the page of a notification that is pressed, unless a handler prevents it', async () => {
+  const opened: string[] = [];
+  setLocationHandlers({ navigate() {}, reload() {}, open: (path) => opened.push(path) });
+
+  const note = new Notified('Alert', { tag: 'alert-7', navigate: '/alert/7?from=note#map' });
+  await settle();
+  expect((calls.at(-1)!.value as { path: string }).path).toBe('/alert/7?from=note#map');
+  tell({ api: 'notification', value: { key: 'alert-7', path: '/alert/7?from=note#map' } });
+
+  const kept = new Notified('Alert', { tag: 'alert-8', navigate: '/alert/8' });
+  kept.onclick = (event) => event.preventDefault();
+  await settle();
+  tell({ api: 'notification', value: { key: 'alert-8', path: '/alert/8' } });
+
+  // Made before the app was closed: the page has nothing of it, and the host kept where it leads.
+  tell({ api: 'notification', value: { key: 'from-yesterday', path: '/alert/9' } });
+  tell({ api: 'notification', value: { key: 'without-a-page', path: null } });
+  expect(opened).toEqual(['/alert/7?from=note#map', '/alert/9']);
+
+  // Another site is no page of the app.
+  void new Notified('Out', { tag: 'out', navigate: 'https://example.com/a' });
+  await settle();
+  expect((calls.at(-1)!.value as { path: string }).path).toBe('');
+  expect(note.navigate).toEndWith('/alert/7?from=note#map');
+  setLocationHandlers(null);
+});
+
+// ---- News from the app's server ------------------------------------------------------------------
+
+const { pushManager } = globalThis as unknown as Window;
+/** Bytes counting up from `first`, as a message's address writes them. A public key has 65, and begins with a 4. */
+const bytes = (count: number, first: number) => Buffer.from(Array.from({ length: count }, (_, at) => first + at)).toString('base64url');
+const SERVER_KEY = bytes(65, 4);
+/** What the phone keeps of a subscription. */
+const KEPT = {
+  endpoint: 'https://fcm.googleapis.com/fcm/send/abc:def',
+  applicationServerKey: SERVER_KEY,
+  p256dh: bytes(65, 4),
+  auth: bytes(16, 100),
+};
+
+it('subscribes to messages from the server, and gives what the server needs to send them', async () => {
+  answerTo = () => ({ value: KEPT });
+  const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: SERVER_KEY });
+  expect(calls).toEqual([{ api: 'push', method: 'subscribe', value: { key: SERVER_KEY, origin: expect.any(String) } }]);
+  // As a browser writes one, and as `sendPush` of `@auwla/server/push` takes it.
+  expect(JSON.parse(JSON.stringify(subscription))).toEqual({ endpoint: KEPT.endpoint, expirationTime: null, keys: { p256dh: KEPT.p256dh, auth: KEPT.auth } });
+  expect([subscription.endpoint, subscription.getKey('auth')!.byteLength, subscription.getKey('p256dh')!.byteLength]).toEqual([KEPT.endpoint, 16, 65]);
+
+  // The key as bytes, as many examples for the web have it.
+  await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: subscription.options.applicationServerKey! });
+  await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: new Uint8Array(subscription.options.applicationServerKey!) });
+  expect(calls.slice(1).map(({ value }) => (value as { key: string }).key)).toEqual([SERVER_KEY, SERVER_KEY]);
+
+  answerTo = () => ({ value: true });
+  expect(await subscription.unsubscribe()).toBe(true);
+  expect(calls.at(-1)).toEqual({ api: 'push', method: 'unsubscribe', value: KEPT.endpoint });
+  answerTo = () => ({ value: null });
+  expect(await pushManager.getSubscription()).toBeNull();
+  answerTo = () => ({ value: 'prompt' });
+  expect(await pushManager.permissionState()).toBe('prompt');
+});
+
+it('says what a subscription lacks', async () => {
+  for (const applicationServerKey of [undefined, '', 'no key', KEPT.auth, new Uint8Array(65)]) {
+    const refused = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ name: 'InvalidAccessError', message: expect.stringContaining('auwla push-keys') });
+  }
+  await expect(pushManager.subscribe({ applicationServerKey: SERVER_KEY })).rejects.toMatchObject({ name: 'NotAllowedError' });
+  expect(calls).toEqual([]);
+});
+
+// ---- The screen, contacts and the battery ----------------------------------------------------------
+
+/** The app is left, or come back to. */
+function show(state: 'visible' | 'hidden'): void {
+  Object.defineProperty(pageDocument, 'visibilityState', { configurable: true, value: state });
+  pageDocument.dispatchEvent(new PageEvent('visibilitychange'));
+}
+
+it('keeps the screen on while anything holds it, and no longer than the app is in front', async () => {
+  // Coming back, the page asks again whether notifications are allowed.
+  answerTo = ({ method }) => ({ value: method === 'permission' ? 'granted' : null });
+  const released: string[] = [];
+  const [one, two] = [await native.wakeLock.request('screen'), await native.wakeLock.request()];
+  one.onrelease = () => released.push('one');
+  two.addEventListener('release', () => released.push('two'));
+  await one.release();
+  await one.release();
+  expect([one.released, two.released, calls.map(({ value }) => value)]).toEqual([true, false, [true, true]]);
+
+  show('hidden');
+  expect([two.released, released, calls.at(-1)!.value]).toEqual([true, ['one', 'two'], false]);
+  await expect(native.wakeLock.request('screen')).rejects.toMatchObject({ name: 'NotAllowedError' });
+  show('visible');
+  const again = await native.wakeLock.request('screen');
+  expect(again.released).toBe(false);
+  await again.release();
+});
+
+it('gives whom the person chose, with a list for each that was asked for', async () => {
+  answerTo = ({ value }) => ({ value: value === 'email' ? { name: 'Ama', email: 'ama@example.com' } : { name: 'Kofi', tel: '+233 20 123' } });
+  expect(await native.contacts.select(['name', 'tel'])).toEqual([{ name: ['Kofi'], tel: ['+233 20 123'] }]);
+  expect(await native.contacts.select(['email'])).toEqual([{ email: ['ama@example.com'] }]);
+  expect(await native.contacts.select(['name', 'email', 'tel'])).toEqual([{ name: ['Kofi'], email: [], tel: ['+233 20 123'] }]);
+  expect(calls.map(({ value }) => value)).toEqual(['tel', 'email', 'tel']);
+
+  answerTo = () => ({ value: null });
+  expect(await native.contacts.select(['name'])).toEqual([]);
+  await expect(native.contacts.select([])).rejects.toThrow(TypeError);
+  await expect(native.contacts.select(['address'])).rejects.toThrow('not "address"');
+
+  // One list at a time, and another once it is closed, also after a failure.
+  answerTo = () => ({ error: { name: 'NotSupportedError', message: 'no list' } });
+  const [first, second] = await Promise.allSettled([native.contacts.select(['tel']), native.contacts.select(['tel'])]);
+  expect([(first as PromiseRejectedResult).reason.name, (second as PromiseRejectedResult).reason.name]).toEqual(['NotSupportedError', 'InvalidStateError']);
+  await expect(native.contacts.select(['tel'])).rejects.toMatchObject({ name: 'NotSupportedError' });
+});
+
+it('tells how full the phone is, and of what changes', async () => {
+  answerTo = () => ({ error: { name: 'NotAllowedError', message: 'not yet' } });
+  await expect(native.getBattery()).rejects.toThrow('not yet');
+
+  answerTo = () => ({ value: { level: 0.4, charging: false, untilFull: -1 } });
+  const battery = await native.getBattery();
+  expect(await native.getBattery()).toBe(battery);
+  expect([battery.level, battery.charging, battery.chargingTime, battery.dischargingTime]).toEqual([0.4, false, Infinity, Infinity]);
+
+  const heard: string[] = [];
+  battery.onlevelchange = () => heard.push(`level ${battery.level}`);
+  battery.addEventListener('chargingchange', () => heard.push(`charging ${battery.charging}`));
+  battery.onchargingtimechange = () => heard.push(`full in ${battery.chargingTime}`);
+  tell({ api: 'battery', value: { level: 0.39, charging: false, untilFull: -1 } });
+  tell({ api: 'battery', value: { level: 0.39, charging: false, untilFull: -1 } });
+  tell({ api: 'battery', value: { level: 0.39, charging: true, untilFull: 1800 } });
+  expect(heard).toEqual(['level 0.39', 'charging true', 'full in 1800']);
 });
 
 it('gives each notification without a tag a name of its own, and closes it by that', async () => {
@@ -310,4 +520,30 @@ it('has the host send a picked photo, and never takes its bytes', async () => {
   expect((parts[2] as { text: string }).text).toEndWith('--\r\n');
   expect(calls.some(({ method }) => method === 'read')).toBe(false);
   setFilesBackend(null);
+});
+
+it("gives an app ordinary objects and lists, where the phone's bridge gives tables of its own", async () => {
+  // As on Android: they read like an object and a list, and refuse most else.
+  const table = (fields: object) => Object.freeze(Object.assign(Object.create(null) as object, fields));
+  const lights = Object.freeze([table({ name: 'red', on: true }), table({ name: 'blue', on: false })]);
+
+  answerTo = () => ({ value: table({ lights, at: null }) });
+  const answer = await callHost('plugins', 'call') as { lights: { name: string; on: boolean }[]; at: null };
+  expect(answer).toStrictEqual({ lights: [{ name: 'red', on: true }, { name: 'blue', on: false }], at: null });
+  answer.lights.sort((one, other) => one.name.localeCompare(other.name));
+  answer.lights[0]!.on = true;
+  expect(answer.lights).toStrictEqual([{ name: 'blue', on: true }, { name: 'red', on: true }]);
+
+  const heard: unknown[] = [];
+  onHostEvent('lights', (value) => heard.push(value));
+  tell({ api: 'lights', value: lights });
+  tell({ api: 'lights', value: 'off' });
+  expect(heard).toStrictEqual([[{ name: 'red', on: true }, { name: 'blue', on: false }], 'off']);
+});
+
+it('gives an app a field called __proto__ as a field, whatever a plugin was sent', async () => {
+  answerTo = () => ({ value: JSON.parse('{ "__proto__": { "isAdmin": true } }') as object });
+  const answer = await callHost('plugins', 'call') as { isAdmin?: boolean };
+  expect(answer.isAdmin).toBeUndefined();
+  expect(Object.keys(answer)).toEqual(['__proto__']);
 });

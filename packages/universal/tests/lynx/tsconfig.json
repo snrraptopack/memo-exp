@@ -6,5 +6,5 @@
   "compilerOptions": {
     "lib": ["ESNext", "DOM"]
   },
-  "include": [".", "../smoke/*.ts", "../../lynx/lynx-globals.d.ts"]
+  "include": [".", "../smoke/*.ts", "../../lynx/lynx-globals.d.ts", "../../../compiler/src/web-types.ts"]
 }

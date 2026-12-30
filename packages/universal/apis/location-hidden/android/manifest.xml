@@ -1,0 +1,6 @@
+        <!-- Lets the page hear where the phone is while the app is hidden. It ends with the app. -->
+        <service
+            android:name=".HiddenLocationService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="true" />

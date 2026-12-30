@@ -20,7 +20,7 @@ export function namedLocales(code: string): string[] {
 
 /** The APIs `code` uses, leaving out the ones the app's `native.config.ts` says it does not want. */
 export function usedNativeApis(code: string, leaveOut: readonly string[] = []): NativeApi[] {
-  return NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text, pattern } }) => (
+  const used = NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text, pattern } }) => (
     !leaveOut.includes(name) && (
       members.some((member) => usesMember(code, member))
       || (global !== undefined && usesGlobal(code, global))
@@ -28,6 +28,8 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
       || pattern?.test(code) === true
     )
   ));
+  const needed = new Set(used.flatMap(({ needs = [] }) => needs));
+  return NATIVE_APIS.filter((api) => used.includes(api) || needed.has(api.name));
 }
 
 /** An Android permission the app has, and why. */
@@ -57,6 +59,22 @@ export function neededPermissions(apis: readonly NativeApi[], code: string, file
   });
 }
 
+/**
+ * Stop where the app uses something sensitive that its `native.config.ts` does not allow. `needed` are the permissions its APIs need
+ * (`neededPermissions`), and `allowed` those the developer wrote down.
+ */
+export function checkSensitive(apis: readonly NativeApi[], needed: readonly NeededPermission[], allowed: readonly string[]): void {
+  for (const { name, title, sensitive = [] } of apis) {
+    const missing = sensitive.filter((permission) => !allowed.includes(permission));
+    if (missing.length > 0) {
+      const files = needed.find((permission) => permission.name === missing[0])?.files ?? [];
+      throw new Error(`auwla: ${title}, ${filesOf(files)}, needs ${missing.join(' and ')}, and a store wants to know why.\n`
+        + `Fix: If your app should have it, add this to native.config.ts: android: { permissions: [${[...allowed, ...missing].map((permission) => `'${permission}'`).join(', ')}] }\n`
+        + `If not, leave it out: leaveOut: ['${name}']`);
+    }
+  }
+}
+
 /** The file a developer wrote, for one that the compiler wrote: `src/Map.auwla` for `./src/Map.aw.auwla`, and for `./src/Map.aw-Board.auwla`. */
 export function authored(path: string): string {
   return path.replace(/^\.\//, '').replace(/\.aw(?:-[\w$]+)?(\.[^./]+)$/, '$1');
@@ -65,10 +83,14 @@ export function authored(path: string): string {
 /** What to say of them as the app is built, for a developer to see where each comes from. */
 export function permissionLines(permissions: readonly NeededPermission[]): string[] {
   const width = Math.max(...permissions.map(({ name }) => name.length));
-  return permissions.map(({ name, usedBy, asks, files }) => {
-    const where = files.length === 0 ? 'in a library' : `in ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
-    return `  ${name.padEnd(width)}  ${usedBy}, ${where}${asks ? '' : ' (given without asking)'}`;
-  });
+  return permissions.map(({ name, usedBy, asks, files }) => (
+    `  ${name.padEnd(width)}  ${usedBy}, ${filesOf(files)}${asks ? '' : ' (given without asking)'}`
+  ));
+}
+
+/** Where something is used: `in src/Map.auwla`. No file of the app's has it when only a library does. */
+function filesOf(files: readonly string[]): string {
+  return files.length === 0 ? 'in a library' : `in ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
 }
 
 /*

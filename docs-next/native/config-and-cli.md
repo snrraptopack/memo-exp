@@ -45,10 +45,10 @@ export default defineNative({
 | `background` | `string \| { light: string; dark: string }` | `'#ffffff'` | Launch splash & system bar backdrop (`#rrggbb`). Provide `{ light, dark }` for dark-mode apps |
 | `edgeToEdge` | `boolean` | `false` | Draw behind status and navigation bars (use `env(safe-area-inset-*)` in CSS; ignored if `safe-area-inset-top` is never referenced) |
 | `keepData` | `boolean` | `true` | Persist last read server data and keep up to 5 visited pages alive for instant back navigation and offline startup |
-| `leaveOut` | `readonly string[]` | auto-detected | Native API names to strip even if referenced by a dependency (`clipboard`, `share`, `vibrate`, `location`, `notification`, `permissions`, `files`, `unlock`, `locales`, `random`, `download`, `pictures`, `letters`) |
+| `leaveOut` | `readonly string[]` | auto-detected | Native API names to strip even if referenced by a dependency (`clipboard`, `share`, `vibrate`, `location`, `location-hidden`, `notification`, `permissions`, `files`, `unlock`, `locales`, `random`, `download`, `pictures`, `letters`, `contacts`, `wakelock`, `battery`) |
 | `plugins` | `readonly string[]` | `[]` | npm packages that may bring [native code of their own](./plugins.md). Plugins in your app's own folder need no line |
 | `reasons` | `{ location?: string; notification?: string; [plugin: string]: string }` | none | User-facing rationale shown before re-asking a previously denied permission. For a [plugin](./plugins.md#when-the-person-says-no), under its name |
-| `android.permissions` | `readonly string[]` | `[]` | Android permissions your [plugins](./plugins.md#permissions) may have that people are asked for, such as `['READ_CONTACTS']`. The build stops at one that is missing here |
+| `android.permissions` | `readonly string[]` | `[]` | Android permissions your [plugins](./plugins.md#permissions) may have that people are asked for, such as `['READ_CONTACTS']`, and `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](./device-apis.md#while-the-screen-is-off). The build stops at one that is missing here |
 | `android.versionCode` | `number` | derived from `version` | Integer version code for Google Play (`1.4.0` → `1004000`) |
 
 > **Security:** Never place API keys, database secrets, or signing passwords in `native.config.ts`. Everything in this file is compiled into the client app bundle. See [Security](../security.md).
@@ -66,6 +66,7 @@ All commands run `auwla build` first and automatically start your app's local se
 | `npx auwla android --watch` | Install once, then push live updates to the phone on every file save |
 | `npx auwla android --release` | Build signed release `dist/<name>-release.apk` and `dist/<name>.aab` |
 | `npx auwla phone` | Serve the native bundle over Wi-Fi with a QR code for Lynx Explorer |
+| `npx auwla push-keys` | Print a pair of keys for [sending news from your server](./push.md). It builds nothing |
 
 ### Flags
 
@@ -89,7 +90,7 @@ Most of the web platform already works natively. This short table covers the **f
 | --- | --- | --- |
 | Platforms | No iOS build command yet; desktop window is dev-only (no standalone installer) | Ship the web app for iOS and desktop users today |
 | Dynamic imports | Computed `import(variablePath)` fails to bundle | Use literal paths: `import('./feature')` |
-| Device APIs | No server push notifications (FCM), deep/app links, or file sharing yet; desktop stays in light mode | Local `Notification` while running; text/URL `navigator.share` on Android; in-app theme toggle for desktop |
+| Device APIs | No deep/app links or file sharing yet; no [news from your server](./push.md) on desktop; desktop stays in light mode | Text/URL `navigator.share` on Android; local `Notification` while running on desktop; in-app theme toggle for desktop |
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |
 | CSS effects | No `mix-blend-mode`, `@starting-style`, `border-image`, `perspective`, `::first-letter`, `counter()`, or runtime `document.head.append(style)` | Use `@keyframes`, imported CSS files, explicit `<span>` / `<ol>`, and `backdrop-filter: blur()` on Android |
 | Media | `<video>`, `<audio>`, and `<iframe>` work on Android only (empty on desktop); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |

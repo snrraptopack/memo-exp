@@ -13,7 +13,9 @@ import com.lynx.tasm.behavior.shadow.text.TypefaceCache;
 import com.lynx.tasm.service.LynxServiceCenter;
 
 /**
- * The app as a whole: it starts Lynx once, before the screen (`MainActivity`) shows the page.
+ * The app as a whole: it starts Lynx once, before the screen (`MainActivity`) shows the page. Android also starts the app with no
+ * screen, to take a message from its server (`PushReceiver`) or for a plugin's alarm. That needs none of Lynx, which takes most of
+ * the time an app needs to start.
  *
  * Lynx's engine does no loading of its own: pictures, requests and its log are services the app
  * registers. This app registers the two an Auwla app uses, and makes the page's requests itself
@@ -21,9 +23,14 @@ import com.lynx.tasm.service.LynxServiceCenter;
  */
 public final class AuwlaApplication extends Application {
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
+    private boolean hasLynx = false;
+
+    /** Called as a screen is made, before anything of it. */
+    void startLynx() {
+        if (hasLynx) {
+            return;
+        }
+        hasLynx = true;
         registerServices();
 
         // Lynx itself. Each LynxView brings its own bundle loader and elements (`MainActivity`),

@@ -72,6 +72,7 @@ An address such as `/api/notes` goes to [your app's server](../writing/data-and-
 | `confirm()`, `alert()`, `<dialog>` | [yes](../writing/dialogs.md) |
 | `prompt()` | no; use a `<dialog>` with a field |
 | `Notification` | [yes](../features/notifications.md) |
+| `window.pushManager` | [on Android](../features/notifications.md#from-your-server-while-the-app-is-closed) |
 | `<a download>` | [yes](../writing/html.md#let-a-person-keep-a-file) |
 | `window.open()`, `window.print()` | no; use [a link](../features/links-out.md) |
 

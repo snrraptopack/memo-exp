@@ -193,7 +193,9 @@ export class Scrolling {
     callMethod(node, 'scrollTo', () => {
       before();
       const offset = restPlace();
-      if (!smooth) {
+      if (smooth) {
+        node.snapping?.sentTo(offset);
+      } else {
         destination.asked();
       }
       return { offset, smooth };

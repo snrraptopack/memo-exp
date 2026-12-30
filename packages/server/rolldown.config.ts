@@ -7,6 +7,7 @@ export default defineConfig({
     index: './src/index.ts',
     dom: './src/dom.ts',
     'http-router': './src/http-router.ts',
+    push: './src/push/index.ts',
     'ws-bun': './src/websocket/ws-bun.ts',
     'ws-node': './src/websocket/ws-node.ts',
     'ws-cloudflare': './src/websocket/ws-cloudflare.ts',

@@ -9,10 +9,14 @@
 | let people pick photos or files | [Photos and files](./photos-and-files.md) | yes | yes | yes |
 | let people take a photo | [Photos and files](./photos-and-files.md) | yes | picks a file | yes |
 | show a notification | [Notifications](./notifications.md) | yes | yes | yes |
+| tell people something while the app is closed | [From your server](./notifications.md#from-your-server-while-the-app-is-closed) | Safari | no | yes |
 | know where the phone is | [Where the phone is](./location.md) | yes | no | yes |
 | share a text or a link | [Share](./share.md) | on phones | no | yes |
 | lock the app with a fingerprint | [Lock the app](./unlock.md) | no | no | yes |
 | know what the person allows | [What the person allows](./permissions.md) | yes | yes | yes |
+| let people choose a contact | [Choose a contact](./contacts.md) | some | no | yes |
+| keep the screen on | [Keep the screen on](./screen-on.md) | yes | no | yes |
+| know how full the battery is | [The battery](./battery.md) | some | no | yes |
 | buzz | [Buzz](./vibration.md) | some | no | yes |
 | open a website, a mail or a call | [Links out of the app](./links-out.md) | yes | yes | yes |
 | keep people signed in | [Signing in](./sign-in.md) | yes | yes | yes |
@@ -57,4 +61,4 @@ Write it yourself, in a folder of your app: [Your own native code](../../docs-ne
 
 ## What is coming
 
-Links that open the app, and notifications from your server. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).
+Links that open the app. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).

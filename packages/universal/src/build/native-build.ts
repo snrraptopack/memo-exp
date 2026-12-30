@@ -870,7 +870,7 @@ function pageEntry(entry: PageEntry): string {
     ...(usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),
     ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
-    ...(callsHost ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `${name}: ${install}`).join(', ')} }`] : []),
+    ...(callsHost ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `'${name}': ${install}`).join(', ')} }`] : []),
   ];
   const background = [
     ...(entry.network ? ['network: serveNetwork'] : []),

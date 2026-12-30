@@ -56,19 +56,24 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
 
 /** The phone features with a class for Android (`apis/<name>/android/`), by name. */
 export const FEATURES: Readonly<Record<string, Compared>> = {
+  battery: { notYet: 'comes with the phone features: `UIDevice.batteryLevel`' },
   clipboard: { notYet: 'comes with the phone features' },
+  contacts: { notYet: 'comes with the phone features: `CNContactPickerViewController`, which needs no permission either' },
   download: { notYet: 'comes with the phone features' },
   files: { notYet: 'comes with the phone features' },
   locales: { notYet: 'comes with the phone features' },
   location: { notYet: 'comes with the phone features' },
+  'location-hidden': { notYet: 'comes with `location`: `allowsBackgroundLocationUpdates`, and `location` under `UIBackgroundModes` in the app\'s `Info.plist`. The iPhone shows its own sign for it, not the app\'s text' },
   notification: { notYet: 'comes with the phone features' },
   permissions: { notYet: 'comes with the phone features' },
   pictures: { notYet: 'comes with the phone features' },
   plugins: { notYet: 'an app\'s own native code: `isHere` is false for each. It needs `HostCalls` first, then `ios/Torch.swift` beside `android/Torch.java`, and a line for what Apple wants in the app\'s `Info.plist`' },
+  push: { notYet: 'comes with the notifications: Apple brings an app\'s messages only from a server with a key of the app\'s Apple account (APNs), so `sendPush` has to learn that way too' },
   random: { notYet: 'comes with the phone features' },
   share: { notYet: 'comes with the phone features' },
   unlock: { notYet: 'comes with the phone features' },
   vibrate: { notYet: 'comes with the phone features' },
+  wakelock: { notYet: 'comes with the phone features: `UIApplication.isIdleTimerDisabled`' },
 };
 
 /** The elements with a class for Android (`elements/<name>/android/`), by name. */
@@ -86,6 +91,7 @@ export const ELEMENTS: Readonly<Record<string, Compared>> = {
 export const START: Readonly<Record<string, Compared>> = {
   apiStates: { notYet: 'comes with the phone features' },
   history: { notNeeded: 'only for `auwla android --watch`' },
+  openAt: { notYet: 'comes with the notifications: the page that a press opens' },
 };
 
 /** What the page tells its host (`HostBridgeModule.java`) that `PageScreen.swift` does not take, and why. */
