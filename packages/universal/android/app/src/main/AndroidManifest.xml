@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- auwla:permissions: `auwla android` puts here what the app's own native APIs need. -->
+    <!-- auwla:queries: and here the other apps those talk to. -->
 
     <!--
       `enableOnBackInvokedCallback`: from Android 13 the back button comes to `MainActivity` through

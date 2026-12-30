@@ -60,16 +60,31 @@ export interface HostCallChannel {
 
 let channel: HostCallChannel | null = null;
 
+/**
+ * `value` from the host as JavaScript's own objects and lists. The phone's bridge gives tables of Lynx's own, which only look like
+ * them: `list.sort()` throws, `Object.defineProperty` does nothing, and a `WeakRef` or a `Proxy` refuses one. An app may do all of that
+ * with what it is given, and Auwla itself does, to see what a library changes.
+ */
+function ownData(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    return value;
+  }
+  // `fromEntries` makes a field of every name, `__proto__` too, which an assignment would take for something else.
+  return Array.isArray(value)
+    ? Array.from(value, ownData)
+    : Object.fromEntries(Object.entries(value).map(([name, held]) => [name, ownData(held)]));
+}
+
 /** Send the page's calls on `to`, and hear their answers from it. */
 export function connectHostCalls(to: HostCallChannel): void {
   channel = to;
   to.onAnswer((answer) => {
     const settle = waiting.get(answer.id);
     waiting.delete(answer.id);
-    settle?.(answer);
+    settle?.({ ...answer, value: ownData(answer.value) });
   });
   to.onEvent(({ api, value }) => {
-    listeners.get(api)?.(value);
+    listeners.get(api)?.(ownData(value));
   });
 }
 

@@ -20,6 +20,7 @@ const RENAMED: Record<'browser' | 'server', Record<string, string>> = {
   server: {
     'runtime/index': 'runtime/src/server.ts',
     'server/router': 'server/src/http-router.ts',
+    'server/push': 'server/src/push/index.ts',
     'server/ws-bun': 'server/src/websocket/ws-bun.ts',
     'server/ws-node': 'server/src/websocket/ws-node.ts',
     'server/ws-cloudflare': 'server/src/websocket/ws-cloudflare.ts',

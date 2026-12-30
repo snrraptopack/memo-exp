@@ -18,7 +18,7 @@ Permissions the app has for them:
   VIBRATE                 navigator.vibrate, in src/pages/Map.auwla (given without asking)
 ```
 
-Only two features ask the person: [where the phone is](./location.md) and [notifications](./notifications.md). The others need no
+Only two features ask the person: [where the phone is](./location.md) and [notifications](./notifications.md), the server's too. The others need no
 permission, or one that Android gives by itself.
 
 ## Ask at the right moment

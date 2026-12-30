@@ -214,6 +214,26 @@ Call `next()` to continue, or return a `Response` to stop. Middleware can also b
 | `secure` | HTTPS only. Default `true`; the development server leaves it out on plain HTTP |
 | `sameSite` | `'strict'`, `'lax'` or `'none'`. Default `'lax'` |
 
+## Push
+
+From `@auwla/server/push`. [News from your server](../native/push.md) shows how to use it.
+
+| Function | Meaning |
+| --- | --- |
+| `sendPush(subscription, message, options)` | Shows a notification on one phone or browser, also while the app is closed. Gives `'sent'`, or `'gone'` for one to delete. Throws a `PushError`, with the push service's `status` |
+| `createPushKeys()` | Makes a pair, `{ publicKey, privateKey }`. `npx auwla push-keys` prints one. Make it once, not at each start |
+
+`subscription` is `subscription.toJSON()` from the page. `message` needs `title` and `navigate`.
+
+| Option | Meaning |
+| --- | --- |
+| `keys` | `{ publicKey, privateKey }`. **Required** |
+| `contact` | Where a push service reaches you: `mailto:…` or `https://…`. **Required** |
+| `ttl` | For how many seconds to keep trying. Default four weeks |
+| `urgency` | `'high'` (default), `'normal'`, `'low'` or `'very-low'` |
+| `topic` | Of those still waiting with the same topic, only the last arrives |
+| `signal` | An `AbortSignal` |
+
 ## Rendering without `serve`
 
 For your own server setup:

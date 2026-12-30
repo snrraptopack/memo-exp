@@ -166,6 +166,7 @@ public final class MainActivity extends Activity implements PageHost {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ((AuwlaApplication) getApplication()).startLynx();
         super.onCreate(savedInstanceState);
         savedValues = SavedValues.open(new File(getFilesDir(), "storage.json"));
 
@@ -183,6 +184,9 @@ public final class MainActivity extends Activity implements PageHost {
         // Android makes a screen anew with what it was first opened with, such as a notification pressed days ago.
         boolean isOpenedAnew = savedInstanceState == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
         openedWith = isOpenedAnew ? getIntent() : null;
+        if (isOpenedAnew) {
+            screen.opened(getIntent());
+        }
 
         frame = new FrameLayout(this);
         page = createPage();
@@ -413,6 +417,7 @@ public final class MainActivity extends Activity implements PageHost {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        screen.opened(intent);
         if (pageStarted) {
             tellOpened(intent);
         } else {

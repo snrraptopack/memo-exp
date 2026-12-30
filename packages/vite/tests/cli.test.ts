@@ -492,8 +492,16 @@ describe('consistent CLI launcher', () => {
       const log = launch(caller, root, [...args]);
       await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(2), 30_000);
       expect(log.errors()).toContain(said);
-      expect(log.errors()).toContain('Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android]');
+      expect(log.errors()).toContain('Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android|push-keys]');
       expect(log.errors()).not.toMatch(/\n\s+at /);
     }
+  }, 90_000);
+
+  it('makes a pair of keys for push messages, as lines of settings', async () => {
+    const root = await project('browser');
+    const log = launch('node', root, ['push-keys']);
+    await waitFor(() => expect(child!.exitCode, log.output() + log.errors()).toBe(0), 30_000);
+    // Nothing else is said, so that it can go straight into a file.
+    expect(log.output()).toMatch(/^PUSH_PUBLIC_KEY=B[\w-]{86}\r?\nPUSH_PRIVATE_KEY=[\w-]{43}\r?\n$/);
   }, 90_000);
 });

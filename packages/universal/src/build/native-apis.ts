@@ -20,7 +20,7 @@ export function namedLocales(code: string): string[] {
 
 /** The APIs `code` uses, leaving out the ones the app's `native.config.ts` says it does not want. */
 export function usedNativeApis(code: string, leaveOut: readonly string[] = []): NativeApi[] {
-  return NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text, pattern } }) => (
+  const used = NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text, pattern } }) => (
     !leaveOut.includes(name) && (
       members.some((member) => usesMember(code, member))
       || (global !== undefined && usesGlobal(code, global))
@@ -28,6 +28,8 @@ export function usedNativeApis(code: string, leaveOut: readonly string[] = []): 
       || pattern?.test(code) === true
     )
   ));
+  const needed = new Set(used.flatMap(({ needs = [] }) => needs));
+  return NATIVE_APIS.filter((api) => used.includes(api) || needed.has(api.name));
 }
 
 /** An Android permission the app has, and why. */

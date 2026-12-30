@@ -24,6 +24,8 @@ it.each([
   ['navigator.geolocation.getCurrentPosition(show)', ['location']],
   ['if("granted"===Notification.permission)new Notification("Hi")', ['notification']],
   ['"undefined"!=typeof Notification', ['notification']],
+  // What a server sends is shown as one.
+  ['"pushManager"in window&&await window.pushManager.subscribe(options)', ['notification', 'push']],
   ['globalThis.Notification?.requestPermission()', ['notification']],
   ['new Intl.DateTimeFormat("en-GB")', ['locales']],
   ['total.toLocaleString()', ['locales']],
@@ -71,6 +73,9 @@ it.each([
 
 it('leaves out what the app says it does not want', () => {
   expect(used('navigator.share(); navigator.vibrate(1)', ['vibrate'])).toEqual(['share']);
+  // But not what another one that it uses is built on.
+  expect(used('pushManager.getSubscription()', ['notification'])).toEqual(['notification', 'push']);
+  expect(used('pushManager.getSubscription()', ['push'])).toEqual([]);
 });
 
 it('asks for the exact place only for an app that wants it', () => {

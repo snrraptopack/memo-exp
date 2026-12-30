@@ -15,6 +15,7 @@ You write `navigator.share()`, `navigator.clipboard`, `navigator.geolocation`, `
 | Take a photo | `takePhoto()` (`@auwla/universal/files`) | Mobile / file picker | File picker | Camera |
 | Download / save file | `<a href="…" download="…">` | Yes | Save dialog | Downloads |
 | Local notifications | `new Notification()` | Yes | Yes | Yes |
+| [News from your server](./push.md), also while the app is closed | `window.pushManager` | Safari | No | Yes |
 | Geolocation | `navigator.geolocation` | Yes | No | Yes |
 | Share text / URLs | `navigator.share()` | Mobile browsers | No | Yes |
 | Biometric / PIN unlock | `unlock()` (`@auwla/universal/unlock`) | No | No | Yes |
@@ -71,7 +72,7 @@ Permissions the app has for them:
 
 - **Write the API directly on `navigator`:** `navigator.share(...)` and `const { share } = navigator` are detected automatically; aliasing `const nav = navigator; nav.share(...)` is not.
 - **Fine vs. coarse location:** `navigator.geolocation` only requests `ACCESS_FINE_LOCATION` if your code passes `enableHighAccuracy: true`; otherwise it asks only for coarse location.
-- **Runtime prompts:** Only `navigator.geolocation` and `Notification` prompt the user on Android, automatically on first use. Trigger them from a user action (like a button click), never on app startup.
+- **Runtime prompts:** Only `navigator.geolocation`, `Notification` and `pushManager.subscribe()` prompt the user on Android, automatically on first use. Trigger them from a user action (like a button click), never on app startup.
 - **Explain why (`reasons`):** Provide user-facing rationale strings in `native.config.ts` (`reasons: { location: '...', notification: '...' }`), shown before re-prompting users who previously declined.
 - **Exclude unwanted library APIs (`leaveOut`):** If a third-party package references an API you don't want, exclude it in `native.config.ts`: `leaveOut: ['vibrate']`.
 
@@ -113,8 +114,8 @@ async function notifyMessage(sender: string, body: string, roomCode: string) {
 ```
 
 - **`navigate`** is the page a press opens, **also when the app was closed since**. Back then leads to your first page.
-- Reusing `tag` replaces the previous notification for that thread instead of stacking duplicates.
-- Local notifications require the app to be running (server push notifications via FCM are planned for a future release).
+- Reusing `tag` replaces the previous notification for that thread instead of stacking duplicates. It does so quietly. Add `renotify: true` to make a sound again.
+- Your app must be running to show one of these. For news that must arrive while the app is closed, your server sends it: [News from your server](./push.md).
 
 ### Geolocation
 

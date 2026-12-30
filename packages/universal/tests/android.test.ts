@@ -201,8 +201,17 @@ it('puts in only the native APIs the app uses, with their permissions', () => {
   expect(more.manifest.indexOf('<provider')).toBeLessThan(more.manifest.indexOf('</application>'));
   expect(more.resources).toEqual(['auwla_photos.xml', 'ic_notification.xml']);
 
+  // What takes a server's messages, which only Google's part of the phone may give it, and that part for Android to show the app.
+  const news = write(['notification', 'push']);
+  expect(news.manifest).toContain('    <queries>\n        <package android:name="com.google.android.gms" />\n    </queries>\n');
+  expect(news.manifest.indexOf('<queries>')).toBeLessThan(news.manifest.indexOf('<application'));
+  expect(news.manifest).toContain('android:permission="com.google.android.c2dm.permission.SEND"');
+  expect(news.permissions).toEqual(['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS']);
+  expect(news.manifest).toContain('<uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />');
+
   // One the app stopped using goes again, with its permission.
   const none = write([]);
+  expect(none.manifest).not.toContain('queries');
   expect(none.java).toEqual([]);
   expect(none.registry).not.toContain('apis.put');
   expect(none.resources).toEqual([]);

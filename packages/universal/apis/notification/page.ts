@@ -9,7 +9,7 @@
  * opens, also when the app was closed meanwhile. The host then starts the app at it (`StartData.openAt`, `lynx/page.ts`).
  *
  * The app shows it itself, so only while it runs: in front, or for a while after it was left. News that
- * must arrive when the app is closed needs a push from a server.
+ * must arrive when the app is closed comes from its server (`apis/push/`).
  *
  * https://developer.mozilla.org/en-US/docs/Web/API/Notification
  */
@@ -24,6 +24,8 @@ interface Options {
   readonly body?: string;
   /** One with the same tag takes the place of the last. */
   readonly tag?: string;
+  /** Whether that makes a sound again. */
+  readonly renotify?: boolean;
   /** Without a sound or a buzz. */
   readonly silent?: boolean | null;
   /** Anything of the app's own, to find again in `onclick`. */
@@ -78,6 +80,7 @@ export function installNotification(_navigator: Record<string, unknown>, permiss
 
     readonly body: string;
     readonly tag: string;
+    readonly renotify: boolean;
     readonly silent: boolean;
     readonly data: unknown;
     /** The whole address, or an empty text. */
@@ -96,6 +99,7 @@ export function installNotification(_navigator: Record<string, unknown>, permiss
       this.title = String(title);
       this.body = options.body ?? '';
       this.tag = options.tag ?? '';
+      this.renotify = options.renotify === true;
       this.silent = options.silent === true;
       this.data = options.data ?? null;
       const here = currentLocation()?.href ?? NO_SERVER;
@@ -122,7 +126,7 @@ export function installNotification(_navigator: Record<string, unknown>, permiss
           throw new Error('the person has not allowed notifications.');
         }
         shown.set(this.key, this);
-        await callHost('notification', 'show', { key: this.key, title: this.title, body: this.body, silent: this.silent, path: this.path });
+        await callHost('notification', 'show', { key: this.key, title: this.title, body: this.body, silent: this.silent, renotify: this.renotify, path: this.path });
         this.tell('show');
       } catch {
         shown.delete(this.key);

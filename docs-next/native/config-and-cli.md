@@ -66,6 +66,7 @@ All commands run `auwla build` first and automatically start your app's local se
 | `npx auwla android --watch` | Install once, then push live updates to the phone on every file save |
 | `npx auwla android --release` | Build signed release `dist/<name>-release.apk` and `dist/<name>.aab` |
 | `npx auwla phone` | Serve the native bundle over Wi-Fi with a QR code for Lynx Explorer |
+| `npx auwla push-keys` | Print a pair of keys for [sending news from your server](./push.md). It builds nothing |
 
 ### Flags
 
@@ -89,7 +90,7 @@ Most of the web platform already works natively. This short table covers the **f
 | --- | --- | --- |
 | Platforms | No iOS build command yet; desktop window is dev-only (no standalone installer) | Ship the web app for iOS and desktop users today |
 | Dynamic imports | Computed `import(variablePath)` fails to bundle | Use literal paths: `import('./feature')` |
-| Device APIs | No server push notifications (FCM), deep/app links, or file sharing yet; desktop stays in light mode | Local `Notification` while running; text/URL `navigator.share` on Android; in-app theme toggle for desktop |
+| Device APIs | No deep/app links or file sharing yet; no [news from your server](./push.md) on desktop; desktop stays in light mode | Text/URL `navigator.share` on Android; local `Notification` while running on desktop; in-app theme toggle for desktop |
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |
 | CSS effects | No `mix-blend-mode`, `@starting-style`, `border-image`, `perspective`, `::first-letter`, `counter()`, or runtime `document.head.append(style)` | Use `@keyframes`, imported CSS files, explicit `<span>` / `<ol>`, and `backdrop-filter: blur()` on Android |
 | Media | `<video>`, `<audio>`, and `<iframe>` work on Android only (empty on desktop); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |

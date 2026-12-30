@@ -33,6 +33,8 @@ final class AppScreen {
 
     /** What someone who opens the app from outside brings with them: the page to open it at, `/alert/7`. */
     static final String OPEN_AT = "dev.auwla.open";
+    /** What a button of a notification brings too: that notification's tag. Android takes it away for a press beside the button only. */
+    static final String TAKES_AWAY = "dev.auwla.takes-away";
 
     /** What another app gave back: whether the person went through with it, and with what. */
     interface Result {
@@ -191,6 +193,14 @@ final class AppScreen {
         Result then = appsOpened.remove(request);
         if (then != null) {
             then.give(result == Activity.RESULT_OK, data);
+        }
+    }
+
+    /** Someone outside the app opened it with `intent`, whether it ran before or not. */
+    void opened(Intent intent) {
+        String tag = intent.getStringExtra(TAKES_AWAY);
+        if (tag != null) {
+            activity.getSystemService(NotificationManager.class).cancel(tag, 0);
         }
     }
 

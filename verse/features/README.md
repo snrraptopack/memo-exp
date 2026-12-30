@@ -9,6 +9,7 @@
 | let people pick photos or files | [Photos and files](./photos-and-files.md) | yes | yes | yes |
 | let people take a photo | [Photos and files](./photos-and-files.md) | yes | picks a file | yes |
 | show a notification | [Notifications](./notifications.md) | yes | yes | yes |
+| tell people something while the app is closed | [From your server](./notifications.md#from-your-server-while-the-app-is-closed) | Safari | no | yes |
 | know where the phone is | [Where the phone is](./location.md) | yes | no | yes |
 | share a text or a link | [Share](./share.md) | on phones | no | yes |
 | lock the app with a fingerprint | [Lock the app](./unlock.md) | no | no | yes |
@@ -60,4 +61,4 @@ Write it yourself, in a folder of your app: [Your own native code](../../docs-ne
 
 ## What is coming
 
-Links that open the app, and notifications from your server. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).
+Links that open the app. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).

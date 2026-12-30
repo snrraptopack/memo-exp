@@ -7,10 +7,11 @@ import { installClipboard } from '../../apis/clipboard/page';
 import { installBattery } from '../../apis/battery/page';
 import { installContacts } from '../../apis/contacts/page';
 import { installFiles } from '../../apis/files/page';
-import { connectHostCalls } from '../../lynx/host/host-calls';
+import { callHost, connectHostCalls, onHostEvent } from '../../lynx/host/host-calls';
 import { installGeolocation } from '../../apis/location/page';
 import { installNotification } from '../../apis/notification/page';
 import { installPermissions } from '../../apis/permissions/page';
+import { installPush } from '../../apis/push/page';
 import { installShare } from '../../apis/share/page';
 import { installVibrate } from '../../apis/vibrate/page';
 import { installWakeLock } from '../../apis/wakelock/page';
@@ -61,6 +62,7 @@ installWakeLock(native as unknown as Record<string, unknown>);
 installContacts(native as unknown as Record<string, unknown>);
 installBattery(native as unknown as Record<string, unknown>);
 installNotification({}, 'default');
+installPush();
 
 beforeEach(() => {
   calls = [];
@@ -200,7 +202,7 @@ it('shows a notification once the person allows it, and hears of its press', asy
   note.onshow = () => heard.push('show');
   note.addEventListener('click', () => heard.push(`click ${(note.data as { room: number }).room}`));
   await settle();
-  expect(calls.at(-1)).toEqual({ api: 'notification', method: 'show', value: { key: 'room-7', title: 'Ama', body: 'At six', silent: false, path: '' } });
+  expect(calls.at(-1)).toEqual({ api: 'notification', method: 'show', value: { key: 'room-7', title: 'Ama', body: 'At six', silent: false, renotify: false, path: '' } });
 
   tell({ api: 'notification', value: { key: 'room-7' } });
   // Pressed, it is gone: another press of the same name is none of its business.
@@ -233,6 +235,51 @@ it('opens the page of a notification that is pressed, unless a handler prevents 
   expect((calls.at(-1)!.value as { path: string }).path).toBe('');
   expect(note.navigate).toEndWith('/alert/7?from=note#map');
   setLocationHandlers(null);
+});
+
+// ---- News from the app's server ------------------------------------------------------------------
+
+const { pushManager } = globalThis as unknown as Window;
+/** Bytes counting up from `first`, as a message's address writes them. A public key has 65, and begins with a 4. */
+const bytes = (count: number, first: number) => Buffer.from(Array.from({ length: count }, (_, at) => first + at)).toString('base64url');
+const SERVER_KEY = bytes(65, 4);
+/** What the phone keeps of a subscription. */
+const KEPT = {
+  endpoint: 'https://fcm.googleapis.com/fcm/send/abc:def',
+  applicationServerKey: SERVER_KEY,
+  p256dh: bytes(65, 4),
+  auth: bytes(16, 100),
+};
+
+it('subscribes to messages from the server, and gives what the server needs to send them', async () => {
+  answerTo = () => ({ value: KEPT });
+  const subscription = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: SERVER_KEY });
+  expect(calls).toEqual([{ api: 'push', method: 'subscribe', value: { key: SERVER_KEY, origin: expect.any(String) } }]);
+  // As a browser writes one, and as `sendPush` of `@auwla/server/push` takes it.
+  expect(JSON.parse(JSON.stringify(subscription))).toEqual({ endpoint: KEPT.endpoint, expirationTime: null, keys: { p256dh: KEPT.p256dh, auth: KEPT.auth } });
+  expect([subscription.endpoint, subscription.getKey('auth')!.byteLength, subscription.getKey('p256dh')!.byteLength]).toEqual([KEPT.endpoint, 16, 65]);
+
+  // The key as bytes, as many examples for the web have it.
+  await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: subscription.options.applicationServerKey! });
+  await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: new Uint8Array(subscription.options.applicationServerKey!) });
+  expect(calls.slice(1).map(({ value }) => (value as { key: string }).key)).toEqual([SERVER_KEY, SERVER_KEY]);
+
+  answerTo = () => ({ value: true });
+  expect(await subscription.unsubscribe()).toBe(true);
+  expect(calls.at(-1)).toEqual({ api: 'push', method: 'unsubscribe', value: KEPT.endpoint });
+  answerTo = () => ({ value: null });
+  expect(await pushManager.getSubscription()).toBeNull();
+  answerTo = () => ({ value: 'prompt' });
+  expect(await pushManager.permissionState()).toBe('prompt');
+});
+
+it('says what a subscription lacks', async () => {
+  for (const applicationServerKey of [undefined, '', 'no key', KEPT.auth, new Uint8Array(65)]) {
+    const refused = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ name: 'InvalidAccessError', message: expect.stringContaining('auwla push-keys') });
+  }
+  await expect(pushManager.subscribe({ applicationServerKey: SERVER_KEY })).rejects.toMatchObject({ name: 'NotAllowedError' });
+  expect(calls).toEqual([]);
 });
 
 // ---- The screen, contacts and the battery ----------------------------------------------------------
@@ -410,4 +457,30 @@ it('has the host send a picked photo, and never takes its bytes', async () => {
   expect((parts[2] as { text: string }).text).toEndWith('--\r\n');
   expect(calls.some(({ method }) => method === 'read')).toBe(false);
   setFilesBackend(null);
+});
+
+it("gives an app ordinary objects and lists, where the phone's bridge gives tables of its own", async () => {
+  // As on Android: they read like an object and a list, and refuse most else.
+  const table = (fields: object) => Object.freeze(Object.assign(Object.create(null) as object, fields));
+  const lights = Object.freeze([table({ name: 'red', on: true }), table({ name: 'blue', on: false })]);
+
+  answerTo = () => ({ value: table({ lights, at: null }) });
+  const answer = await callHost('plugins', 'call') as { lights: { name: string; on: boolean }[]; at: null };
+  expect(answer).toStrictEqual({ lights: [{ name: 'red', on: true }, { name: 'blue', on: false }], at: null });
+  answer.lights.sort((one, other) => one.name.localeCompare(other.name));
+  answer.lights[0]!.on = true;
+  expect(answer.lights).toStrictEqual([{ name: 'blue', on: true }, { name: 'red', on: true }]);
+
+  const heard: unknown[] = [];
+  onHostEvent('lights', (value) => heard.push(value));
+  tell({ api: 'lights', value: lights });
+  tell({ api: 'lights', value: 'off' });
+  expect(heard).toStrictEqual([[{ name: 'red', on: true }, { name: 'blue', on: false }], 'off']);
+});
+
+it('gives an app a field called __proto__ as a field, whatever a plugin was sent', async () => {
+  answerTo = () => ({ value: JSON.parse('{ "__proto__": { "isAdmin": true } }') as object });
+  const answer = await callHost('plugins', 'call') as { isAdmin?: boolean };
+  expect(answer.isAdmin).toBeUndefined();
+  expect(Object.keys(answer)).toEqual(['__proto__']);
 });

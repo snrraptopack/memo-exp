@@ -34,6 +34,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Pictures in code, and on a canvas | `new Image()`, `createImageBitmap()`, `drawImage()`, `createPattern()` |
 | Take a photo, on a phone | `takePhoto()`, from the same |
 | Notifications from the app | `new Notification()`, `Notification.requestPermission()`, with `navigate` for the page a press opens |
+| Notifications from the server, on a phone, while the app is closed | `window.pushManager.subscribe()`, and `sendPush()` of `@auwla/server/push` |
 | Someone from the phone's contacts | `navigator.contacts.select(['name', 'tel'])` |
 | The screen stays on | `navigator.wakeLock.request('screen')` |
 | How full the phone is | `navigator.getBattery()` |
@@ -71,6 +72,10 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
   [AppScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/AppScreen.java) hands
   each answer to the API that asked, and sends the page what an API tells by itself (`host-event`), such
   as a new place or the press of a notification.
+- **What the host says becomes JavaScript's own** where it enters the page (`ownData`, [host-calls.ts](../packages/universal/lynx/host/host-calls.ts)).
+  Lynx hands over tables of its own. They read like objects and lists, but `list.sort()` throws, `Object.defineProperty` does nothing, and
+  `Reflect.ownKeys`, `WeakRef` and `Proxy` refuse them, so Auwla could not see an edit of one (found on Android, 2026-12-30). A new way
+  for a value to reach an app from Lynx or the host has to do the same.
 - **The host names what it has** in the page's start data, and the page adds only that to `navigator`.
   So `'share' in navigator` is true on a phone and false on the desktop.
 
@@ -133,6 +138,39 @@ Checks: `tests/native-plugins.test.ts`, `tests/lynx/plugins.test.ts`, and the ap
 check opens. On a phone (2026-12-30) its calls, errors, events and the torch worked. Not built: a plugin that draws in the page, and the
 iPhone's side.
 
+## News from the server
+
+It is the web's own push in its form without a service worker (declarative Web Push): the message says by itself what to show and which page
+a press opens. [The guide](../docs-next/native/push.md) is for an app's developer. How it works:
+
+```text
+page                          phone                                     server
+pushManager.subscribe() ──▶ PushApi ─▶ GooglePush ─▶ Play services
+                              keeps keys, gives an address  ──────────▶ saves it
+                            PushReceiver ◀── Google ◀────────────────── sendPush()
+                              opens the message, shows it, app closed
+```
+
+- **No Firebase** ([GooglePush.java](../packages/universal/apis/push/android/GooglePush.java)). The app asks Play services itself for a token
+  with the server's public key as its sender, as Chrome does for a site. `https://fcm.googleapis.com/fcm/send/<token>` then takes standard
+  messages (RFC 8030, 8291, 8292) from who has the private key. So the server's code is one for phones and browsers, and nobody needs an
+  account. This way in is not in Google's documents. Chrome and the UnifiedPush library rest on it, so it will hardly go without notice.
+- **Only the phone can read a message.** Its private key is in a file that Android's backups leave out
+  ([PushSubscription.java](../packages/universal/apis/push/android/PushSubscription.java)). A copy on another phone would have an address that
+  leads to the first.
+- **A message starts none of Lynx.** Android starts the app's process for [PushReceiver.java](../packages/universal/apis/push/android/PushReceiver.java)
+  alone, and `AuwlaApplication.startLynx` waits for a screen. On the emulator it took 0.4 s and 9 MB from there to the notification.
+- **`navigate`** is a path, or an address below the app's own server, for one of its pages (`AppScreen.opening`). Any other `https` address
+  opens the browser.
+- **A button takes its notification away** in `AppScreen.opened`, as Android does so only for a press beside it.
+- **The page gives the address again at each start** (`getSubscription`), as Google may change it. `PushReceiver` keeps a new one.
+- **`sendPush`** ([push/](../packages/server/src/push)) needs `fetch` and WebCrypto only, so it runs on Bun, Node and Workers. A person's page
+  gives the address, so it refuses what is no public `https` name and follows no redirect.
+
+Checked on an emulator with Google Play (Android 16, 2026-12-30): with the app open, behind, closed, and after a restart of the phone without
+opening it; `tag`, `renotify` and buttons; other keys (403), an address of nobody and an ended one (`gone`). Not tried: a phone without Google
+Play, and Safari. Not built: the iPhone (APNs), the desktop, and browsers without `window.pushManager`, which need a small service worker.
+
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few
 lines and no permission.
 
@@ -176,7 +214,6 @@ These need no call to the host, so every app has them.
 
 | What | What the app writes | Notes |
 | --- | --- | --- |
-| Notifications from the server | `push.subscribe()` | The largest one here: Android's go through Google's Firebase, which needs an account and a key per app. |
 | Keep a secret | `secrets.get()`, `secrets.set()` | A module. The phone's keystore; a browser has nothing as safe, so it says it can't. |
 | Dates and times to pick | `<DateInput>` | A component: each system has its own picker. |
 
@@ -202,5 +239,5 @@ Without a name there, each a small module: a local database, calendars, payments
 ## Order
 
 1. Links that open the app.
-2. Notifications from the server.
+2. The place of the phone while the screen is off, for an app that shares it.
 3. The table above, from the top.

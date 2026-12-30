@@ -33,7 +33,7 @@ This page starts from nothing. You need no Android experience: every Java line i
 
 Usually not. Look in this order:
 
-1. **Is it on [Device & Native APIs](./device-apis.md)?** Sharing, the clipboard, photos, location, notifications, choosing a contact, keeping the screen on, the battery, vibration and unlocking with a fingerprint already work.
+1. **Is it on [Device & Native APIs](./device-apis.md)?** Sharing, the clipboard, photos, location, notifications, [news from your server](./push.md) while the app is closed, choosing a contact, keeping the screen on, the battery, vibration and unlocking with a fingerprint already work.
 2. **Can an npm package written in JavaScript do it?** Most run as they are: charts, dates and QR codes need no native code. One that draws with WebGL, such as MapLibre, does not work in a native app yet. See [Web APIs & npm packages](./web-apis-and-packages.md).
 3. **Does it need the device itself, or a library that exists only for Android?** Then write a plugin.
 

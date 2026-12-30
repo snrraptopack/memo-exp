@@ -19,7 +19,11 @@ export interface NativeApi {
   readonly install: string;
   /** Its class in the Android app, from its `android/`. None for what only a desktop has to be asked for. */
   readonly javaClass?: string;
-  /** The Android permissions it needs, without `android.permission.`. */
+  /** The names of others that it is built on. An app that uses it has those too, whatever its `leaveOut` says. */
+  readonly needs?: readonly string[];
+  /** The Android apps it talks to. Android hides from an app every other that it does not name. */
+  readonly talksTo?: readonly string[];
+  /** The Android permissions it needs, without `android.permission.`. One that is not Android's own has its whole name. */
   readonly permissions: readonly string[];
   /** Those that only some uses of it need, each with how such a use shows in the app's finished code. */
   readonly permissionsWhen?: readonly { readonly name: string; readonly pattern: RegExp }[];

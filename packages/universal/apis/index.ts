@@ -25,6 +25,7 @@ import { notification } from './notification/about.ts';
 import { permissions } from './permissions/about.ts';
 import { pictures } from './pictures/about.ts';
 import { plugins } from './plugins/about.ts';
+import { push } from './push/about.ts';
 import { random } from './random/about.ts';
 import { share } from './share/about.ts';
 import { unlock } from './unlock/about.ts';
@@ -39,6 +40,7 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   vibrate,
   location,
   notification,
+  push,
   permissions,
   files,
   unlock,

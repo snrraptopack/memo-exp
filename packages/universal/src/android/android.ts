@@ -693,8 +693,12 @@ function writeApis(main: string, { used, permissions, reasons }: {
   // Given as functions, so that a `$` in what goes in is only a `$`.
   writeFileSync(manifest, readFileSync(manifest, 'utf8')
     .replace(/ *<!-- auwla:permissions.*?-->\r?\n/, () => (
-      [...new Set(permissions)].map((name) => `    <uses-permission android:name="android.permission.${name}" />\n`).join('')
+      [...new Set(permissions)].map((name) => `    <uses-permission android:name="${name.includes('.') ? name : `android.permission.${name}`}" />\n`).join('')
     ))
+    .replace(/ *<!-- auwla:queries.*?-->\r?\n/, () => {
+      const others = [...new Set(apis.flatMap(({ talksTo = [] }) => talksTo))];
+      return others.length === 0 ? '' : `    <queries>\n${others.map((name) => `        <package android:name="${name}" />\n`).join('')}    </queries>\n`;
+    })
     .replace(/ *<!-- auwla:components.*?-->\r?\n/, () => components.join('')));
 }
 

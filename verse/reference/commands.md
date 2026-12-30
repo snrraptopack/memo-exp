@@ -8,6 +8,7 @@
 | see each change on the phone as I save it | `npx auwla android --watch` |
 | build the Android app to publish | `npx auwla android --release` |
 | try it on a phone without installing it | `npx auwla phone` |
+| make the keys to [send news from my server](../../docs-next/native/push.md) | `npx auwla push-keys` |
 
 If the app has a server, `desktop`, `phone` and `android` start it on your PC for you.
 

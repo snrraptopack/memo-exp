@@ -8,11 +8,21 @@ declare global {
   interface NotificationOptions {
     /** The page that a press opens, also when the app was closed meanwhile: `/alert/7`. https://notifications.spec.whatwg.org/ */
     navigate?: string | URL;
+    /** Whether one that takes the place of another with its `tag` makes a sound again. */
+    renotify?: boolean;
   }
 
   interface Notification {
     /** The whole address of the page that a press opens, or an empty text. */
     readonly navigate: string;
+  }
+
+  interface Window {
+    /**
+     * News from the app's server while the app is closed, without a service worker: in Safari, and in an Auwla app on a phone. Look
+     * first whether it is there: `'pushManager' in window`. https://www.w3.org/TR/push-api/#pushmanagerattribute-mixin
+     */
+    readonly pushManager: PushManager;
   }
 
   /** Look first whether it is there: `'contacts' in navigator`, `'getBattery' in navigator`. */
