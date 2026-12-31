@@ -89,7 +89,8 @@ final class FilesApi: NSObject, NativeApi {
         }
     }
 
-    /** The web's `accept`, such as `image/*,.pdf`, as the iPhone's types. Empty for any file. */
+    // Not as a comment of the other sort: the star in `image/*` would open one more inside it.
+    // The web's `accept`, such as `image/*,.pdf`, as the iPhone's types. Empty for any file.
     private static func types(in accept: String) -> [UTType] {
         var types: [UTType] = []
         for part in accept.split(separator: ",") {

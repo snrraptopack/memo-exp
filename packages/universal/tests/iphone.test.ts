@@ -57,6 +57,23 @@ describe('the iPhone app beside the Android app', () => {
     );
   });
 
+  test('every comment in its Swift ends, which a `/*` inside one keeps from ending', () => {
+    // Swift counts them, unlike Java. Only a Mac builds the app, so nothing here would say so.
+    const swift = readdirSync(PACKAGE, { recursive: true, encoding: 'utf8' })
+      .filter((path) => path.endsWith('.swift') && !path.includes('node_modules') && !path.startsWith('dist'));
+    const open = swift.filter((path) => {
+      let depth = 0;
+      for (const [mark] of readFileSync(join(PACKAGE, path), 'utf8').matchAll(/"(?:[^"\\\n]|\\.)*"|\/\/.*|\/\*|\*\//g)) {
+        if (mark === '/*') depth += 1;
+        else if (mark === '*/') depth -= 1;
+      }
+      return depth !== 0;
+    });
+
+    expect(swift.length).toBeGreaterThan(20);
+    expect(open).toEqual([]);
+  });
+
   test('a page starts with the same on both, or it says why not', () => {
     const android = startsWith(join(JAVA, 'dev', 'auwla', 'host', 'MainActivity.java'), /\.put\("(\w+)"/g);
     const iphone = new Set(startsWith(join(APP, 'PageScreen.swift'), /^\s*"(\w+)":/gm));
