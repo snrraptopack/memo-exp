@@ -82,8 +82,11 @@ export interface NativeConfig {
    * Whether the app keeps the last data it showed, on the phone too. A page opened again then shows it at once, and
    * asks the server for the new data behind it, and the app opens without a network. Signing in or out drops it.
    * Default true. Set it to false for an app whose data must not stay on the phone, or must never be a moment old.
+   *
+   * An update of the app keeps the data. When its pages need data of another shape than before, give the data a version,
+   * and a higher one at each such change: `{ version: 2 }`. The app then starts with none.
    */
-  readonly keepData?: boolean;
+  readonly keepData?: boolean | { readonly version: number };
   /**
    * Native APIs to leave out of the app, although its code, or a library's, mentions them:
    * `clipboard`, `share`, `vibrate`. `auwla android` says which an app has.

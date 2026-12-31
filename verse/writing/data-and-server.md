@@ -50,6 +50,9 @@ data from your server behind it. The app does the same as it starts, so it opens
   `keepData: false` in [`native.config.ts`](../reference/settings.md).
 - When someone signs in or out, all of it is thrown away. The app notices this by your server setting or removing a
   cookie. **If you sign people in without a cookie, set `keepData: false`.**
+- An update of your app keeps the data. If your pages need it in another shape than before, set
+  `keepData: { version: 2 }`, and a higher number at the next such change: the new app then starts with none. When you
+  forget, and a page fails over an old answer, the old data is thrown away and your server is asked again.
 
 In a browser nothing changes.
 

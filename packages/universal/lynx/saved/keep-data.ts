@@ -1,21 +1,35 @@
 /** Joins the data an app has shown before (`saved-data.ts`) to its page: the network, and the app going behind another. */
-import { getExtensionStore } from '@auwla/runtime';
+import { getExtensionStore, onCommitFinished } from '@auwla/runtime';
 import { watchResponses } from '../network/main-thread';
 import { pageDocument } from '../window/document';
 import { isSignInChange, SavedData, type KeptRuntime, type SavedPlace } from './saved-data';
 
-/** The build of the app, which the data it saves is only for (`src/build/native-build.ts`), together with the server. */
+/** This build of the app (`src/build/native-build.ts`). */
 declare const __AUWLA_BUILD__: string;
 
 /** The part of the data runtime that ends a server's stream, where the data layer has it for a page's own script. */
 const stream = getExtensionStore<{ endStream?(): void }>('aw:data-runtime-active', () => ({}));
 
-export function keepData(runtime: Omit<KeptRuntime, 'endStream'>, place: SavedPlace): SavedData {
+/** What the page's entry gives for it. */
+export interface KeptApp {
+  readonly runtime: () => Omit<KeptRuntime, 'endStream' | 'reload'>;
+  /** `reloadData` of `@auwla/data`. */
+  readonly reload: () => void;
+  /** The version of the data that the app names (`keepData` in `native.config.ts`), or 1. */
+  readonly version: number;
+}
+
+export function keepData(app: KeptApp, place: SavedPlace): SavedData {
+  const runtime = app.runtime();
   const data = new SavedData({
     serializeState: () => runtime.serializeState(),
     restoreState: (state) => runtime.restoreState(state),
     endStream: () => stream.endStream?.(),
-  }, place, `${__AUWLA_BUILD__} ${(globalThis as { readonly location?: { readonly origin: string } }).location?.origin}`);
+    reload: app.reload,
+  }, place, {
+    source: `${app.version} ${(globalThis as { readonly location?: { readonly origin: string } }).location?.origin}`,
+    build: __AUWLA_BUILD__,
+  });
   data.open();
 
   watchResponses((request, part) => {
@@ -27,6 +41,13 @@ export function keepData(runtime: Omit<KeptRuntime, 'endStream'>, place: SavedPl
     }
     if (part.kind === 'end' || part.kind === 'chunk') {
       data.heard();
+    }
+  });
+
+  data.onClose = onCommitFinished((failed) => {
+    if (failed) {
+      // Not in the middle of the update that failed.
+      setTimeout(() => data.failed(), 0);
     }
   });
 

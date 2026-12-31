@@ -2,8 +2,9 @@
 import { afterEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { createDataRuntime } from '../../../data/src/client';
-import { getActiveDataRuntime } from '../../../data/src/index';
+import { getActiveDataRuntime, reloadData } from '../../../data/src/index';
 import { disposeFetchResource } from '../../../data/src/resource';
+import { reloadDataRuntimeSources } from '../../../data/src/runtime-lifetime';
 import { endDataStream } from '../../../data/src/stream-restoration';
 import { watchResponses } from '../../lynx/network/main-thread';
 import { keepData } from '../../lynx/saved/keep-data';
@@ -31,7 +32,7 @@ const opened: SavedData[] = [];
 afterEach(() => opened.splice(0).forEach((data) => data.close()));
 
 /** One run of an app, whose server gives `answers()` for each path. */
-function run(place: ReturnType<typeof savedPlace>, answer: (path: string) => unknown, build = 'one') {
+function run(place: ReturnType<typeof savedPlace>, answer: (path: string) => unknown, build = 'one', source = '1 http://app.test') {
   const asked: string[] = [];
   const runtime = createDataRuntime({
     fetch: (async (input: RequestInfo | URL) => {
@@ -45,7 +46,8 @@ function run(place: ReturnType<typeof savedPlace>, answer: (path: string) => unk
       return value instanceof Response ? value : Response.json(value);
     }) as typeof fetch,
   });
-  const data = new SavedData(Object.assign(runtime, { endStream: () => endDataStream(runtime) }) as unknown as KeptRuntime, place, build, 0);
+  const parts = { endStream: () => endDataStream(runtime), reload: () => reloadDataRuntimeSources(runtime) };
+  const data = new SavedData(Object.assign(runtime, parts) as unknown as KeptRuntime, place, { source, build }, 0);
   opened.push(data);
   data.open();
   /** Open a page that needs `path`: what it shows at once, and how to leave it. */
@@ -96,9 +98,55 @@ it('opens with what was saved, without a network too', async () => {
   expect(second.asked).toEqual(['/me']);
   // Asking failed, and what is known stays.
   expect(me.data).toEqual({ name: 'Ama' });
+});
 
-  // Another build of the app may want data of another shape.
-  expect(run(place, () => undefined, 'two').page('/me').data).toBeUndefined();
+it('opens with it after an update of the app too, unless that has data of another version or another server', async () => {
+  const place = savedPlace();
+  const first = run(place, () => ({ name: 'Ama' }));
+  first.page('/me');
+  await wait();
+  first.data.save();
+
+  const updated = run(place, () => undefined, 'two');
+  expect(updated.page('/me').data).toEqual({ name: 'Ama' });
+  await wait();
+  // Without a network it is still the old answer that is saved, for the update after this one.
+  updated.data.save();
+  expect(run(place, () => undefined, 'three').page('/me').data).toEqual({ name: 'Ama' });
+
+  expect(run(place, () => undefined, 'two', '2 http://app.test').page('/me').data).toBeUndefined();
+  expect(run(place, () => undefined, 'two', '1 http://other.test').page('/me').data).toBeUndefined();
+});
+
+it('drops the answers of an earlier build when a page fails with one, and asks the server', async () => {
+  const place = savedPlace();
+  const first = run(place, () => ({ name: 'Ama' }));
+  first.page('/me');
+  first.page('/inbox');
+  await wait();
+  first.data.save();
+
+  const updated = run(place, () => ({ names: ['Ama'] }), 'two');
+  let restingEnded = 0;
+  updated.data.onForget = () => { restingEnded += 1; };
+  // Nothing on the page has taken an old answer, so it is not to blame.
+  expect(updated.data.failed()).toBe(false);
+  const me = updated.page('/me');
+  expect(me.data).toEqual({ name: 'Ama' });
+  expect(updated.data.failed()).toBe(true);
+  expect(restingEnded).toBe(1);
+  expect(place.values.size).toBe(0);
+  expect(me.data).toBeUndefined();
+  expect(updated.page('/inbox').data).toBeUndefined();
+  await wait();
+  expect(me.data).toEqual({ names: ['Ama'] });
+
+  // What this build got itself is of its own shape: a page that fails now has another reason.
+  updated.data.save();
+  expect(updated.data.failed()).toBe(false);
+  const again = run(place, () => undefined, 'two');
+  expect(again.page('/me').data).toEqual({ names: ['Ama'] });
+  expect(again.data.failed()).toBe(false);
 });
 
 it('asks for each page as it is opened, with the data runtime an app has', async () => {
@@ -115,7 +163,7 @@ it('asks for each page as it is opened, with the data runtime an app has', async
   });
   const runtime = getActiveDataRuntime();
   const start = () => {
-    const data = keepData(runtime as unknown as KeptRuntime, place);
+    const data = keepData({ runtime: () => runtime as unknown as KeptRuntime, reload: reloadData, version: 1 }, place);
     opened.push(data);
     return data;
   };

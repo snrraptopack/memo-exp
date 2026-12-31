@@ -25,6 +25,7 @@ export {
   commit,
   setScheduler,
   resetScheduler,
+  onCommitFinished,
   getEntity,
   createApplicationRuntime,
   getActiveApplicationRuntime,

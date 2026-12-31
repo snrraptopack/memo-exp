@@ -89,9 +89,9 @@ export interface NativeBuildOptions {
   readonly plugins?: readonly string[];
   /**
    * Whether the app keeps the last data it showed, to show it at once the next time (`lynx/saved/saved-data.ts`).
-   * Default true, for an app that asks a server for any.
+   * Default true, for an app that asks a server for any. With the version of the data, where the app names one.
    */
-  readonly keepData?: boolean;
+  readonly keepData?: boolean | { readonly version: number };
   /**
    * An earlier build of the app, which this one most likely needs the same of: `auwla android
    * --watch` builds after each save. It then takes half the time, as the first bundle is already the
@@ -686,7 +686,7 @@ export function pageOf({ files, router, preparesPages, styles, picksFiles, reads
     ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
     ...(files.has(PUBLIC_MODULE) ? { publicFiles: join(work, PUBLIC_MODULE) } : {}),
     browserParts,
-    keepsData: network && readsData && options.keepData !== false,
+    ...(network && readsData && options.keepData !== false ? { dataVersion: typeof options.keepData === 'object' ? options.keepData.version : 1 } : {}),
     keepsPages: router && options.keepData !== false,
     ...(options.checks === undefined ? {} : { checks: asOnDisk(resolve(options.root, options.checks)) }),
   });
@@ -802,8 +802,8 @@ interface PageEntry {
   readonly publicFiles?: string;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
   readonly browserParts: readonly string[];
-  /** Whether the page keeps the last data it showed. */
-  readonly keepsData: boolean;
+  /** The version of the data the page keeps, for one that keeps the last it showed. */
+  readonly dataVersion?: number;
   /** Whether a page that is left may rest behind the next (`lynx/pages/kept-pages.ts`). */
   readonly keepsPages: boolean;
   /** The generated module with the languages the app names, for an app that uses `locales`. */
@@ -856,8 +856,8 @@ function pageEntry(entry: PageEntry): string {
   if (usesCookies) {
     lines.push(`import { passCookies, startCookies } from ${ours('lynx/saved/document-cookie.ts')};`);
   }
-  if (entry.keepsData) {
-    lines.push("import { getActiveDataRuntime } from '@auwla/data';", `import { keepData } from ${ours('lynx/saved/keep-data.ts')};`);
+  if (entry.dataVersion !== undefined) {
+    lines.push("import { getActiveDataRuntime, reloadData } from '@auwla/data';", `import { keepData } from ${ours('lynx/saved/keep-data.ts')};`);
   }
   // A desktop's canvas asks the host too, for files of its pixels.
   const hasCanvas = entry.browserParts.includes(CANVAS_PART);
@@ -888,7 +888,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.network ? ['network: pageNetwork'] : []),
     ...(usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),
-    ...(entry.keepsData ? ['keepData: { start: keepData, runtime: getActiveDataRuntime }'] : []),
+    ...(entry.dataVersion === undefined ? [] : [`keepData: { start: keepData, runtime: getActiveDataRuntime, reload: reloadData, version: ${entry.dataVersion} }`]),
     ...(callsHost ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `'${name}': ${install}`).join(', ')} }`] : []),
   ];
   const background = [

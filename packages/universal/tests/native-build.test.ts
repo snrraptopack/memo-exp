@@ -69,6 +69,16 @@ it('gives an app with a <canvas> the way to the host, and the half of it in the 
   expect(entryOf([])).not.toMatch(/HostCalls|takeShot/);
 });
 
+it('keeps the last data of an app that asks a server, of the version its settings name', () => {
+  const entryOf = (keepData?: boolean | { version: number }) => pageOf({ files: new Map(), styles: {}, readsData: true } as unknown as CompiledApp, {
+    options: { root: '.', ...(keepData === undefined ? {} : { keepData }) }, component: { module: './App.auwla', exportName: 'App' }, work: '.', network: true, apis: [], browserParts: [],
+  });
+  expect(entryOf()).toContain('keepData: { start: keepData, runtime: getActiveDataRuntime, reload: reloadData, version: 1 }');
+  expect(entryOf(true)).toBe(entryOf());
+  expect(entryOf({ version: 3 })).toContain('reload: reloadData, version: 3 }');
+  expect(entryOf(false)).not.toContain('keepData');
+});
+
 it('loads every page with the app, registering each with the router', () => {
   const compiled = [
     "import { installRouteTable as $installRouteTable, prepareInitialRouteModules as $prepareInitialRouteModules } from '@auwla/router/internal';",

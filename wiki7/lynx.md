@@ -1652,7 +1652,11 @@ before a page leaves, `restoreState` for the next. What that means:
 - **Signing in or out drops everything**, and what was on the screen then is not kept either. The page tells it by a
   cookie: a new one in the answer to a request that writes, or one removed by any answer.
 - An answer the server refuses (4xx) is not kept again.
-- Data saved by another build of the app, or from another server, is not used.
+- Data from another server is not used, nor data of another version (`keepData: { version: 2 }`).
+- Data that an earlier build of the app saved is used, so an updated app opens without a network too. Such an answer
+  is on trial: when an update of the page, or the mount, fails while a request shows one, all of them are dropped and the
+  page asks the server (`SavedData.failed`). Until 2026-12-31 another build's data was not used at all, and SentryLink
+  kept a store of its own for that.
 - `keepData: false` in `native.config.ts` leaves all of it out.
 
 `revalidate` alone does not ask the server outside a page's first load, so an answer is offered as part of a stream

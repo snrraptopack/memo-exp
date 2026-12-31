@@ -31,6 +31,9 @@ export interface AppLink {
   readonly path: string;
 }
 
+/** `keepData` in `native.config.ts`. */
+export type KeepData = NonNullable<NativeConfig['keepData']>;
+
 /** An app's native settings, checked and complete. */
 export interface NativeSettings {
   /** The config file's name, or undefined when the app has none. */
@@ -53,8 +56,8 @@ export interface NativeSettings {
   /** The background while the phone is set to dark: the same one unless the app gives another. */
   readonly darkBackground: string;
   readonly edgeToEdge: boolean;
-  /** Whether the app keeps the last data it showed. */
-  readonly keepData: boolean;
+  /** Whether the app keeps the last data it showed, and the version of that data where the app names one. */
+  readonly keepData: KeepData;
   /** The native APIs the app does not want. */
   readonly leaveOut: readonly string[];
   /** The packages that may bring native code. */
@@ -125,8 +128,9 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
   if (typeof edgeToEdge !== 'boolean') {
     refuse('`edgeToEdge` must be true or false.');
   }
-  if (typeof keepData !== 'boolean') {
-    refuse('`keepData` must be true or false.');
+  const hasVersion = typeof keepData === 'object' && keepData !== null && Object.keys(keepData).join() === 'version' && Number.isInteger(keepData.version);
+  if (typeof keepData !== 'boolean' && !hasVersion) {
+    refuse('`keepData` must be true, false, or { version: 2 }, with a whole number.');
   }
 
   // One address is the release's.

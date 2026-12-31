@@ -69,7 +69,7 @@ import type { connectHostCalls, HostAnswer, HostEvent } from './host/host-calls'
 import type { serveNetwork } from './network/background';
 import type { pageNetwork } from './network/main-thread';
 import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCookies } from './saved/document-cookie';
-import type { keepData } from './saved/keep-data';
+import type { keepData, KeptApp } from './saved/keep-data';
 import type { NativeRouter, PageHistory, startRouter } from './pages/router';
 import { framesPainted, onFirstFrame } from './pages/first-drawing';
 import type { prepareFirstPage } from './pages/first-page';
@@ -172,7 +172,7 @@ export interface NativeApp {
    * For an app that asks a server for data: `keepData` (`keep-data.ts`), which shows a page's last data until the new
    * is there, and Auwla's data runtime for it.
    */
-  readonly keepData?: { readonly start: typeof keepData; readonly runtime: () => Parameters<typeof keepData>[0] };
+  readonly keepData?: KeptApp & { readonly start: typeof keepData };
   /** Whether pages may rest behind the one shown (`kept-pages.ts`). Not with `keepData: false` in `native.config.ts`. */
   readonly keepsPages?: boolean;
   /** What the page has to know of the app's CSS (`style-notes.ts`). */
@@ -317,7 +317,7 @@ export function renderPage(app: NativeApp): void {
       }
     });
     // An app's modules may ask for data as they load, so the last is offered before.
-    const kept = app.keepData?.start(app.keepData.runtime(), saved);
+    const kept = app.keepData?.start(app.keepData, saved);
 
     // Not before: an app's modules may read a saved value, or ask how things are, as they load. A browser has all of it
     // by then.
@@ -408,7 +408,7 @@ export function renderPage(app: NativeApp): void {
         },
         ...(kept === undefined ? {} : { leaves: () => kept.pageLeaves(), left: () => kept.pageLeft() }),
       });
-    });
+    }, () => kept?.failed() === true);
 
     // The app, once it is on the page. With a first page to prepare, that is a little later.
     let mounted: MountedApp | undefined;

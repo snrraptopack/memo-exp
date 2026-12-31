@@ -113,6 +113,42 @@ By default (`keepData: true`), native apps automatically cache the last read dat
 - Whenever your server sets or clears a cookie (sign-in / sign-out), Auwla automatically wipes the cached data.
 - **When to turn it off:** Set `keepData: false` in `native.config.ts` if your app displays sensitive or strictly real-time data (like account balances) that should never appear stale for a moment, or if you authenticate users without cookies.
 
+You don't need a store of your own for this. Keep only what never came from your server in [`localStorage`](./web-apis-and-packages.md), such as a message that is still to be sent.
+
+### When you update your app
+
+The data stays on the phone when someone installs a new version of your app. The new version opens with what the old one saved, even offline, and asks your server for fresh data as soon as it can.
+
+Sometimes a new version needs its data in another **shape**. Say version 1.0 of your app got a profile like this from your server:
+
+```json
+{ "name": "Ama Mensah" }
+```
+
+In version 1.1 you changed the server function, and your page now reads `profile.names[0]`:
+
+```json
+{ "names": ["Ama", "Mensah"] }
+```
+
+The phone still has the old answer, which has no `names`. Tell Auwla that the data has changed, by giving it a version in `native.config.ts`:
+
+```ts
+import { defineNative } from '@auwla/universal/config';
+
+export default defineNative({
+  name: 'My App',
+  // 1 is what you have without this line. Raise it by one each time the shape changes.
+  keepData: { version: 2 },
+});
+```
+
+The new app then starts without the old data, and loads it from your server the first time, with your usual loading signs.
+
+**What needs a higher version:** a field that your pages read was renamed or removed, or holds something of another kind, such as a list where there was a text. A new field that your page reads needs one too, as the old answer doesn't have it. **What needs none:** changes to your pages, your styles, or a server function that still gives the same fields.
+
+If you forget it and a page fails because of an old answer, Auwla throws the old data away and asks your server again. So nobody stays on a broken page while they are online. Offline they see your loading or error view, as on the first day. Auwla can only see a page that **fails**, though: one that shows an empty name goes unnoticed until the fresh data arrives. That is why the version is worth raising.
+
 ---
 
 ## Live data, WebSockets, and sign-in cookies

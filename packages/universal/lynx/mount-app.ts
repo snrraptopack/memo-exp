@@ -11,6 +11,7 @@ import {
   setActiveApplicationRuntime,
   setHeadTarget,
   setScheduler,
+  unregisterSubtree,
   type ApplicationRuntime,
 } from '@auwla/runtime/client';
 import { flushPage, pageMounted, prepareFlush } from './tree/flush';
@@ -40,8 +41,11 @@ export interface PreparedApp {
    * module runs, so they load in this one: in none, they would run once and never again.
    */
   load<T>(load: () => T): T;
-  /** Mount `App`. `beforeMount` gets the app's runtime just before that. */
-  mount(App: CompiledApp, beforeMount?: (runtime: ApplicationRuntime) => void): MountedApp;
+  /**
+   * Mount `App`. `beforeMount` gets the app's runtime just before that. Where the app fails as it is made, `mayTryAgain`
+   * says whether something has changed by which it may not fail the next time, and then it is made once more.
+   */
+  mount(App: CompiledApp, beforeMount?: (runtime: ApplicationRuntime) => void, mayTryAgain?: () => boolean): MountedApp;
 }
 
 /**
@@ -73,16 +77,27 @@ export function prepareApp(page: ElementRef, window: WindowHead): PreparedApp {
 
   return {
     load: (load) => runWithApplicationRuntime(runtime, load),
-    mount(App, beforeMount) {
+    mount(App, beforeMount, mayTryAgain) {
       pageBegins();
       beforeMount?.(runtime);
-      return mountIn(runtime, host, App);
+      try {
+        return mountIn(runtime, host, App);
+      } catch (error) {
+        if (host.childNodes.length > 0 || mayTryAgain?.() !== true) {
+          throw error;
+        }
+        runWithApplicationRuntime(runtime, () => unregisterSubtree(ROOT));
+        return mountIn(runtime, host, App);
+      }
     },
   };
 }
 
+/** The id of the root component. */
+const ROOT = 'app';
+
 function mountIn(runtime: ApplicationRuntime, host: NativeNode, App: CompiledApp): MountedApp {
-  const root = runWithApplicationRuntime(runtime, () => App('app', null));
+  const root = runWithApplicationRuntime(runtime, () => App(ROOT, null));
   // An app may begin with more than one element, or with a `<Group>` whose content comes later.
   const top = root.nodeName === '#document-fragment' ? host : root;
   host.appendChild(root);

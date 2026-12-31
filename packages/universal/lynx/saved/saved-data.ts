@@ -17,6 +17,11 @@
  *
  * **Signing in or out drops everything**, as the next person must not see the last one's data. The page knows of it by
  * the server setting or removing a cookie (`isSignInChange`).
+ *
+ * **An update of the app keeps them**, so that the new version opens without a network too. Its pages may want data of
+ * another shape than the version before did. An answer that an earlier build of the app saved is therefore on trial: when
+ * an update of the page fails while it shows one, all of them are dropped, and the page asks the server (`failed`). An app
+ * that knows of the change gives its data another version (`keepData: { version: 2 }`), and starts with none.
  */
 import type { NetworkRequest, NetworkResponsePart } from '../network/messages';
 import { whenStill } from '../pages/still';
@@ -40,6 +45,8 @@ interface DataState {
 interface Answer {
   readonly contractId: string;
   readonly text: string;
+  /** The build of the app that got it. */
+  readonly build: string;
 }
 
 /** The part of Auwla's data runtime this uses. */
@@ -48,6 +55,16 @@ export interface KeptRuntime {
   restoreState(state: DataState): void;
   /** No more comes for what was offered: whoever took some of it asks the server now. */
   endStream(): void;
+  /** Forget every answer there is, and have what is on the screen ask the server. */
+  reload(): void;
+}
+
+/** Whose answers they are. */
+export interface SavedFor {
+  /** The server they came from, and the version of the data that the app names. Another's are not used at all. */
+  readonly source: string;
+  /** This build of the app: an earlier one's answers may be of another shape. */
+  readonly build: string;
 }
 
 /** Where the answers are saved: the app's saved values (`host-storage.ts`). */
@@ -76,6 +93,9 @@ const SERVER_PAGE = 'aw-fetch/v1:page:1';
 export class SavedData {
   /** Runs as someone signs in or out, after everything kept here was dropped. */
   onForget: (() => void) | undefined;
+  /** Runs as the page ends. */
+  onClose: (() => void) | undefined;
+  private isClosed = false;
   /** Each kept answer, by the request's id. The one used last is at the end. */
   private kept = new Map<string, Answer>();
   /** The ones the data runtime has now, waiting for a request that asks for them. */
@@ -94,14 +114,13 @@ export class SavedData {
   private asking: ReturnType<typeof setTimeout> | undefined;
   private offering: ReturnType<typeof setTimeout> | undefined;
 
-  /** `build` names this build of the app: another's data may be of another shape. */
-  constructor(private readonly runtime: KeptRuntime, private readonly place: SavedPlace, private readonly build: string, private readonly askAfter = ASK_AFTER) {}
+  constructor(private readonly runtime: KeptRuntime, private readonly place: SavedPlace, private readonly owner: SavedFor, private readonly askAfter = ASK_AFTER) {}
 
   /** Offer what was saved the last time the app ran. Before its modules load, as they may ask for data. */
   open(): void {
     try {
-      const saved = JSON.parse(this.place.read(SAVED_DATA_KEY) ?? 'null') as { build?: unknown; answers?: unknown } | null;
-      if (saved?.build === this.build && Array.isArray(saved.answers)) {
+      const saved = JSON.parse(this.place.read(SAVED_DATA_KEY) ?? 'null') as { source?: unknown; answers?: unknown } | null;
+      if (saved?.source === this.owner.source && Array.isArray(saved.answers)) {
         this.kept = new Map(saved.answers as [string, Answer][]);
       }
     } catch {
@@ -139,15 +158,38 @@ export class SavedData {
   save(): void {
     clearTimeout(this.timer);
     this.offer(this.collect());
-    this.place.write(SAVED_DATA_KEY, JSON.stringify({ build: this.build, answers: [...this.kept] }));
+    this.place.write(SAVED_DATA_KEY, JSON.stringify({ source: this.owner.source, answers: [...this.kept] }));
   }
 
   /** Someone signed in or out: drop everything. */
   forget(): void {
+    this.refused = new Set(this.runtime.serializeState().sources.map(({ sourceId }) => sourceId));
+    this.drop();
+    this.onForget?.();
+  }
+
+  /**
+   * An update of the page failed. If a request on the screen took an answer of an earlier build, that may be of a shape
+   * the app does not know any more: drop all there are, and ask the server. Whether it did so.
+   */
+  failed(): boolean {
+    if (this.isClosed || ![...this.takers].some((id) => (this.kept.get(id)?.build ?? this.owner.build) !== this.owner.build)) {
+      return false;
+    }
+    this.takers.clear();
+    clearTimeout(this.asking);
+    this.taken = false;
+    this.drop();
+    // The pages that rest behind this one may show some of it too.
+    this.onForget?.();
+    this.runtime.reload();
+    return true;
+  }
+
+  private drop(): void {
     clearTimeout(this.timer);
     clearTimeout(this.offering);
     this.offering = undefined;
-    this.refused = new Set(this.runtime.serializeState().sources.map(({ sourceId }) => sourceId));
     // One that waits is taken back by an offer of nothing: the request then goes to the server, as any does.
     this.runtime.restoreState({
       formatVersion: 1,
@@ -156,7 +198,6 @@ export class SavedData {
     this.kept.clear();
     this.offered.clear();
     this.place.remove(SAVED_DATA_KEY);
-    this.onForget?.();
   }
 
   /**
@@ -171,6 +212,8 @@ export class SavedData {
   }
 
   close(): void {
+    this.isClosed = true;
+    this.onClose?.();
     clearTimeout(this.timer);
     clearTimeout(this.asking);
     clearTimeout(this.offering);
@@ -203,7 +246,7 @@ export class SavedData {
       this.kept.delete(sourceId);
       if (text.length <= LARGEST_ANSWER) {
         // The same object while the answer is the same, so it is not offered again.
-        this.kept.set(sourceId, known?.text === text && known.contractId === contractId ? known : { contractId, text });
+        this.kept.set(sourceId, known?.text === text && known.contractId === contractId ? known : { contractId, text, build: this.owner.build });
         changed = true;
       }
     }

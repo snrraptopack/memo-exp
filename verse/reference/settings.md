@@ -22,7 +22,7 @@ export default defineNative({
 | `server` | Your server's address on the internet, for a release. To use one while you develop too: `{ development: 'https://…', release: 'https://…' }`. | needed for a release, if the app has a server |
 | `links` | The pages that [a link of the web opens in the app](../../docs-next/native/links.md): `['/alert/:id']`. | links open the browser |
 | `edgeToEdge` | Whether the page goes under the phone's bars. See [Screen edges](../writing/screen-edges.md). | `false` |
-| `keepData` | Whether the app keeps the last data it showed, on the phone too. See [Data from your server](../writing/data-and-server.md#pages-open-with-what-they-showed-last). | `true` |
+| `keepData` | Whether the app keeps the last data it showed, on the phone too. `{ version: 2 }` when the data has another shape than before. See [Data from your server](../writing/data-and-server.md#pages-open-with-what-they-showed-last). | `true` |
 | `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |
 | `plugins` | Packages that may bring [native code of their own](../../docs-next/native/plugins.md): `['auwla-contacts']`. The app's own plugins need no line. | none may |
 | `reasons` | Why the app wants what the person has to allow: `{ location: 'To show the bikes near you.' }`. See [What the person allows](../features/permissions.md#say-why). | the phone asks without one |
