@@ -26,6 +26,16 @@ it('writes a spread `autoFocus` and `autoPlay` as attributes, for no element has
   expect([film.hasAttribute('autoplay'), film.hasAttribute('autofocus')]).toEqual([false, false]);
 });
 
+it('takes a spread `value` that is none away from an element whose value is only an attribute', () => {
+  for (const tag of ['progress', 'meter', 'li', 'button', 'data']) {
+    const element = document.createElement(tag);
+    patchDomProps(element, { value: 3 });
+    expect(element.getAttribute('value')).toBe('3');
+    patchDomProps(element, { value: undefined });
+    expect([tag, element.hasAttribute('value')]).toEqual([tag, false]);
+  }
+});
+
 it('retains HTML presence booleans and textual true for other attributes', () => {
   const element = document.createElement('input');
   setAttributeValue(element, 'disabled', true);

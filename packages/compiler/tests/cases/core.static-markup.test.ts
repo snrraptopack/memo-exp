@@ -355,6 +355,27 @@ for (const [type, expected] of [['range', '50'], ['checkbox', ''], ['radio', '']
   });
 }
 
+// A browser throws at `progress.value = undefined`, and a list item would be the number 0.
+behaves('attributes: a value that is none on a progress bar, a meter, a list item and a button', {
+  source: `export function App() {
+    let loaded: number | undefined = undefined;
+    const spread = () => ({ value: loaded });
+    return <main>
+      <progress value={loaded} max={4} /><meter value={loaded ?? 1} /><ol><li value={loaded}>first</li></ol>
+      <button value={loaded} onClick={() => { loaded = loaded === undefined ? 0 : loaded === 0 ? 3 : undefined; }}>next</button>
+      <progress {...spread()} /><progress value={2} />
+    </main>;
+  }`,
+  steps: [{ click: 'button' }, { click: 'button' }, { click: 'button' }],
+  check(container, observation) {
+    const wanted = [null, '0', '3', null][observation]!;
+    const read = (selector: string) => [...container.querySelectorAll(selector)].map((element) => element.getAttribute('value'));
+    expect(read('progress')).toEqual([wanted, wanted, '2']);
+    expect([read('li'), read('button')]).toEqual([[wanted], [wanted]]);
+    expect(read('meter')).toEqual([wanted ?? '1']);
+  },
+});
+
 behaves('attributes: the same name twice, the later one changing', {
   source: `export function App() {
     let n = 0;

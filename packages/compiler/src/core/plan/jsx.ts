@@ -15,7 +15,18 @@ export const VOID_ELEMENTS = new Set([
  * Written as DOM properties, as the reference does (`tests/reference/runtime.ts`). `leave` is the
  * runtime's own: what the element does as it leaves, never an attribute (`runtime/src/leave.ts`).
  */
-export const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML', 'leave']);
+const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML', 'leave']);
+
+/**
+ * Elements whose `value` is only an attribute, with no state of its own as a field has. As a property it cannot say "none":
+ * `progress.value = undefined` throws in a browser, and is how a `<progress>` that waits is written.
+ */
+const VALUE_IS_ATTRIBUTE = new Set(['button', 'data', 'li', 'meter', 'progress']);
+
+/** Whether `name` on a `<tag>` is written as a DOM property. */
+export function isProperty(name: string, tag: string | null): boolean {
+  return PROPERTIES.has(name) && !(name === 'value' && tag !== null && VALUE_IS_ATTRIBUTE.has(tag));
+}
 
 /** Attributes the renderer handles itself, never written to the DOM. */
 export const RESERVED_ATTRIBUTES = new Set(['key', 'children', 'suspend']);

@@ -67,6 +67,11 @@ A literal boolean in the markup writes the same text (`booleanAttributeText`, `c
 `data-x={flag}` give the same HTML. The compiler has the two lists of names itself, as it cannot take the runtime's: change
 both. The reference states the same rule on its own; the cases are in `tests/cases/core.static-markup.test.ts`.
 
+`value` is a DOM property where a person changes it, or where it gives a field its value (`<input>`, `<textarea>`, `<select>`,
+`<option>`), and an attribute on a `<progress>`, `<meter>`, `<li>`, `<button>` and `<data>` (`isProperty`, `core/plan/jsx.ts`, 2026-12-31).
+As a property it can't be none there: `progress.value = undefined` throws in a browser, and is how a bar that waits is written.
+`dom-props.ts` has the same list for a spread.
+
 An HTML element's attribute names are written in lower case (`core/plan/template.ts`, 2026-11-17):
 `tabIndex`, `readOnly` and `contentEditable` become `tabindex`, `readonly` and `contenteditable`.
 HTML names are case-insensitive and serialize lower case, and a browser's `setAttribute` lowers

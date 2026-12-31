@@ -1,7 +1,7 @@
 /** Source snippets for the inspector's DOM binding and listener notes. */
 import { b, type Expression, type Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { attributeName, eventName, jsxAttributeName, PROPERTIES, RESERVED_ATTRIBUTES, unwrap } from '../plan/jsx';
+import { attributeName, eventName, intrinsicTag, isProperty, jsxAttributeName, RESERVED_ATTRIBUTES, unwrap } from '../plan/jsx';
 import { methodFact } from '../../optimize/method-facts';
 import { stringLiteral } from './quote';
 import type { BindingNode } from '../graph';
@@ -202,7 +202,7 @@ export function hostNotes(element: Extract<Node, { type: 'JSXElement' }>, notes:
     const event = /^on[A-Z]/.test(name) ? eventName(name) : null;
     const value = attribute.value;
     const node = is.JSXExpressionContainer(value) ? value.expression : value;
-    const kind = event !== null ? 'event' : PROPERTIES.has(name) ? 'property' : 'attribute';
+    const kind = event !== null ? 'event' : isProperty(name, intrinsicTag(element)) ? 'property' : 'attribute';
     const label = event ?? attributeName(name);
     const key = `${kind}:${label}`;
     const note = node === null ? null : dynamicNote(node, notes, kind, label);

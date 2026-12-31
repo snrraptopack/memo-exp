@@ -12,8 +12,8 @@ import { findAll } from '../syntax';
 import { methodFact } from '../../optimize/method-facts';
 import { CompileError, compilerBug } from '../diagnostics';
 import {
-  PROPERTIES, RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
-  escapeText, eventName, intrinsicTag, jsxAttributeName, parsesAsWritten, unwrap,
+  RESERVED_ATTRIBUTES, VOID_ELEMENTS, attributeName, booleanAttributeText, cleanJsxText, escapeAttribute,
+  escapeText, eventName, intrinsicTag, isProperty, jsxAttributeName, parsesAsWritten, unwrap,
 } from './jsx';
 import type { Site, SourceFlowPlan, StaticAttribute, Template, TemplateNode, UnplacedSite } from './model';
 import { canPlanConditional, planConditional } from '../../features/conditionals/plan';
@@ -233,7 +233,7 @@ class TemplateBuilder {
     const attributes: StaticAttribute[] = [];
     const sites: UnplacedSite[] = [];
     for (const attribute of element.openingElement.attributes) {
-      this.attribute(attribute, attributes, sites, namespace);
+      this.attribute(attribute, tag, attributes, sites, namespace);
     }
     const hasStaticClass = attributes.some((entry) => entry.name === 'class');
 
@@ -283,7 +283,7 @@ class TemplateBuilder {
     return node;
   }
 
-  private attribute(attribute: Node, attributes: StaticAttribute[], sites: UnplacedSite[], namespace: Namespace): void {
+  private attribute(attribute: Node, tag: string, attributes: StaticAttribute[], sites: UnplacedSite[], namespace: Namespace): void {
     if (is.JSXSpreadAttribute(attribute)) unsupported(this.context, attribute, 'a spread attribute');
     if (!is.JSXAttribute(attribute)) return;
 
@@ -309,7 +309,7 @@ class TemplateBuilder {
       sites.push({ kind: 'event', event, expression, reactive: this.context.reactive(expression) });
       return;
     }
-    if (PROPERTIES.has(name)) {
+    if (isProperty(name, tag)) {
       sites.push({ kind: 'property', name, expression, reactive: this.context.reactive(expression) });
       return;
     }

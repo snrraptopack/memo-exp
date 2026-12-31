@@ -1578,6 +1578,8 @@ function deepEqual(left: unknown, right: unknown, visited = new Set<unknown>()):
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 /** Written as DOM properties, as a user's input would set them. */
 const PROPERTIES = new Set(['value', 'checked', 'selected', 'muted', 'innerHTML']);
+/** What a user changes the `value` of, or what gives it to one. On any other element it is a plain attribute (HTML standard, attribute index). */
+const HOLDS_VALUE = new Set(['input', 'textarea', 'select', 'option', 'output']);
 /** HTML's boolean attributes, from the HTML standard's attribute index: present means true. */
 const PRESENCE_ATTRIBUTES = new Set([
   'allowfullscreen', 'async', 'autofocus', 'autoplay', 'checked', 'controls', 'default', 'defer',
@@ -2024,7 +2026,8 @@ function updateProps(record: HostRecord, props: Record<string, unknown>): void {
       continue;
     }
 
-    if (PROPERTIES.has(name)) {
+    const isStandard = !element.localName.includes('-');
+    if (PROPERTIES.has(name) && (name !== 'value' || !isStandard || HOLDS_VALUE.has(element.localName))) {
       properties.push([name, value]);
       continue;
     }

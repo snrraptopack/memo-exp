@@ -35,6 +35,8 @@ const HTML_PROPERTIES = new Set([
   'loop',
   'tabIndex',
 ]);
+/** Elements that have no `value` without the attribute: the compiler's list (`core/plan/jsx.ts`). */
+const VALUE_IS_ATTRIBUTE = /^(?:button|data|li|meter|progress)$/i;
 const ATTRIBUTE_NAMES: Record<string, string> = {
   className: 'class',
   htmlFor: 'for',
@@ -219,8 +221,8 @@ function setScalarDomValue(
       setNumberValue(element as HTMLInputElement, value);
       return;
     }
-    if (name === 'tabIndex' && value == null) {
-      element.removeAttribute('tabindex');
+    if (value == null && (name === 'tabIndex' || (name === 'value' && VALUE_IS_ATTRIBUTE.test(element.tagName)))) {
+      element.removeAttribute(name.toLowerCase());
       return;
     }
     (element as unknown as Record<string, unknown>)[name] =
