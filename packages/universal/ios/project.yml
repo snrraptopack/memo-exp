@@ -17,8 +17,11 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
-      # The iPhone's side of each native API, beside Android's (`App/NativeApis.swift`).
+      # The list in there is for one app, and this one has every native API.
+      - path: App
+        excludes: [NativeApis.swift]
+      - Host
+      # The iPhone's side of each native API, beside Android's (`Host/NativeApis.swift`).
       - path: ../apis
         includes: ["*/ios/*.swift"]
       # And that of each element (`App/Elements/Elements.m`).

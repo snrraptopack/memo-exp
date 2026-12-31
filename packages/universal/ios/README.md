@@ -13,6 +13,7 @@ own test app, for looking at what `App/` does.
 | | |
 | --- | --- |
 | `App/` | The app |
+| `Host/` | What only the test app has: the list of all native APIs |
 | `Look/` | A test that opens the app and does what a file of `steps/` says |
 | `steps/` | What to touch in an app, and when to take a picture, by the app's folder in `examples/` |
 | `touch.sh` | Does those steps for one app, on a Mac |
@@ -21,8 +22,8 @@ own test app, for looking at what `App/` does.
 | `check-bundle.ts` | Puts the page of the network check in instead, the same as for the desktop (`../tests/smoke/network-page.ts`) |
 
 GitHub's Mac builds it, checks the network and takes the pictures (`.github/workflows/ios.yml`), at each push that changes
-this folder or what a page is made of. It keeps the app it built: while `App/`, `Look/` and `project.yml` stay the same, a run
-only puts the new pages in it. On a Mac of one's own:
+this folder or what a page is made of. It keeps the app it built: while `App/`, `Host/`, `Look/`, `project.yml` and
+the iPhone's part of `apis/` and `elements/` stay the same, a run only puts the new pages in it. On a Mac of one's own:
 
     bun packages/universal/ios/bundle.ts examples/_ride
     cd packages/universal/ios && xcodegen && open Host.xcodeproj

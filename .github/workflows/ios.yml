@@ -130,7 +130,7 @@ jobs:
           path: |
             packages/universal/ios/build/Build/Products/*.xctestrun
             packages/universal/ios/build/Build/Products/Debug-iphonesimulator/*.app
-          key: ios-apps-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/apis/*/ios/**', 'packages/universal/elements/*/ios/**', 'packages/universal/apis/locales/locale-data.js', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
+          key: ios-apps-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/ios/Host/**', 'packages/universal/apis/*/ios/**', 'packages/universal/elements/*/ios/**', 'packages/universal/apis/locales/locale-data.js', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
 
       # Lynx is over a gigabyte to fetch. Only another version of it is fetched anew.
       - uses: actions/cache/restore@v4

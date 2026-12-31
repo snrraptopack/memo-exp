@@ -60,8 +60,8 @@ describe('the iPhone app beside the Android app', () => {
     expect(own.sort()).toEqual(Object.entries(ELEMENTS).flatMap(([name, entry]) => ('in' in entry ? [name] : [])).sort());
   });
 
-  test('each phone feature that the iPhone has is among those its app is made with', () => {
-    const made = readFileSync(join(APP, 'NativeApis.swift'), 'utf8').matchAll(/"([\w-]+)": (\w+)\.self/g);
+  test('each phone feature that the iPhone has is among those the test app is made with', () => {
+    const made = readFileSync(join(PACKAGE, 'ios', 'Host', 'NativeApis.swift'), 'utf8').matchAll(/"([\w-]+)": (\w+)\.self/g);
 
     expect(Object.fromEntries([...made].map(([, name, type]) => [name!, `${type}.swift`]))).toEqual(
       Object.fromEntries(Object.entries(FEATURES).flatMap(([name, entry]) => ('in' in entry ? [[name, entry.in]] : []))),
