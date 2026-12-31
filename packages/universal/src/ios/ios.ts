@@ -128,8 +128,10 @@ async function buildIosApp({ folder, name }: IosProject, phone: Simulator): Prom
   console.log('\nBuilding the iPhone app. The first time, this downloads Lynx, which takes a few minutes.\n');
   const code = await run('xcodebuild', [
     'build',
-    // Only what is wrong.
+    // Only what is wrong. Lynx's own headers have pages of warnings, which say nothing of the app.
     '-quiet',
+    'GCC_WARN_INHIBIT_ALL_WARNINGS=YES',
+    'SWIFT_SUPPRESS_WARNINGS=YES',
     '-project',
     `${name}.xcodeproj`,
     '-scheme',

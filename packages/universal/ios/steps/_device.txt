@@ -1,4 +1,4 @@
-# What the page asks the iPhone for (`examples/_device`), row by row. The simulator speaks American English, and has no lock and no battery.
+# What the page asks the iPhone for (`examples/_device`), row by row. The simulator speaks American English, has no battery, and says that it has a lock.
 wait 5
 picture 1-opened
 tap "Dates"
@@ -18,7 +18,7 @@ see "buzzed"
 tap "Stay on"
 see "the screen stays on"
 tap "Lock"
-see "has no lock"
+see "has a lock"
 picture 2-asked
 
 # Everything a canvas can do, which the page reads back itself, and a copy of it through a picture.
