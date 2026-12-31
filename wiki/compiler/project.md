@@ -792,7 +792,8 @@ markup, for each call on a local (`foreign-crossings.ts`); and where it returns,
 | 163 KB of three.js's core, inside one function | 7.5 s | 2.0 s |
 | 1.6 MB, one function | over 6 min | 52 s |
 
-The output is letter for letter the same, for these and for 885 files of this repository. So a rule that needs a fact about a whole module or a
+The output is letter for letter the same for the first two and for 885 files of this repository. The old compiler never finished the third,
+so there is nothing to compare it with. So a rule that needs a fact about a whole module or a
 whole function keeps the answer for it, and does not search again for each name.
 
 ## Files

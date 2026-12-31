@@ -90,21 +90,21 @@ for 16 kinds of canvas: with and without `antialias`, `alpha`, `depth`, `stencil
 by `readPixels`, into a buffer, by `copyTexImage2D`, `blitFramebuffer` and `drawImage`, and with another size. And a scene of three.js 0.180 with lights, shadows, a `CanvasTexture`, 40 instances, `drawImage()` of it, `toBlob()` and changes
 of size. A frame of that scene is one call with 1.3 kB, which takes 1 ms, after 3 to 6 ms in three.js.
 
-On a phone (Nokia G21, Android 13, 720 × 1600), a three.js box of falling shapes, each drawn by itself. This was before the page drew
-straight into the picture. A trial of that gave 38 instead of 30 for 60 shapes with shadows, as the chip took 15 ms for a frame instead of 26,
-and changed little from 150 shapes on, where JavaScript takes the time. **The final code is still to be measured there.**
+On a phone (Nokia G21, Android 13, 720 × 1600, 90 Hz), a three.js box of falling shapes with shadows, in pictures a second. "Copied twice"
+is the way until 2026-12-31, "straight" the present one. Chrome drew the web build of the same app on the same phone:
 
-| Shapes | Look | Pictures a second |
-| --- | --- | --- |
-| 20 | no shadows, half the pixels each way | all that the screen shows (90) |
-| 60 | shadows | 29 |
-| 150 | shadows | 18 |
-| 150 | shadows, one `InstancedMesh` for each form | 26 |
-| 150 | no shadows | 30 |
-| 400 | shadows | 8 |
-| 400 | shadows, one `InstancedMesh` for each form | 19 |
+| Shapes | Drawn | Copied twice | Straight | Chrome |
+| --- | --- | --- | --- | --- |
+| 20 | each by itself | 33 | 54 to 55 | |
+| 60 | each by itself | 28 to 29 | 37 to 42 | 65 to 70 |
+| 150 | each by itself | 19 | 17 to 20 | 60 to 66 |
+| 150 | one `InstancedMesh` for each form | 25 to 26 | 34 to 35 | 41 |
+| 400 | each by itself | 8 | not measured | 35 to 41 |
+| 400 | one `InstancedMesh` for each form | 19 | 18 to 19 | 39 |
 
-A draw costs three.js about 0.1 ms there, as Lynx's engine only interprets JavaScript. Many equal shapes belong in an `InstancedMesh`.
+The graphics chip was the limit up to about 60 shapes. From 150 on it is JavaScript, which Lynx's engine only interprets: a frame took 17 ms
+of it for 60 shapes and 37 ms for 150, and about 5 ms for both in Chrome, which compiles it. A draw costs three.js about 0.1 ms here. Many
+equal shapes belong in an `InstancedMesh`.
 
 **Not checked yet**: Android before 10 (`glReadPixels` instead of a shared picture), and compressed textures.
 
