@@ -1,0 +1,158 @@
+import { Group } from '@auwla/data';
+import { route } from '@auwla/router';
+import { getThread } from '#server-functions/content';
+import type { Message } from '../shared/types';
+import { dayOf, timeOf } from './time';
+
+const TOGETHER = 10 * 60_000;
+
+export function ChatPage() {
+  const id = route.params.id!;
+
+  return (
+    <Group pending=Waiting>
+      <Conversation id=id suspend />
+    </Group>
+  );
+}
+
+function Waiting() {
+  return <main class="page"><header class="bar"><a href="/chats">"Back"</a></header></main>;
+}
+
+/** Messages of one person in a row read as one: only the last has a time, and only the first a name. */
+function rowsOf(messages: readonly Message[]) {
+  return messages.map((message, index) => {
+    const before = messages[index - 1];
+    const after = messages[index + 1];
+    const day = dayOf(message.at);
+    return {
+      message,
+      day: before === undefined || dayOf(before.at) !== day ? day : '',
+      first: before === undefined || before.mine !== message.mine || message.at - before.at > TOGETHER,
+      last: after === undefined || after.mine !== message.mine || after.at - message.at > TOGETHER,
+    };
+  });
+}
+
+/** Opens at its end, as every chat does, and follows what is written. */
+function Conversation({ id }: { id: string }) {
+  const thread = getThread(id);
+  const written: Message[] = [];
+  let words = '';
+  let scroller: HTMLDivElement | undefined;
+  let seen = 0;
+
+  const rows = rowsOf([...thread.messages, ...written]);
+
+  $effect(() => {
+    if (scroller !== undefined && rows.length !== seen) {
+      const isFirst = seen === 0;
+      seen = rows.length;
+      requestAnimationFrame(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: isFirst ? 'instant' : 'smooth' }));
+    }
+  });
+
+  function send() {
+    const text = words.trim() || 'On my way';
+    words = '';
+    written.push({ id: `written-${written.length}`, mine: true, name: 'Me', text, at: thread.messages.at(-1)!.at + written.length * 1000 });
+  }
+
+  return (
+    <main class="page">
+      <header class="bar">
+        <a href="/chats">"Back"</a>
+        <h1>thread.title</h1>
+      </header>
+      <div class="scroller messages" ref=scroller>
+        for (const row of rows) {
+          <Row key={row.message.id} message={row.message} day={row.day} first={row.first} last={row.last} />
+        }
+      </div>
+      <form class="write" onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <input class="field" placeholder="Message" value={words} onInput={(event) => { words = event.currentTarget.value; }} />
+        <button class="send">"Send"</button>
+      </form>
+    </main>
+  );
+}
+
+function Row({ message, day, first, last }: { message: Message; day: string; first: boolean; last: boolean }) {
+  return (
+    <div class="row {message.mine ? 'mine' : ''} {first ? 'first' : ''}">
+      if (day !== '') {
+        <span class="day">day</span>
+      }
+      if (first && !message.mine) {
+        <span class="soft name">message.name</span>
+      }
+      <div class="bubble">
+        if (message.reply) {
+          <div class="reply">
+            <span class="reply-name">message.reply.name</span>
+            <span class="reply-text">message.reply.text</span>
+          </div>
+        }
+        if (message.photo) {
+          <img class="photo" src={message.photo.url} alt="" style="width: {message.photo.width}px; height: {message.photo.height}px;" />
+        }
+        if (message.voice) {
+          <div class="voice">
+            <span class="play">"▶"</span>
+            for (const [index, bar] of message.voice.bars.entries()) {
+              <span key=index class="tone" style="height: {4 + bar * 22}px;" />
+            }
+            <span class="soft">`0:${String(message.voice.seconds).padStart(2, '0')}`</span>
+          </div>
+        } else if (message.text !== '') {
+          <p class="text">message.text</p>
+        }
+        if (message.link) {
+          <div class="link">
+            <strong class="link-title">message.link.title</strong>
+            <span class="soft">message.link.about</span>
+            <span class="soft">message.link.site</span>
+          </div>
+        }
+      </div>
+      if (message.reactions) {
+        <div class="reactions">
+          for (const reaction of message.reactions) {
+            <span key={reaction.sign} class="reaction">`${reaction.sign} ${reaction.count}`</span>
+          }
+        </div>
+      }
+      if (last) {
+        <span class="soft time">timeOf(message.at)</span>
+      }
+    </div>
+  );
+}
+
+<style>
+  .messages { display: flex; flex-direction: column; padding: 8px 14px 14px; }
+  .row { display: flex; flex-direction: column; align-items: flex-start; margin-top: 3px; }
+  .row.first { margin-top: 12px; }
+  .row.mine { align-items: flex-end; }
+  .day { align-self: center; margin: 12px 0px; font-size: 13px; line-height: 17px; font-weight: 600; color: #6a6358; }
+  .name { margin: 0px 0px 3px 14px; }
+  .bubble { max-width: 80%; padding: 9px 14px; border-radius: 20px; background-color: #ffffff; }
+  .mine .bubble { background-color: #d8f1e2; }
+  .text { margin: 0px; font-size: 16px; line-height: 22px; overflow-wrap: anywhere; }
+  .photo { display: block; border-radius: 12px; object-fit: cover; background-color: #ece7dc; }
+  .reply { display: flex; flex-direction: column; margin-bottom: 6px; padding: 6px 10px; border-left: 3px solid #16794c; border-radius: 6px; background-color: #f1efe9; }
+  .reply-name { font-size: 13px; line-height: 17px; font-weight: 700; color: #16794c; }
+  .reply-text { font-size: 14px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .voice { display: flex; flex-direction: row; align-items: center; gap: 2px; height: 36px; }
+  .play { width: 26px; font-size: 16px; }
+  .tone { width: 3px; border-radius: 2px; background-color: #16794c; }
+  .link { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background-color: #f1efe9; }
+  .link-title { font-size: 15px; line-height: 19px; }
+  .reactions { display: flex; flex-direction: row; gap: 4px; margin-top: 3px; }
+  .reaction { padding: 2px 8px; border-radius: 11px; font-size: 13px; line-height: 18px; background-color: #ffffff; }
+  .time { margin: 3px 10px 0px; }
+  .write { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; gap: 8px; padding: 8px 12px; }
+  .field { flex: 1; min-width: 0px; height: 48px; padding: 0px 18px; border: 0px; border-radius: 24px; font-size: 16px; background-color: #ffffff; }
+  .send { height: 48px; padding: 0px 18px; border: 0px; border-radius: 24px; font-size: 16px; font-weight: 700; color: #ffffff; background-color: #16130f; }
+</style>

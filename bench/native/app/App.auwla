@@ -1,0 +1,53 @@
+import '@auwla/runtime/transitions.css';
+import { navigate, route } from '@auwla/router';
+import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
+import { ChatPage } from './src/ChatPage.auwla';
+import { ChatsPage } from './src/ChatsPage.auwla';
+import { FeedPage } from './src/FeedPage.auwla';
+import { PeoplePage } from './src/PeoplePage.auwla';
+
+const page = ({ pathname }: TransitionLocation) => pathname;
+const way = (from: TransitionLocation, to: TransitionLocation) => (to.pathname.length > from.pathname.length ? 'forward' : 'back');
+
+if (typeof document !== 'undefined') {
+  // The runner finds the press in the log, and what the screen showed after it in Android's records.
+  document.addEventListener('click', () => console.log('BENCH press'), true);
+}
+
+export function App() {
+  $effect(() => {
+    if (route.pathname === '/') {
+      navigate('/chats', { replace: true });
+    }
+  });
+
+  return (
+    <div class="whole">
+      <Transition class="rooms" name="page" look="push" change=page types=way>
+        <ChatsPage route="/chats" />
+        <FeedPage route="/all/feed" />
+        <PeoplePage route="/all/people" />
+        <ChatPage route="/chat/:id" />
+      </Transition>
+      <span class="clockwork" />
+    </div>
+  );
+}
+
+<style global>
+  * { box-sizing: border-box; }
+  html, body, #root { height: 100%; }
+  body { margin: 0px; font-family: system-ui, sans-serif; color: #16130f; background-color: #f8f5ef; }
+  a { text-decoration: none; color: #16130f; }
+  .whole { position: relative; height: 100%; overflow: hidden; }
+  /* It never stands still, so the screen is due a new frame at every tick, and each one that is missing is the app's. */
+  .clockwork { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 2px; background-color: #c2334d; animation: turn 1200ms linear infinite; }
+  @keyframes turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .rooms { position: relative; height: 100%; }
+  .page { display: flex; flex-direction: column; height: 100%; background-color: #f8f5ef; }
+  .bar { display: flex; flex-direction: row; flex-shrink: 0; align-items: center; gap: 12px; height: 64px; padding: 0px 12px; }
+  .bar h1 { flex: 1; margin: 0px; font-size: 20px; line-height: 26px; }
+  .bar a { padding: 12px; font-size: 16px; font-weight: 600; }
+  .scroller { flex: 1; min-height: 0px; overflow-y: auto; }
+  .soft { font-size: 13px; line-height: 17px; color: #6a6358; }
+</style>

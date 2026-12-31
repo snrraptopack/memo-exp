@@ -32,7 +32,7 @@ On Google's emulator a chat of 1,500 messages opens at its last one after 0.9 s,
 | --- | --- |
 | Which items have a row | the runtime asks: [list-window.ts](../packages/runtime/src/list-window.ts). A browser installs nothing there, and pays for one `null` |
 | Rows the compiler writes, without state | [row-list.ts](../packages/runtime/src/row-list.ts): one run of rows, and what is outside of it can be dropped |
-| Rows with state, and stored JSX | [render-value.ts](../packages/runtime/src/render-value.ts): a row that was made stays, so there may be several runs |
+| Rows with state, rows of components, and stored JSX | [render-value.ts](../packages/runtime/src/render-value.ts): a row that was made stays, so there may be several runs |
 | Which rows are near, and the room of the others | [far-rows.ts](../packages/universal/lynx/layout/far-rows.ts) |
 | Putting a new row among hundreds | `settleTouched` in [flow.ts](../packages/universal/lynx/layout/flow.ts) |
 | Which rows Lynx searches for what the mouse is over | [out-of-sight.ts](../packages/universal/lynx/layout/out-of-sight.ts) |
@@ -60,6 +60,13 @@ otherwise. That takes as long as making them does, about a second for 1,200, so 
 
 **The framework's own parts must not ask that way.** They have `node.madeElements(selector)`, which finds only what is made. The router looks for
 the page's links after each navigation, and with `querySelectorAll` it had every list on the page make all its rows.
+
+### Rows of any kind
+
+A row that the compiler knows to be one element is put in by itself. Any other gets two anchors, a comment before it and a text after it. That
+is every `<Row />` in a file that loads data (`plan.sourceFlow`, `retained-list-index.ts`), so most rows of most apps. Until 31 December 2026
+such a list had all its rows made at once: 200 messages stood still for 1.3 s after the press on a Nokia G21, and 0.4 s without them. Now their
+anchors come with them (`mountRows`), and what goes by a row's place looks for the first element at its anchor or after it (`rowAt`).
 
 `:nth-child`, `:last-child` and the numbers of an `<ol>` count the rows that are not made.
 
@@ -101,10 +108,11 @@ before. A phone looks once, as the finger comes down, so it has none of this.
 
 ## To look at when you change it
 
-- `packages/runtime/tests/list-window.test.ts`: both kinds of rows, with random edits and windows.
+- `packages/runtime/tests/list-window.test.ts`: the three kinds of rows, with random edits and windows.
 - `packages/universal/tests/lynx/far-rows.test.ts`: scrolling, jumps, chats, grids, forms.
 - `packages/universal/tests/lynx/out-of-sight.test.ts`: searches the page as Lynx does, and compares what the mouse finds with a search of all.
   Both are on the page of `laid-out-page.ts`, which lays its boxes out one below the other.
+- [bench/native](../bench/native/README.md): how long the screen stands still, and what it shows, on a real phone.
 - On a real screen: a chat that opens at its end, older messages added above, scrolling back up fast, a grid of pictures. An empty box that
   is seen for a frame shows in no test.
 

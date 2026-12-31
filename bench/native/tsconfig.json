@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "tsBuildInfoFile": "../../.cache/native-bench.tsbuildinfo" },
+  "include": ["*.ts"],
+  "exclude": ["app"]
+}

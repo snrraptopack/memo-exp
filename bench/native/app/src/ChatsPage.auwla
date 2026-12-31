@@ -1,0 +1,54 @@
+import { getChats } from '#server-functions/content';
+import type { ChatRow } from '../shared/types';
+import { timeOf } from './time';
+
+/** The first page: 300 chats, each with a picture. */
+export function ChatsPage() {
+  const chats: ChatRow[] = getChats() ?? [];
+
+  $effect(() => {
+    if (chats.length > 0) {
+      requestAnimationFrame(() => console.log('BENCH ready'));
+    }
+  });
+
+  return (
+    <main class="page">
+      <header class="bar">
+        <h1>"Chats"</h1>
+        <a href="/all/feed">"Feed"</a>
+        <a href="/all/people">"People"</a>
+      </header>
+      <div class="scroller">
+        for (const chat of chats) {
+          <a key={chat.id + chat.title} class="chat" route-to={{ path: '/chat/:id', params: { id: chat.id } }}>
+            <img class="face" src={chat.photo} alt="" />
+            <span class="words">
+              <span class="line">
+                <span class="title">chat.title</span>
+                <span class="soft">timeOf(chat.at)</span>
+              </span>
+              <span class="line">
+                <span class="last">chat.last</span>
+                if (chat.unread > 0) {
+                  <span class="unread">chat.unread</span>
+                }
+              </span>
+            </span>
+          </a>
+        }
+      </div>
+    </main>
+  );
+}
+
+<style>
+  .chat { display: flex; flex-direction: row; align-items: center; height: 76px; padding: 0px 16px; }
+  .chat:active { background-color: #ece7dc; }
+  .face { flex-shrink: 0; width: 52px; height: 52px; border-radius: 26px; object-fit: cover; background-color: #ece7dc; }
+  .words { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0px; margin-left: 14px; }
+  .line { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+  .title { flex: 1; min-width: 0px; font-size: 18px; line-height: 23px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .last { flex: 1; min-width: 0px; font-size: 15px; line-height: 20px; color: #6a6358; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .unread { min-width: 22px; height: 22px; padding: 0px 6px; border-radius: 11px; text-align: center; font-size: 13px; line-height: 22px; font-weight: 700; color: #ffffff; background-color: #16794c; }
+</style>

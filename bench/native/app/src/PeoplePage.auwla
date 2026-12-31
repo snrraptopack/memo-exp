@@ -1,0 +1,41 @@
+import { getPeople } from '#server-functions/content';
+import type { Person } from '../shared/types';
+
+/** Five thousand small rows: what the length of a list costs, apart from its rows. */
+export function PeoplePage() {
+  const people: Person[] = getPeople() ?? [];
+
+  return (
+    <main class="page">
+      <header class="bar">
+        <a href="/chats">"Back"</a>
+        <h1>"People"</h1>
+      </header>
+      <ul class="scroller list">
+        for (const person of people) {
+          <li key={person.id}>
+            if (person.letter !== '') {
+              <span class="letter">person.letter</span>
+            }
+            <div class="person">
+              <span class="mark">person.name[0]</span>
+              <span class="names">
+                <span class="name">person.name</span>
+                <span class="soft">person.phone</span>
+              </span>
+            </div>
+          </li>
+        }
+      </ul>
+    </main>
+  );
+}
+
+<style>
+  .list { margin: 0px; padding: 0px 16px; list-style: none; }
+  .letter { display: block; padding: 14px 0px 4px; font-size: 14px; line-height: 18px; font-weight: 700; color: #16794c; }
+  .person { display: flex; flex-direction: row; align-items: center; gap: 12px; height: 60px; }
+  .mark { width: 40px; height: 40px; border-radius: 20px; text-align: center; font-size: 17px; line-height: 40px; font-weight: 700; background-color: #ece7dc; }
+  .names { display: flex; flex-direction: column; }
+  .name { font-size: 17px; line-height: 22px; }
+</style>

@@ -265,14 +265,29 @@ export function compiledList(parent: Node, content?: string) {
 }
 
 /** And for one whose rows may have some. */
-export function storedList(parent: Node) {
+export function storedList(parent: Node, bounded = true) {
   const place = nativeRuntimeDocument.createTextNode('') as unknown as Node;
   parent.appendChild(place);
   const slot = createIndexedValueSlot(place as never, owner);
-  const program = { mount: ([item]: readonly unknown[]) => ({ nodes: [rowNode(item as Item) as never], update() {}, dispose() {} }) };
+  const program = {
+    mount([item]: readonly unknown[]) {
+      const row = rowNode(item as Item);
+      if (bounded) {
+        return { nodes: [row as never], update() {}, dispose() {} };
+      }
+      // A component's markup, with an anchor of its own beside the element.
+      const whole = nativeRuntimeDocument.createDocumentFragment();
+      whole.appendChild(row as never);
+      whole.appendChild(nativeRuntimeDocument.createTextNode(''));
+      return { nodes: [whole as never], update() {}, dispose() {} };
+    },
+  };
   lists.push(slot);
-  return { show: (now: readonly Item[]) => slot.write(now.map((item) => createRenderValue(program, [item], item.id, true))), dispose: () => slot.dispose() };
+  return { show: (now: readonly Item[]) => slot.write(now.map((item) => createRenderValue(program, [item], item.id, bounded))), dispose: () => slot.dispose() };
 }
+
+/** Rows of a component that the compiler cannot promise to be one element, as in a file that loads data. */
+export const componentList = (parent: Node) => storedList(parent, false);
 
 export const made = (parent: Node) => parent.childNodes.filter(({ nodeType }) => nodeType === 1);
 export const idOf = (node: Node) => Number(node.getAttribute('id')!.slice(4));

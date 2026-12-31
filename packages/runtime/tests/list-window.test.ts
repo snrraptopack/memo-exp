@@ -88,8 +88,8 @@ function compiled(): Harness {
   return { root, log, show: (items) => list.map(items), dispose: () => list.dispose() };
 }
 
-/** Rows of JSX that is stored, or has state. */
-function stored(): Harness {
+/** Rows of JSX that is stored, or has state. `bounded`: the compiler knows that each is one element. */
+function stored(bounded = true): Harness {
   const root = document.createElement('ul');
   const anchor = document.createTextNode('');
   root.append(anchor);
@@ -99,8 +99,10 @@ function stored(): Harness {
       const node = document.createElement('li');
       log.push(`+${String(id)}`);
       node.textContent = String(label);
+      const whole = document.createDocumentFragment();
+      whole.append(node, document.createTextNode(''));
       return {
-        nodes: [node],
+        nodes: [bounded ? node : whole],
         update([, next]) { node.textContent = String(next); },
         dispose() { log.push(`-${String(id)}`); },
       };
@@ -109,16 +111,24 @@ function stored(): Harness {
   const slot = createIndexedValueSlot(anchor, owner);
   return {
     root, log,
-    show: (items) => slot.write(items.map(({ id, label }) => createRenderValue(program, [id, label], id, true))),
+    show: (items) => slot.write(items.map(({ id, label }) => createRenderValue(program, [id, label], id, bounded))),
     dispose: () => slot.dispose(),
   };
 }
 
 const items = (from: number, to: number): Item[] => Array.from({ length: to - from }, (_none, index) => ({ id: from + index, label: `${from + index}` }));
 const shown = ({ root }: Harness) => [...root.children].map((child) => child.textContent).join(' ');
-const gaps = () => view.gaps.map(({ from, count, before }) => [from, count, before?.textContent ?? null]);
+/** What the row says that begins with `node`, which may be an anchor before its element. */
+function wordsAt(node: Node | null): string | null {
+  while (node !== null && node.nodeType !== 1) node = node.nextSibling;
+  return node?.textContent ?? null;
+}
+const gaps = () => view.gaps.map(({ from, count, before }) => [from, count, wordsAt(before)]);
 
-for (const [name, open] of [['compiled rows', compiled], ['stored rows', stored]] as const) {
+/** Rows of a component that the compiler cannot promise to be one element, as in a file that loads data. */
+const components = () => stored(false);
+
+for (const [name, open] of [['compiled rows', compiled], ['stored rows', () => stored()], ['rows of components', components]] as const) {
   describe(name, () => {
     it('makes the first ones, and the others as the window grows', () => {
       const list = open();
@@ -170,7 +180,7 @@ for (const [name, open] of [['compiled rows', compiled], ['stored rows', stored]
       expect(shown(list)).toBe('0 1 2');
       expect(list.root.children[0]).toBe(first!);
       expect(gaps()).toEqual([[0, 2, '0'], [5, 3, null]]);
-      expect(view.first).toBe(first!);
+      expect(wordsAt(view.first)).toBe(first!.textContent);
       view.go(0, 5);
       expect(shown(list)).toBe('-2 -1 0 1 2');
       expect(list.root.children[2]).toBe(first!);
@@ -265,7 +275,7 @@ it('windows stored rows when bounded is set on the RenderProgram itself', () => 
   slot.dispose();
 });
 
-for (const [name, open] of [['compiled rows', compiled], ['stored rows', stored]] as const) {
+for (const [name, open] of [['compiled rows', compiled], ['stored rows', () => stored()], ['rows of components', components]] as const) {
   it(`shows the items of its window whatever changes: ${name}`, () => {
     let seed = 7;
     const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
@@ -290,7 +300,7 @@ for (const [name, open] of [['compiled rows', compiled], ['stored rows', stored]
           expect(rows).toEqual(now.filter((_item, index) => !without.has(index)).map(({ label }) => label));
         }
         for (let index = view.from; index < view.to; index++) expect(without.has(index)).toBe(false);
-        for (const { from, count, before } of view.gaps) expect(before?.textContent ?? null).toBe(now[from + count]?.label ?? null);
+        for (const { from, count, before } of view.gaps) expect(wordsAt(before)).toBe(now[from + count]?.label ?? null);
       }
       list.dispose();
       expect(list.root.children.length).toBe(0);

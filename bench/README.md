@@ -79,6 +79,7 @@ latest measurements, limits, and interpretation.
 | Suite | Command | Measures |
 |---|---|---|
 | [`dom`](./dom/) | `bun run bench` | End-to-end list operations in real Chromium |
+| [`native`](./native/) | `bun bench/native/run.ts` | A messaging app on a real Android phone: opening pages, going back, scrolling long lists |
 | [`emitted`](./emitted/) | `bun bench/emitted/compare.ts <baseline checkout>` | Which bench and example modules a compiler change alters, and how their runtime observations moved; identical output cannot change a timing |
 | [`server`](./server/) | `bun run bench:server` | Requests per second of routes and server functions, beside Bun, Elysia, Hono and Node |
 | [`meta-frameworks`](./meta-frameworks/) | `bun run bench:meta` | Requests per second and memory of whole apps, beside Next.js, Nuxt, SolidStart, SvelteKit and TanStack Start, on Node and Bun |

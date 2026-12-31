@@ -388,8 +388,9 @@ export class FarRows implements ListWindow {
       // It ends there: what comes after it stays where it is.
       last = end;
       first = Math.max(Math.floor(rowAt(seen.top - ready)), Math.min(end - time, all ? firstSeen : end));
-      const after = holder === this.place || holder.outerElement === undefined ? undefined : placeNow(holder.outerElement);
-      anchor = after === undefined ? { edge: 'bottom', at: at.top + at.height } : { node: holder, edge: 'top', at: after.top };
+      const next = this.rowAt(holder);
+      const after = next === undefined ? undefined : placeNow(next.outerElement!);
+      anchor = after === undefined ? { edge: 'bottom', at: at.top + at.height } : { node: next!, edge: 'top', at: after.top };
     } else {
       first = firstSeen;
       last = lastSeen;
@@ -420,7 +421,7 @@ export class FarRows implements ListWindow {
 
   /** What the reader looked at stands where it stood. */
   private keepPlace({ node, edge, at }: Anchor): void {
-    const row = node ?? (edge === 'top' ? this.first : this.lastRow());
+    const row = node ?? (edge === 'bottom' ? this.lastRow() : this.first === null ? undefined : this.rowAt(this.first));
     const element = row?.outerElement;
     const now = element === undefined ? undefined : placeNow(element);
     if (now === undefined) {
@@ -444,6 +445,17 @@ export class FarRows implements ListWindow {
       scrollingOf(scroller).to({ top: scrollingOf(scroller).drawnTop + off });
     }
     flushPage();
+  }
+
+  /** The first row at `node` or after it. A row may begin with an anchor of the runtime's, which has no element. */
+  private rowAt(node: NativeNode): NativeNode | undefined {
+    const nodes = this.place.parentNode!.childNodes;
+    for (let index = nodes.indexOf(node); index !== -1 && index < nodes.length && nodes[index] !== this.place; index += 1) {
+      if (nodes[index]!.outerElement !== undefined) {
+        return nodes[index];
+      }
+    }
+    return undefined;
   }
 
   private lastRow(): NativeNode | null {

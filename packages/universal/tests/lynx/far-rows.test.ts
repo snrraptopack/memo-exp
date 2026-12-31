@@ -1,14 +1,14 @@
 /** Long lists whose far rows are not made yet (`lynx/layout/far-rows.ts`). */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
-  clock, compiledList, createRowList, draw, element, endPage, fake, flushPage, heightOf, idOf, items, linesOf, lists, made, nativeRuntimeDocument,
+  clock, compiledList, componentList, createRowList, draw, element, endPage, fake, flushPage, heightOf, idOf, items, linesOf, lists, made, nativeRuntimeDocument,
   NativeNode, nativeText, owner, rowNode, scrollingOf, scrollTo, seen, startPage, storedList, view, wordsOf, type Item, type Node,
 } from './laid-out-page';
 
 beforeEach(() => startPage());
 afterEach(endPage);
 
-for (const [name, open] of [['rows without state', compiledList], ['rows with state', storedList]] as const) {
+for (const [name, open] of [['rows without state', compiledList], ['rows with state', storedList], ['rows of components', componentList]] as const) {
   describe(name, () => {
     it('makes what the page shows and a little more, and has room for the others', async () => {
       const box = element('ul', 'box', view);

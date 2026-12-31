@@ -216,6 +216,14 @@ function firstNode(entry: { row: Row }): Node | null {
   return rowStart(entry.row);
 }
 
+/** The first element between `first` and `end`: what a renderer's window goes by. A row may begin with an anchor of its own. */
+function firstElement(first: Node | null | undefined, end: Node): Node {
+  for (let node = first ?? null; node !== null && node !== end; node = node.nextSibling) {
+    if (node.nodeType === 1) return node;
+  }
+  return end;
+}
+
 function hasNewAnchor(created: readonly { row: Row }[]): boolean {
   for (let i = 0; i < created.length; i++) {
     if (created[i]!.row.slot !== null) return true;
@@ -630,10 +638,12 @@ function createSlot(
     }
   }
 
-  /** Whether the renderer's window leaves out the row at `index`, which was never made and can wait. */
-  function waits(row: Row, index: number, value: unknown): boolean {
-    return view !== null && row.slot === null && row.entry === null && (index < view.from || index >= view.to)
-      && capturedOf(value)?.bounded === true;
+  /**
+   * Whether the renderer's window leaves out the row at `index`, which was never made and can wait: a row of any kind. One
+   * that is not known to be a single element gets its anchor as it is made (`mountRows`).
+   */
+  function waits(row: Row, index: number): boolean {
+    return view !== null && row.slot === null && row.entry === null && (index < view.from || index >= view.to);
   }
 
   /** Make the rows that the window has come to have. The others show what they are to show already. */
@@ -684,7 +694,7 @@ function createSlot(
       const row = target[i]!;
       const value = values[i];
       if (onlyNew && (row.slot !== null || row.entry !== null)) continue;
-      if (waits(row, i, value)) continue;
+      if (waits(row, i)) continue;
       if (row.slot !== null) {
         row.slot.write(value);
         continue;
@@ -714,6 +724,8 @@ function createSlot(
         row.text = anchor;
         row.slot = createSlot(anchor, owner, indexed, undefined, place);
         row.slot.write(value);
+        if (writing !== revision) return;
+        view?.enough(firstElement(row.slot.first(), anchor));
         continue;
       }
       if (destination === undefined) {
@@ -729,7 +741,7 @@ function createSlot(
       row.value = value;
       for (const node of mounted.nodes) parent.insertBefore(node, before);
       // The first rows of a list that was empty until now: the window ends where there are enough (`waits`).
-      view?.enough(mounted.nodes[0] ?? text);
+      view?.enough(firstElement(mounted.nodes[0], text));
     }
   }
 
@@ -922,6 +934,10 @@ function createSlot(
         if (writing !== revision) return;
         if (captured?.bounded) {
           freshRows.push({ identity, slot: null, text: null, entry: null, value: undefined });
+        } else if (view !== null) {
+          // Its anchor comes with it, as the window may never reach it.
+          allBounded = false;
+          freshRows.push({ identity, slot: null, text: null, entry: null, value: undefined });
         } else {
           allBounded = false;
           const anchor = text.ownerDocument.createTextNode('');
@@ -974,7 +990,7 @@ function createSlot(
           const parent = text.parentNode!;
           const nodes = mounted.nodes;
           for (let n = 0; n < nodes.length; n++) parent.insertBefore(nodes[n]!, text);
-          if (view !== null && i + 1 < freshRows.length && view.enough(nodes[0] ?? text)) break;
+          if (view !== null && i + 1 < freshRows.length && view.enough(firstElement(nodes[0], text))) break;
         }
         rowsUniqueBounded = unique && writing === revision;
         if (writing === revision) tellShown();
@@ -998,7 +1014,7 @@ function createSlot(
       identity: rowIdentity,
       create(identity, value) {
         // Numbered server and adoption builds keep their matching ranges.
-        if (indexed && scope === undefined && capturedOf(value)?.bounded) {
+        if (indexed && scope === undefined && (view !== null || capturedOf(value)?.bounded)) {
           return { identity, slot: null, text: null, entry: null, value: undefined };
         }
         const anchor = text.ownerDocument.createTextNode('');
