@@ -40,6 +40,14 @@ wait 3
 picture 5-people
 tap "Anna Haro"
 see "Anna Haro at"
+
+# Its photos. The simulator comes with a few, and a press on one is the choice.
+tap "Picture"
+wait 5
+picture 6-photos
+tap 0.17 0.4
+see "image/jpeg, all of it"
+picture 7-picked
 tap "Share"
 wait 4
-picture 6-share
+picture 8-share

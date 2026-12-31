@@ -134,10 +134,12 @@ final class PageNetwork: NSObject, URLSessionDataDelegate {
             return bytes(in: sent)
         }
         return try parts.reduce(into: Data()) { whole, part in
-            guard part["file"] == nil else {
-                throw Refused(errorDescription: "this app keeps no files to send yet.")
+            // A file the person picked, or a part of it, which this app keeps.
+            if let file = part["file"] as? Int {
+                whole.append(try PickedFiles.bytes(of: file, from: part["from"] as? Int ?? 0, to: part["to"] as? Int ?? 0))
+            } else {
+                whole.append(bytes(in: part))
             }
-            whole.append(bytes(in: part))
         }
     }
 

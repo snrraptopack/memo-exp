@@ -51,6 +51,7 @@ targets:
         UILaunchScreen: {}
         # Why the app asks, which the iPhone shows the person with its question.
         NSLocationWhenInUseUsageDescription: To show what is near you.
+        NSCameraUsageDescription: To take a photo.
         NSFaceIDUsageDescription: To see that it is you.
         # HTTPS only, except with a server on the Mac being developed on.
         NSAppTransportSecurity:

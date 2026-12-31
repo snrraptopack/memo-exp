@@ -7,6 +7,8 @@ enum NativeApis {
         "battery": BatteryApi.self,
         "clipboard": ClipboardApi.self,
         "contacts": ContactsApi.self,
+        "download": DownloadApi.self,
+        "files": FilesApi.self,
         "locales": LocalesApi.self,
         "location": LocationApi.self,
         "notification": NotificationApi.self,

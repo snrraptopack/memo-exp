@@ -44,7 +44,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     init(opened: UNNotification?) {
         // Both are made before the screen is there to be told by.
         let way = Way()
-        screen = AppScreen(openedBy: opened) { way.tell($0, $1) }
+        screen = AppScreen(openedBy: opened, cookies: cookies) { way.tell($0, $1) }
         calls = HostCalls(screen: screen) { way.tell($0, $1) }
         super.init(nibName: nil, bundle: nil)
         screen.controller = self

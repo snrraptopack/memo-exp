@@ -16,14 +16,18 @@ final class AppScreen {
     /** The notification whose press started the app. Its page is the first one, and it is told of no second time. */
     let openedBy: UNNotification?
 
+    /** The app's cookies, for what is fetched for it. */
+    let cookies: Cookies
+
     weak var controller: UIViewController?
     private let send: (String, [String: Any]) -> Void
 
     /** Who wants to know each time the person has answered a question for permission. */
     private var listeners: [() -> Void] = []
 
-    init(openedBy: UNNotification?, send: @escaping (String, [String: Any]) -> Void) {
+    init(openedBy: UNNotification?, cookies: Cookies, send: @escaping (String, [String: Any]) -> Void) {
         self.openedBy = openedBy
+        self.cookies = cookies
         self.send = send
     }
 

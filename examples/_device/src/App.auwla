@@ -1,3 +1,4 @@
+import { pickFiles } from '@auwla/universal/files';
 import { canUnlock } from '@auwla/universal/unlock';
 import { route } from '@auwla/router';
 
@@ -19,6 +20,9 @@ const place = () => new Promise<GeolocationPosition>((found, failed) => {
 });
 
 const stateOf = async (name: PermissionName) => (await nav.permissions.query({ name })).state;
+
+/** The picture that was picked last. */
+const shown = { address: '' };
 
 const ASKS: readonly Ask[] = [
   { name: 'Dates', ask: async () => DAY.toLocaleDateString(undefined, { dateStyle: 'full' }) },
@@ -66,6 +70,28 @@ const ASKS: readonly Ask[] = [
     },
   },
   {
+    name: 'Picture',
+    ask: async () => {
+      const [picked] = await pickFiles({ accept: 'image/*', maxSize: 600 });
+      if (picked === undefined) {
+        return 'none';
+      }
+      shown.address = URL.createObjectURL(picked);
+      const bytes = await picked.arrayBuffer();
+      return `${picked.type}, ${bytes.byteLength === picked.size ? 'all of it' : 'not all of it'}`;
+    },
+  },
+  {
+    name: 'Save',
+    ask: async () => {
+      const link = document.createElement('a');
+      link.href = 'data:text/plain,Hello%20there';
+      link.download = 'hello.txt';
+      link.click();
+      return 'asked where to';
+    },
+  },
+  {
     name: 'Share',
     ask: async () => {
       await nav.share({ title: 'Auwla', text: 'Look at this', url: 'https://example.com/' });
@@ -105,6 +131,9 @@ function AsksPage() {
           <span class="said">said[one.name] ?? 'Press'</span>
         </button>
       }
+      if (shown.address !== '') {
+        <img class="picture" src={shown.address} alt="What was picked" />
+      }
     </div>
   );
 }
@@ -126,5 +155,6 @@ function NewsPage() {
   h1 { margin: 8px 0px; font-size: 22px; line-height: 28px; }
   .row { display: flex; flex-direction: row; align-items: center; min-height: 48px; padding: 0px 12px; margin-bottom: 4px; border: none; border-radius: 10px; background-color: #ffffff; color: #17181c; text-decoration: none; }
   .name { width: 92px; font-size: 14px; text-align: left; }
+  .picture { width: 90px; height: 60px; object-fit: cover; border-radius: 8px; }
   .said { flex: 1; min-width: 0px; font-size: 13px; line-height: 17px; text-align: left; color: #5c5f66; }
 </style>
