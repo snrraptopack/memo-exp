@@ -27,8 +27,11 @@ final class Look: XCTestCase {
     /** What is around the app: the iPhone's own questions, and its notifications. */
     private let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
-    /** How long something may take to come onto the screen, in seconds. */
-    private let patience: TimeInterval = 15
+    /**
+     * How long something may take to come onto the screen, in seconds. GitHub's Mac is at times so busy that a page which takes one
+     * second otherwise takes twenty. A step goes on as soon as the thing is there, so only one that fails waits this long.
+     */
+    private let patience: TimeInterval = 60
 
     func testSteps() throws {
         // The first step that fails is the last.
