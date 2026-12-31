@@ -5,6 +5,7 @@
 #import <Lynx/LynxInlineTruncationShadowNode.h>
 #import <Lynx/LynxTextShadowNode.h>
 #import <Lynx/LynxTextStyle.h>
+#import <Lynx/LynxUIContext.h>
 
 // ---- `font-variation-settings` and its like ------------------------------------------------
 //
@@ -122,6 +123,9 @@ static NSSet<NSNumber *> *AxesOf(UIFont *font) {
 /** How Lynx writes `font-optical-sizing: auto`. It has a name for it, but not in the headers an app gets. */
 static const int kSizedByEye = 1;
 
+/** And `font-style: italic`. */
+static const LynxFontStyleType kItalic = 1;
+
 /** An element with words made from Lynx's `Base`. The setters are those that Lynx calls for the styles. */
 #define WORDS(Name, Base)                                                            \
   @interface Name : Base                                                             \
@@ -161,6 +165,27 @@ WORDS(AuwlaTruncationWords, LynxInlineTruncationShadowNode)
   [config registerShadowNode:AuwlaTextWords.class withName:@"text"];
   [config registerShadowNode:AuwlaInlineWords.class withName:@"inline-text"];
   [config registerShadowNode:AuwlaTruncationWords.class withName:@"inline-truncation"];
+}
+
++ (UIFont *)fontIn:(NSString *)families size:(CGFloat)size weight:(int)weight isItalic:(BOOL)isItalic page:(LynxUIContext *)page {
+  // The system's name for each weight of CSS, from 100 to 900.
+  const CGFloat weights[] = {
+      UIFontWeightUltraLight, UIFontWeightThin, UIFontWeightLight, UIFontWeightRegular, UIFontWeightMedium,
+      UIFontWeightSemibold, UIFontWeightBold, UIFontWeightHeavy, UIFontWeightBlack,
+  };
+  AuwlaTextStyle *style = [AuwlaTextStyle new];
+  style.fontSize = size;
+  style.fontWeight = weights[MAX(1, MIN(9, (weight + 50) / 100)) - 1];
+  if (isItalic) {
+    style.fontStyle = kItalic;
+  }
+  style.fontFamilyName = families;
+  // A font with all weights in one file draws the asked one itself.
+  style.axes = @[ @"wght", @(weight) ];
+  style.sizesByEye = YES;
+  // Whoever draws asks again the next time, so nobody has to be told of a font that comes later.
+  id<LynxFontFaceObserver> nobody = nil;
+  return [style fontWithFontFaceContext:page.fontFaceContext fontFaceObserver:nobody];
 }
 
 @end

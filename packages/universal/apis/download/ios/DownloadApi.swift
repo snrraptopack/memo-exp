@@ -23,7 +23,7 @@ final class DownloadApi: NSObject, NativeApi, UIDocumentPickerDelegate {
         let address = values(value)["address"] as? String ?? ""
         let name = values(value)["name"] as? String ?? ""
         if address.hasPrefix("data:") {
-            guard let (bytes, type) = Self.parts(of: address) else {
+            guard let (bytes, type) = DataAddress.parts(of: address) else {
                 answer.refuse("NotReadableError", "its address is not complete.")
                 return
             }
@@ -95,20 +95,6 @@ final class DownloadApi: NSObject, NativeApi, UIDocumentPickerDelegate {
         }
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
         answer.give()
-    }
-
-    /** `data:image/png;base64,…`, or with the text itself: `data:text/plain,Hello%20there`. */
-    private static func parts(of address: String) -> (Data, String)? {
-        guard let comma = address.firstIndex(of: ",") else {
-            return nil
-        }
-        let head = address[..<comma].dropFirst("data:".count)
-        let data = String(address[address.index(after: comma)...])
-        let type = head.split(separator: ";", omittingEmptySubsequences: false).first.map(String.init) ?? ""
-        let bytes = head.hasSuffix(";base64")
-            ? Data(base64Encoded: data.removingPercentEncoding ?? data, options: .ignoreUnknownCharacters)
-            : (data.removingPercentEncoding ?? data).data(using: .utf8)
-        return bytes.map { ($0, type) }
     }
 
     /** The name the link gives, or `other`, with the ending that its type has. */

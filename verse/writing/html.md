@@ -103,8 +103,8 @@ await photo.decode();
 pen.drawImage(photo, 0, 0, 200, 200);
 ```
 
-On the desktop the letters of a font take a moment to come. What you paint waits for them by itself, in the right order. `measureText()` answers at once,
-so wait for the font before you measure:
+On the desktop the letters of a font take a moment to come. What you paint waits for them by itself, in the right order. `measureText()`, `getImageData()`
+and `toDataURL()` answer at once, so wait for the font before you measure words or read them back:
 
 ```ts
 await document.fonts.load('24px Georgia');

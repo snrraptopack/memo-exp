@@ -1,6 +1,7 @@
 import { pickFiles } from '@auwla/universal/files';
 import { canUnlock } from '@auwla/universal/unlock';
 import { route } from '@auwla/router';
+import { PaintPage } from './PaintPage.auwla';
 
 /** What a row asks the phone for, and says of it. */
 interface Ask {
@@ -105,6 +106,7 @@ export function App() {
     <main class="page">
       <AsksPage route="/" />
       <NewsPage route="/news/:id" />
+      <PaintPage route="/paint" />
     </main>
   );
 }
@@ -125,6 +127,7 @@ function AsksPage() {
   return (
     <div class="list">
       <h1>"What can this phone do?"</h1>
+      <a class="row" href="/paint">"Paint"</a>
       for (const one of ASKS) {
         <button key={one.name} class="row" onClick={() => press(one)}>
           <strong class="name">one.name</strong>

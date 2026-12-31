@@ -1,7 +1,7 @@
 /**
  * What was painted, as pixels made here in the page's own code.
  *
- * Android's canvas has its own pixels, and the desktop shows a canvas as an `<svg>`, which has none. So this is for what
+ * A phone's canvas has its own pixels, and the desktop shows a canvas as an `<svg>`, which has none. So this is for what
  * an app reads there and must have at once, `getImageData()` and `toDataURL()`, and for what an `<svg>` cannot say
  * (`still.ts`).
  *

@@ -1,6 +1,6 @@
 /**
  * What was on a canvas at one moment, as a picture that does not change with it: to be drawn on another canvas, or on the
- * same one in place of all that made it. Only for the desktop; Android keeps its own (`android-board.ts`).
+ * same one in place of all that made it. Only for the desktop; a phone keeps its own (`phone-board.ts`).
  *
  * At first it is still the drawing it came from, so it takes no time to make and is as sharp as what it was made of. It
  * becomes a picture (`settle`) when it is drawn often enough, or made of so much, that Lynx would be slow to draw it

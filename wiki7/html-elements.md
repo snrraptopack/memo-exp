@@ -141,10 +141,14 @@ Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elem
 
 - **The context** ([context.ts](../packages/universal/elements/canvas/context.ts)) is the same on every host. Each call that draws becomes one paint: a box, a
   shape, words, a picture, pixels or blank. What needs a picture or a font that is not here yet waits, and all that is painted after it waits too
-  (`Canvas.paint`), so the order stays that of the calls.
-- **Android** draws with its own canvas. One hidden element, the workshop ([android-board.ts](../packages/universal/elements/canvas/android-board.ts),
-  [CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java)), draws and reads for every canvas of the page by its name, also for one that is on no page. It
+  (`Canvas.paint`), so the order stays that of the calls. An app that reads meanwhile gets a copy with all but what is really missing
+  (`Canvas.readable`). Until 2026-12-31 it got nothing of what was painted after the first word.
+- **A phone** draws with its own canvas: Android with its `Canvas`, the iPhone with Core Graphics. One hidden element, the workshop ([phone-board.ts](../packages/universal/elements/canvas/phone-board.ts),
+  [CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java), [Canvas.m](../packages/universal/ios/App/Elements/Canvas.m)), draws and reads for every canvas of the page by its name, also for one that is on no page. It
   gets only what is new since the last flush, as lines of text. Reading pixels, measuring words and `toDataURL()` are answered at once.
+  Core Graphics counts upwards from the bottom, so its canvas is turned over first, and pictures and letters once more
+  ([CanvasPicture.m](../packages/universal/ios/App/Elements/CanvasPicture.m)). `examples/_device` has a page that paints one of everything and
+  reads it back; it says the same in a browser, on the desktop and on both phones, or which painting differs.
 - **The desktop's Lynx takes no element of ours**, so there a canvas is an `<svg>` with all that was painted
   ([sheet.ts](../packages/universal/elements/canvas/sheet.ts)). What lies under a box that covers it is dropped. All of it becomes one
   picture past 3,000 paints, or once 400 of them stay from one drawing to the next, as strokes do that follow one another. An app that

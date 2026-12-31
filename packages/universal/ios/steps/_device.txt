@@ -21,6 +21,13 @@ tap "Lock"
 see "has no lock"
 picture 2-asked
 
+# Everything a canvas can do, which the page reads back itself, and a copy of it through a picture.
+tap "Paint"
+see "All 20 are right"
+see "The copy of 320 × 400 has 239,71,111"
+picture 9-painted
+tap "Back"
+
 # The iPhone's own questions, which the person answers.
 tap "Place"
 phone "Allow While Using App"
@@ -34,20 +41,27 @@ see "Opened by dinner"
 picture 4-news
 tap "Back"
 
-# Its own list of people, and its sheet to share with.
+# Its own list of people.
 tap "Someone"
 wait 3
 picture 5-people
 tap "Anna Haro"
 see "Anna Haro at"
 
-# Its photos. The simulator comes with a few, and a press on one is the choice.
+# Its photos. The simulator comes with a few, and a press on one is the choice. Apple's sheet takes a while to have them.
 tap "Picture"
-wait 5
+see "Photo, March 30"
 picture 6-photos
-tap 0.17 0.4
+tap "Photo, March 30"
 see "image/jpeg, all of it"
 picture 7-picked
+
+# Its sheet to share with, and the one that asks where a file is to go.
+drag 0.5 0.8 0.5 0.4
 tap "Share"
 wait 4
 picture 8-share
+tap "Close"
+tap "Save"
+wait 4
+picture 10-save

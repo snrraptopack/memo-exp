@@ -13,6 +13,7 @@ enum NativeApis {
         "location": LocationApi.self,
         "notification": NotificationApi.self,
         "permissions": PermissionsApi.self,
+        "pictures": PicturesApi.self,
         "random": RandomApi.self,
         "share": ShareApi.self,
         "unlock": UnlockApi.self,

@@ -1,0 +1,31 @@
+import { paintAll, paintCopy } from './painting';
+
+/** Everything a canvas can do, painted once, and a small copy of it. */
+export function PaintPage() {
+  let said = 'Painting';
+  let copied = '';
+  let copy: HTMLCanvasElement | undefined;
+
+  function show(canvas: HTMLCanvasElement) {
+    said = paintAll(canvas);
+    void paintCopy(canvas, copy!).then((text) => { copied = text; }, (error: Error) => { copied = `No copy: ${error.message}`; });
+  }
+
+  return (
+    <div class="paintings">
+      <a class="back" href="/">"Back"</a>
+      <canvas class="copy" ref=copy aria-label="The same, smaller" />
+      <canvas class="all" ref=show aria-label="All paintings" />
+      <p class="text">said</p>
+      <p class="text">copied</p>
+    </div>
+  );
+}
+
+<style>
+  .paintings { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 16px 24px 16px; }
+  .back { padding: 8px 0px; color: #118ab2; }
+  .all { width: 320px; height: 400px; border-radius: 12px; background-color: #ffffff; }
+  .copy { order: 1; width: 84px; height: 104px; padding: 4px; border: 2px solid #17181c; image-rendering: pixelated; }
+  .text { margin: 0px; font-size: 13px; line-height: 17px; }
+</style>

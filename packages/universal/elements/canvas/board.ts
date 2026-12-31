@@ -1,5 +1,5 @@
 /**
- * What a canvas's paints go to: Android's own canvas (`android-board.ts`), or the drawing that the desktop shows
+ * What a canvas's paints go to: a phone's own canvas (`phone-board.ts`), or the drawing that the desktop shows
  * (`desktop-board.ts`).
  */
 import type { TextSize } from './context';
@@ -13,6 +13,9 @@ export interface Place {
   /** A picture that the platform keeps by this name now, for as long as someone here has what this gives. */
   stored(name: string, width: number, height: number): Bitmap;
 }
+
+/** What is on a canvas, to be painted on and read apart from it. */
+export type Apart = Pick<Board, 'paint' | 'read' | 'address'>;
 
 export interface Board {
   /** For a context that draws on the platform's side by itself (`elements/webgl/`). None where the picture is the page's own. */
@@ -32,6 +35,8 @@ export interface Board {
   file?(source: Source, type: string, quality: number): Promise<string>;
   /** What is on it now, as a picture that does not change with it. */
   picture(): Source;
+  /** The same to go on painting on, where paints may wait for something: words for their letters. */
+  apart?(): Apart;
   /** Nothing more is painted with such a picture. */
   letGo(source: Source): void;
 }

@@ -1,6 +1,6 @@
 /**
  * Words on a canvas of the desktop. Its Lynx has them in no drawing, so they are painted as shapes: the outlines of their
- * letters, which the host reads from the PC's fonts (`apis/letters/`). Android's canvas has words of its own.
+ * letters, which the host reads from the PC's fonts (`apis/letters/`). A phone's canvas has words of its own.
  *
  * The letters of a font come once, the usual ones all together. What is painted before they are here waits for them, and
  * all that is painted after it (`Canvas.paint`). To measure words at once an app can wait for them itself, as on the web:
@@ -267,7 +267,7 @@ export function guessedSize(text: string, { size }: Font): TextSize {
   return { width: asked?.width ?? text.length * size * 0.5, ascent: size * 0.9, descent: size * 0.2 };
 }
 
-/** The web's `document.fonts`, for code that waits for a font before it measures or draws. On Android all are here. */
+/** The web's `document.fonts`, for code that waits for a font before it measures or draws. On a phone all are here. */
 export function documentFonts(isHere: () => boolean) {
   const pendingFor = (font: string, text: string) => {
     const read = fontFrom(String(font));

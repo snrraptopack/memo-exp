@@ -2,7 +2,7 @@
  * The pictures that a canvas can draw: an `<img>`, an `Image` made in code, another `<canvas>`, or an `ImageBitmap`.
  *
  * Lynx shows an `<img>` itself and gives nobody its pixels. So the host loads the file once more for the canvas
- * (`apis/pictures/`): Android's keeps it for the element that draws, and the desktop's gives the page its pixels and an
+ * (`apis/pictures/`): a phone's keeps it for the element that draws, and the desktop's gives the page its pixels and an
  * address that an `<svg>` can show.
  *
  * An `Image` made in code, or an `<img>` that is on no page yet, is loaded only here, so by its `load` event it can be drawn.

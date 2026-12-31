@@ -9,7 +9,7 @@ import { beforeFlush } from '../../lynx/tree/flush';
 import { placeNow } from '../../lynx/tree/measure';
 import { ShownDrawing } from '../svg/shown-drawing';
 import { svgOf, type Drawn } from './as-svg';
-import type { Board } from './board';
+import type { Apart, Board } from './board';
 import type { TextSize } from './context';
 import type { Font, Paint } from './paint';
 import type { Source } from './pictures';
@@ -94,6 +94,15 @@ export class DesktopBoard implements Board {
 
   picture(): Source {
     return { bitmap: this.paints.still(), pending: undefined };
+  }
+
+  apart(): Apart {
+    const sheet = this.paints.copy();
+    return {
+      paint: (paint) => sheet.add(paint),
+      read: (x, y, width, height) => sheet.pixels().read(x, y, width, height),
+      address: (type, quality) => sheet.address(type, quality),
+    };
   }
 
   letGo(): void {

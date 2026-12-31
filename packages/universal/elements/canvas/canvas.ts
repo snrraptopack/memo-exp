@@ -8,8 +8,8 @@
  *     });
  *     <canvas ref=board width={640} height={640} class="board" />
  *
- * Lynx has none. On Android this is an element of our own, which shows a picture that is drawn with Android's canvas
- * (`android-board.ts`). The desktop's Lynx takes no element of ours, so there it is an `<svg>` with all that was painted
+ * Lynx has none. On a phone this is an element of our own, which shows a picture that is drawn with the phone's canvas
+ * (`phone-board.ts`). The desktop's Lynx takes no element of ours, so there it is an `<svg>` with all that was painted
  * (`desktop-board.ts`). What an app draws within a handler shows once, with the flush after it.
  *
  * Its `width` and `height` are how many pixels it has, and how large it is where the CSS does not say.
@@ -17,7 +17,7 @@
  * The build brings this file to an app that has a `<canvas>` (`BROWSER_PARTS` in `src/build/native-build.ts`).
  */
 import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
-import { isAndroid } from '../../lynx/platform';
+import { isPhone } from '../../lynx/platform';
 import { onPage } from '../../lynx/tree/attached-page';
 import { addKind } from '../../lynx/tree/elements';
 import { beforeFlush } from '../../lynx/tree/flush';
@@ -27,8 +27,8 @@ import { Blob } from '../../lynx/web-platform/blob';
 import { base64ToBytes } from '../../lynx/web-platform/bytes';
 import { defineMissing } from '../../lynx/web-platform/define';
 import { pageDocument } from '../../lynx/window/document';
-import { AndroidBoard, makeWorkshop } from './android-board';
-import type { Board, Place } from './board';
+import { PhoneBoard, makeWorkshop } from './phone-board';
+import type { Apart, Board, Place } from './board';
 import { CanvasRenderingContext2D, ImageData, type Surface, type TextSize } from './context';
 import { DesktopBoard } from './desktop-board';
 import type { Font, Paint } from './paint';
@@ -77,12 +77,14 @@ export class Canvas implements Surface {
   private other: { readonly kind: string; readonly drawing: OtherDrawing } | undefined;
   private isWaiting = false;
   private held: Held[] = [];
+  /** What can be read while something waits (`readable`), and how much of `held` is on that. */
+  private early: { readonly board: Apart; count: number } | undefined;
   /** What is on it as a picture, until something else is painted, and whether someone goes on using that. */
   private taken: Source | undefined;
   private isTakenKept = false;
 
   constructor(readonly node: NativeNode) {
-    this.board = isAndroid() ? new AndroidBoard(node.element!, this.width, this.height) : new DesktopBoard(node.element!, this.width, this.height);
+    this.board = isPhone() ? new PhoneBoard(node.element!, this.width, this.height) : new DesktopBoard(node.element!, this.width, this.height);
   }
 
   get width(): number {
@@ -119,6 +121,7 @@ export class Canvas implements Surface {
     }
     this.pen?.startAgain();
     this.held = [];
+    this.early = undefined;
     this.board.startAgain(this.width, this.height);
     this.changed();
   }
@@ -129,8 +132,9 @@ export class Canvas implements Surface {
     if (paint.kind === 'blank') {
       // Whatever was to come is under it.
       this.held = [];
+      this.early = undefined;
     }
-    if (paint.kind === 'words' && !isAndroid()) {
+    if (paint.kind === 'words' && !isPhone()) {
       // Its Lynx has no words in a drawing, so they are drawn as the outlines of their letters, once those are read.
       const pending = fontPending(paint.font, paint.text);
       if (pending !== undefined) {
@@ -146,6 +150,7 @@ export class Canvas implements Surface {
     this.held.push(held);
     void pending.then(() => {
       held.isReady = true;
+      this.early = undefined;
       this.release();
     });
   }
@@ -162,15 +167,12 @@ export class Canvas implements Surface {
   /** Paint what waited, as far as it is there now. */
   private release(): void {
     while (this.held[0]?.isReady === true) {
-      const paint = this.held.shift()!.make();
-      if (paint !== undefined) {
-        this.paintNow(paint);
-      }
+      this.paintNow(this.held.shift()!.make());
     }
   }
 
-  private paintNow(paint: Paint): void {
-    const shown = paint.kind === 'words' && !isAndroid() ? shapeOfWords(paint) : paint;
+  private paintNow(paint: Paint | undefined): void {
+    const shown = shownOf(paint);
     if (shown !== undefined) {
       this.board.paint(shown);
       this.changed();
@@ -202,7 +204,27 @@ export class Canvas implements Surface {
   // ---- What is read ----------------------------------------------------------------------------
 
   read(x: number, y: number, width: number, height: number): Uint8ClampedArray {
-    return this.board.read(x, y, width, height);
+    return this.readable.read(x, y, width, height);
+  }
+
+  /**
+   * Where to read what is on it now. While words wait for their letters, what was painted after them waits too, so that it
+   * will be over them. An app that reads at once finds it all the same, on a copy: only the words are missing there.
+   */
+  private get readable(): Apart {
+    if (this.held.length === 0 || this.board.apart === undefined) {
+      return this.board;
+    }
+    this.early ??= { board: this.board.apart(), count: 0 };
+    const { early } = this;
+    for (; early.count < this.held.length; early.count++) {
+      const { isReady, make } = this.held[early.count]!;
+      const shown = isReady ? shownOf(make()) : undefined;
+      if (shown !== undefined) {
+        early.board.paint(shown);
+      }
+    }
+    return early.board;
   }
 
   measure(text: string, font: Font): TextSize {
@@ -235,7 +257,7 @@ export class Canvas implements Surface {
   }
 
   toDataURL(type: unknown = 'image/png', quality: unknown = 0.92): string {
-    return this.width === 0 || this.height === 0 ? 'data:,' : (this.other?.drawing ?? this.board).address(String(type), Number(quality));
+    return this.width === 0 || this.height === 0 ? 'data:,' : (this.other?.drawing ?? this.readable).address(String(type), Number(quality));
   }
 
   toBlob(give: (blob: Blob | null) => void, type?: string, quality?: number): void {
@@ -262,6 +284,11 @@ export class Canvas implements Surface {
   }
 }
 
+/** What goes to the board for a paint: on the desktop, words are the shapes of their letters. */
+function shownOf(paint: Paint | undefined): Paint | undefined {
+  return paint?.kind === 'words' && !isPhone() ? shapeOfWords(paint) : paint;
+}
+
 /** A size as HTML reads it: `640`, and the first one again for what is no number. */
 function pixelsIn(value: string | null, first: number): number {
   const read = Number.parseInt(value ?? '', 10);
@@ -271,7 +298,7 @@ function pixelsIn(value: string | null, first: number): number {
 /** Have a page know the tag, and the names a browser has for what is drawn with. */
 function install(): void {
   addKind('canvas', {
-    create: (pageId) => __CreateElement(isAndroid() ? 'auwla-canvas' : 'svg', pageId),
+    create: (pageId) => __CreateElement(isPhone() ? 'auwla-canvas' : 'svg', pageId),
     made(node) {
       node.canvas = new Canvas(node);
     },
@@ -297,11 +324,11 @@ function install(): void {
   picturesAreDrawn();
 
   if (!('fonts' in pageDocument)) {
-    Object.assign(pageDocument, { fonts: documentFonts(isAndroid) });
+    Object.assign(pageDocument, { fonts: documentFonts(isPhone) });
   }
 
   onPage(() => {
-    if (isAndroid()) {
+    if (isPhone()) {
       makeWorkshop();
     }
   });

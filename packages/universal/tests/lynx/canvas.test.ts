@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { calleeOf, callHanded } from '@auwla/runtime';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
-import { lineOf } from '../../elements/canvas/android-lines';
+import { lineOf } from '../../elements/canvas/phone-lines';
 import { colorFrom, colorText } from '../../src/shared/colors';
 import { CanvasRenderingContext2D, fontFrom, ImageData, type Surface } from '../../elements/canvas/context';
 import type { Paint } from '../../elements/canvas/paint';
@@ -25,7 +25,7 @@ let answerTo: ((method: string) => object) | undefined;
 
 mock.module('@lynx-js/lynx-runtime/mts', () => ({ flushElementTree() {}, isDestroyed: () => false }));
 
-function stubPlatform(platform: 'Android' | 'windows'): void {
+function stubPlatform(platform: 'Android' | 'iOS' | 'windows'): void {
   stubGlobal('SystemInfo', { platform });
 }
 
@@ -398,11 +398,45 @@ it('is a drawing on the desktop, shown once for all of a handler', () => {
   expect(element.attributes.content).not.toContain('#ef476f');
 });
 
+it('reads what was painted after words whose letters are not here yet, on the desktop', () => {
+  // Nobody answers here, so they never come.
+  const { node } = canvas();
+  const context = node.getContext('2d')!;
+  const at = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data];
+  context.fillStyle = '#0000ff';
+  context.fillRect(0, 0, 10, 10);
+  context.fillText('Hello', 0, 20);
+  context.fillStyle = '#ff0000';
+  context.fillRect(5, 5, 10, 10);
+  expect([at(2, 2), at(7, 7), at(12, 12)]).toEqual([[0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]]);
+  const before = node.toDataURL();
+  context.fillText('again', 0, 20);
+  context.clearRect(5, 5, 5, 5);
+  expect([at(2, 2), at(7, 7), at(12, 12)]).toEqual([[0, 0, 255, 255], [0, 0, 0, 0], [255, 0, 0, 255]]);
+  expect(node.toDataURL()).not.toBe(before);
+  node.width = 20;
+  expect(at(2, 2)).toEqual([0, 0, 0, 0]);
+});
+
 /** Android's page, with the element that draws for every canvas on it. */
 function androidPage(): void {
   stubPlatform('Android');
   attachPage({ element: fakeElement('page') } as never);
 }
+
+it('has an iPhone draw as Android does, with an element of its own', async () => {
+  stubPlatform('iOS');
+  attachPage({ element: fakeElement('page') } as never);
+  answerTo = () => ({});
+  const { node, element } = canvas();
+  expect(element.tag).toBe('auwla-canvas');
+  // Its letters are the phone's own, so nothing waits for them.
+  node.getContext('2d')!.fillText('Hi', 1, 2);
+  flushPage();
+  await Bun.sleep(40);
+  const drawn = asked.filter(({ value }) => value.canvas === element.attributes.board).map(({ value }) => String(value.draw));
+  expect(drawn.join('\n')).toEndWith(';sans-serif;Hi');
+});
 
 it('tells Android only what is new, and all of it until the workshop is open', async () => {
   androidPage();

@@ -1,4 +1,5 @@
 #import <Lynx/LynxConfig.h>
+#import <Lynx/LynxUIContext.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -10,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /** Have the pages of `config` take ours. */
 + (void)addTo:(LynxConfig *)config;
+
+/** The font that words of `page` would have with these styles, for what is drawn without an element. `weight` is that of CSS. */
++ (UIFont *)fontIn:(NSString *)families size:(CGFloat)size weight:(int)weight isItalic:(BOOL)isItalic page:(nullable LynxUIContext *)page;
 
 @end
 

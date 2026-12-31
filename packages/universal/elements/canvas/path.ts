@@ -1,7 +1,7 @@
 /**
  * `Path2D`, and the path a canvas's context has of its own: lines and curves.
  *
- * Every arc, ellipse and rounded corner becomes Bézier curves here. So what draws a path, Android's canvas, an `<svg>` or
+ * Every arc, ellipse and rounded corner becomes Bézier curves here. So what draws a path, a phone's canvas, an `<svg>` or
  * `raster.ts`, knows only five things: go there, a line, two sorts of curve, and close.
  *
  * https://html.spec.whatwg.org/multipage/canvas.html#building-paths

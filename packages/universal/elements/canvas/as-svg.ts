@@ -135,7 +135,7 @@ export function goesBeyond(layers: readonly Layer[], width: number, height: numb
       return layer.boxes.some((box) => isBeyond(boxAt(box.x, box.y, box.width, box.height), UNCHANGED));
     }
     if (layer.kind === 'blank' || layer.kind === 'words') {
-      // Android's own words (`android-lines.ts`): here they are shapes already.
+      // A phone's own words (`phone-lines.ts`): here they are shapes already.
       return false;
     }
     if (layer.kind === 'shape' || layer.kind === 'picture') {

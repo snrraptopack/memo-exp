@@ -1,5 +1,5 @@
 /**
- * What was painted, as the text that our own element on Android draws from (`android/CanvasPicture.java`): a line for each
+ * What was painted, as the text that our own element on a phone draws from (its `CanvasPicture`): a line for each
  * paint, its parts with `;` between them.
  *
  *     b;20;20;100;100;#ef476fff                            a box: x, y, width, height, colour

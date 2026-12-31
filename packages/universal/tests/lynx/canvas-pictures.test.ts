@@ -184,7 +184,8 @@ it('draws an Image when its file is there, and what is painted after it over it'
   pen.drawImage(photo as never, 0, 0, 20, 20);
   pen.fillStyle = 'lime';
   pen.fillRect(0, 0, 5, 5);
-  expect(at(2, 2)).toEqual(NOTHING);
+  // As in a browser, where a picture without its file draws nothing.
+  expect([at(2, 2), at(8, 8)]).toEqual([[0, 255, 0, 255], NOTHING]);
   await answered();
   expect([at(2, 2), at(8, 8), at(12, 2)]).toEqual([[0, 255, 0, 255], RED, BLUE]);
   // Its pixels are squares here, which is another picture, and that has to be a file first.

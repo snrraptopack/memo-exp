@@ -1,8 +1,8 @@
 /**
  * What a canvas's context draws, as plain data: each call that leaves something on the canvas is one `Paint`.
  *
- * A context only keeps its state and says what is drawn. What puts it on the screen takes these: Android's own canvas
- * (`android-lines.ts`), an `<svg>` on the desktop (`as-svg.ts`), and the pixels made here (`raster.ts`).
+ * A context only keeps its state and says what is drawn. What puts it on the screen takes these: a phone's own canvas
+ * (`phone-lines.ts`), an `<svg>` on the desktop (`as-svg.ts`), and the pixels made here (`raster.ts`).
  */
 import type { Rgba } from '../../src/shared/colors';
 import type { Matrix } from './matrix';
@@ -39,7 +39,7 @@ export interface Pixmap {
 
 /** A picture that a canvas can draw: a file, or what was on another canvas. It never changes. */
 export interface Bitmap {
-  /** The name Android's element knows it by (`PictureStore.java`), and an `<svg>` too. */
+  /** The name a phone's element knows it by (its `PictureStore`), and an `<svg>` too. */
   readonly id: string;
   readonly width: number;
   readonly height: number;

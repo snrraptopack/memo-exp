@@ -128,6 +128,13 @@ export class Sheet {
     return still;
   }
 
+  /** Another one with the same on it, for what is only to be read. */
+  copy(): Sheet {
+    const sheet = new Sheet(this.width, this.height, this.sharpnessOf);
+    sheet.replaceBy(this.stillOfPixels());
+    return sheet;
+  }
+
   private stillOfPaints(): Still {
     const { width, height, last } = this;
     const layers = this.fitting();

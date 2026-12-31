@@ -44,7 +44,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   PickedFiles: { in: 'PickedFiles.swift' },
   PictureBehavior: { notYet: 'a picture without a size in the CSS may move the page as it loads, not seen yet' },
   PictureSizes: { notYet: 'goes with `PictureBehavior`' },
-  PictureStore: { notYet: 'a `<canvas>` cannot draw pictures' },
+  PictureStore: { in: 'Elements/PictureStore.m' },
   SavedValues: { in: 'SavedValues.swift' },
   SystemBars: { in: 'Keyboard.swift' },
   TextAreaBehavior: { in: 'Elements/Fields.m' },
@@ -67,7 +67,7 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
   'location-hidden': { notYet: 'comes with `location`: `allowsBackgroundLocationUpdates`, and `location` under `UIBackgroundModes` in the app\'s `Info.plist`. The iPhone shows its own sign for it, not the app\'s text' },
   notification: { in: 'NotificationApi.swift' },
   permissions: { in: 'PermissionsApi.swift' },
-  pictures: { notYet: 'comes with the phone features' },
+  pictures: { in: 'PicturesApi.swift' },
   plugins: { notYet: 'an app\'s own native code: `isHere` is false for each. It needs `HostCalls` first, then `ios/Torch.swift` beside `android/Torch.java`, and a line for what Apple wants in the app\'s `Info.plist`' },
   push: { notYet: 'comes with the notifications: Apple brings an app\'s messages only from a server with a key of the app\'s Apple account (APNs), so `sendPush` has to learn that way too' },
   random: { in: 'RandomApi.swift' },
@@ -80,12 +80,12 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
 /** The elements with a class for Android (`elements/<name>/android/`), by name. */
 export const ELEMENTS: Readonly<Record<string, Compared>> = {
   blur: { notYet: 'Lynx has it, and it is not seen yet' },
-  canvas: { notYet: 'a `<canvas>` shows nothing' },
+  canvas: { in: 'Elements/Canvas.m' },
   refresh: { notYet: 'Lynx has it, and it is not seen yet' },
   svg: { notNeeded: 'Lynx has it' },
   tiles: { notYet: 'whether Lynx repeats a background of a size is not seen yet' },
   video: { notYet: 'Lynx has it, and it is not seen yet' },
-  webgl: { notYet: '`getContext(\'webgl2\')` gives `null`. It needs `canvas` first, then a player of the commands in `elements/webgl/commands.ts` that calls OpenGL ES 3 or ANGLE, in an element `auwla-webgl` with the one method `auwlaGl`. The page\'s side is done' },
+  webgl: { notYet: '`getContext(\'webgl2\')` gives `null`. It needs a player of the commands in `elements/webgl/commands.ts` that calls OpenGL ES 3 or ANGLE, in an element `auwla-webgl` with the one method `auwlaGl`. The page\'s side is done' },
   webview: { notYet: 'Lynx has it, and it is not seen yet' },
 };
 

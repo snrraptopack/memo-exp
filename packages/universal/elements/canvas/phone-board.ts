@@ -1,9 +1,9 @@
 /**
- * A canvas on Android, whose picture is on Android's side (`android/CanvasPicture.java`): it is told what is painted, by
+ * A canvas on a phone, whose picture is on the phone's side (its `CanvasPicture`): it is told what is painted, by
  * lines of text, and forgets how the picture came to be, as a browser does.
  *
- *     the page                        Android
- *     AndroidBoard ── lines ──▶ the workshop ──▶ the picture by that name
+ *     the page                        the phone
+ *     PhoneBoard ── lines ──▶ the workshop ──▶ the picture by that name
  *     <auwla-canvas board="…"> ─────────────────▶ a view that shows it
  *
  * Lynx only lets a page call the methods of an element that is on it. A canvas often is not: one that makes a photo smaller,
@@ -17,7 +17,7 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import { nativePage } from '../../lynx/tree/attached-page';
 import { afterFlush } from '../../lynx/tree/flush';
 import { base64ToBytes } from '../../lynx/web-platform/bytes';
-import { lineOf, sizeLine } from './android-lines';
+import { lineOf, sizeLine } from './phone-lines';
 import type { Board } from './board';
 import type { TextSize } from './context';
 import type { Bitmap, Font, Paint } from './paint';
@@ -89,9 +89,9 @@ function whenOpen(call: () => void): void {
   setTimeout(tryAgain, NEXT_TRY);
 }
 
-// ---- What Android need not keep any more ---------------------------------------------------------
+// ---- What the phone need not keep any more ---------------------------------------------------------
 
-/** Each name that Android keeps a picture for, by who uses it. Without `WeakRef` it keeps them until the page goes. */
+/** Each name that the phone keeps a picture for, by who uses it. Without `WeakRef` it keeps them until the page goes. */
 const users = new Map<string, WeakRef<object>>();
 /** How many there may be before they are looked through, which is twice as many as were still used the last time. */
 let mostUsers = 50;
@@ -118,7 +118,7 @@ function forget(names: readonly string[]): void {
   }
 }
 
-/** A picture on Android's side, by its name. The page has nothing else of it. */
+/** A picture on the phone's side, by its name. The page has nothing else of it. */
 class StoredBitmap implements Bitmap {
   readonly svg = '';
   readonly uses = [];
@@ -132,7 +132,7 @@ class StoredBitmap implements Bitmap {
 
 // ---- A canvas ------------------------------------------------------------------------------------
 
-export class AndroidBoard implements Board {
+export class PhoneBoard implements Board {
   private readonly name = newName();
   readonly place = { name: this.name, stored: (name: string, width: number, height: number) => new StoredBitmap(name, width, height) };
   /** What the workshop has not been told: all there is since the canvas was given its size, or only what was painted since. */

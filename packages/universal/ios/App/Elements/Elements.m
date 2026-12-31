@@ -1,4 +1,5 @@
 #import "Elements.h"
+#import "Canvas.h"
 #import "Fields.h"
 #import "Mask.h"
 #import "Spoken.h"
@@ -31,6 +32,7 @@ ELEMENT(AuwlaText, LynxUIText)
   // What measures the words. Without it there are none: Lynx does not look for its own once `text` is drawn by ours.
   [Words addTo:config];
   [Fields addTo:config];
+  [Canvas addTo:config];
   // Not `image`: Lynx puts its own in the place of any other.
 }
 
