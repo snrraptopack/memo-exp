@@ -123,9 +123,17 @@ final class GlThread {
         if (context == null) {
             return null;
         }
+        boolean hasCommands = work.commands != null && work.commands.length > 0;
+        if (work.ask.equals("rest") && context.isResting() && !hasCommands) {
+            return null;
+        }
         context.enter();
-        if (work.commands != null && work.commands.length > 0) {
+        if (hasCommands) {
             GlCommands.run(context, work);
+        }
+        if (work.ask.equals("rest")) {
+            context.rest();
+            return null;
         }
         if (work.isFrame) {
             context.show();

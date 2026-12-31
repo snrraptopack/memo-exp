@@ -4,6 +4,7 @@
  *
  *     webgl.ts        which device there is, and a canvas's context on it
  *     context.ts      what both versions have, context-2.ts the rest, uploads.ts the pictures for textures
+ *     living.ts       which contexts there are, and when each goes
  *     commands.ts     what is written down for the device
  *     device.ts       what a platform brings
  *
@@ -19,10 +20,11 @@ import { holdFramesWhile } from '../../lynx/web-platform/frames';
 import type { Place } from '../canvas/board';
 import { addContext, type Canvas, type OtherDrawing } from '../canvas/canvas';
 import { Commands } from './commands';
-import type { Beginning, ContextAttributes, WebGLContext } from './context';
+import type { Beginning, ContextAttributes } from './context';
 import { WebGL2RenderingContext, WebGLRenderingContext } from './context-2';
 import type { Device } from './device';
 import { ElementDevice } from './element-device';
+import { addLiving, makeRoom, noContexts } from './living';
 import * as objects from './objects';
 
 /** The way to this device's graphics chip, or undefined where there is none: `getContext` gives null there, as an old browser. */
@@ -30,11 +32,6 @@ function deviceHere(): Device | undefined {
   // An iPhone's is the same element, once the app there has it (`ios/compared.ts`). A desktop's Lynx takes no element of ours.
   return isAndroid() ? new ElementDevice() : undefined;
 }
-
-/** The contexts there can be at once, as in a browser: each has a screen of memory, and more. The oldest one goes then. */
-const MOST_CONTEXTS = 16;
-/** Those there are, the oldest first. Held weakly where the engine can, so that one of a page that is gone goes by itself. */
-let living: { readonly gl: () => WebGLContext | undefined; readonly name: string }[] = [];
 
 function attributesFrom(given: unknown): ContextAttributes {
   const { alpha, antialias, depth, desynchronized, failIfMajorPerformanceCaveat, powerPreference, premultipliedAlpha, preserveDrawingBuffer, stencil } = (given ?? {}) as Partial<ContextAttributes>;
@@ -45,24 +42,8 @@ function attributesFrom(given: unknown): ContextAttributes {
   };
 }
 
-/** Take a context back that nobody has any more, or the oldest when there are too many. */
-function makeRoom(device: Device): void {
-  const nothing = new Commands(() => {});
-  living = living.filter(({ gl, name }) => {
-    const isThere = gl() !== undefined;
-    if (!isThere) {
-      device.ask(name, nothing.take(), { ask: 'lose' });
-    }
-    return isThere && !gl()!.isContextLost();
-  });
-  if (living.length >= MOST_CONTEXTS) {
-    console.warn(`auwla: there are ${MOST_CONTEXTS} WebGL contexts already, so the oldest is lost.`);
-    living.shift()!.gl()?.lose();
-  }
-}
-
 function begin(device: Device, Kind: typeof WebGLRenderingContext | typeof WebGL2RenderingContext, canvas: Canvas, { name, stored }: Place, given: unknown): OtherDrawing | null {
-  makeRoom(device);
+  makeRoom();
   const attributes = attributesFrom(given);
   const { alpha, antialias, depth, stencil, premultipliedAlpha, preserveDrawingBuffer } = attributes;
   const said = device.ask(name, new Commands(() => {}).take(), {
@@ -82,8 +63,7 @@ function begin(device: Device, Kind: typeof WebGLRenderingContext | typeof WebGL
     get height() { return canvas.height; },
     stored,
   }, device, attributes, beginning);
-  const held = typeof WeakRef === 'function' ? new WeakRef<WebGLContext>(gl) : undefined;
-  living.push({ gl: held === undefined ? () => gl : () => held.deref(), name });
+  addLiving(gl, name);
   return {
     context: gl,
     sizeChanged: () => gl.sizeChanged(),
@@ -120,7 +100,8 @@ if (__MAIN_THREAD__) {
       }
       install(device);
     }
-    living = [];
-    device.open();
+    const opened = device;
+    noContexts((name) => { opened.ask(name, new Commands(() => {}).take(), { ask: 'lose' }); });
+    opened.open();
   });
 }

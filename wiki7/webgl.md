@@ -20,6 +20,7 @@ the app ─▶ context.ts ─▶ commands.ts ─▶ a Device ─▶ the platform
 | `context.ts`, `context-2.ts` | the functions of both versions, and those of the second alone |
 | `uploads.ts` | pixels and pictures for textures |
 | `extensions.ts` | `getExtension()`, by what OpenGL ES 3 and the device have |
+| `living.ts` | which contexts there are, and when each rests or goes |
 | `commands.ts` | the list of commands, with a number and a shape for each |
 | `device.ts` | the few functions that a platform brings |
 | `element-device.ts` | the way to a phone's player: a hidden element with one method |
@@ -39,6 +40,12 @@ the app ─▶ context.ts ─▶ commands.ts ─▶ a Device ─▶ the platform
   for a touch. Before, the page's own thread waited for the graphics chip, and a phone said that the app does not respond.
 - **Take the place in the list before writing into it** (`Commands.add`). `start` may give the list more memory, and what was written into the old one is
   lost: from 4,096 words in a frame, some commands were missing.
+- **A context rests while its canvas is off the page** (`living.ts`, the question `rest`). Half a second after the canvas left, the player
+  is told all that was written down and lets go of the memory that it draws the canvas in, about 45 MB for a view as wide as a phone. It
+  takes that again with the next command. Two things made this necessary. What a renderer gives back as it is closed was only written down,
+  and went with the next frame, which never came. And the context itself goes once nobody has it, but Lynx's engine finds that out only after
+  the page has made many new objects. So a phone kept the memory of the views before the one that a person looked at. A canvas with
+  `preserveDrawingBuffer`, or with something drawn that is yet to be shown, does not rest.
 - **Android draws in a thread of its own.** The canvas is shown as a picture of the canvas element, so round
   corners, borders, opacity and what lies over it work as with any element.
 
@@ -68,11 +75,25 @@ Also, an element can answer only after Lynx's first flush. So an app that has We
 
 ## Checked
 
-On the Android emulator (Android 16, graphics in software): 65 checks that draw and read pixels back, with and without `antialias`, in both
-versions. And a scene of three.js 0.180 with lights, shadows, a `CanvasTexture`, 40 instances, `drawImage()` of it, `toBlob()` and changes
+On the Android emulator (Android 16, graphics in software): 79 checks that draw and read pixels back, with and without `antialias`, in both
+versions, and after a rest. And a scene of three.js 0.180 with lights, shadows, a `CanvasTexture`, 40 instances, `drawImage()` of it, `toBlob()` and changes
 of size. A frame of that scene is one call with 1.3 kB, which takes 1 ms, after 3 to 6 ms in three.js.
 
-**Not checked yet**: a real phone, Android before 10 (`glReadPixels` instead of a shared picture), and compressed textures.
+On a phone (Nokia G21, Android 13, 720 × 1600), a three.js box of falling shapes, each drawn by itself:
+
+| Shapes | Look | Pictures a second |
+| --- | --- | --- |
+| 20 | no shadows, half the pixels each way | all that the screen shows (90) |
+| 60 | shadows | 29 |
+| 150 | shadows | 18 |
+| 150 | shadows, one `InstancedMesh` for each form | 26 |
+| 150 | no shadows | 30 |
+| 400 | shadows | 8 |
+| 400 | shadows, one `InstancedMesh` for each form | 19 |
+
+A draw costs three.js about 0.1 ms there, as Lynx's engine only interprets JavaScript. Many equal shapes belong in an `InstancedMesh`.
+
+**Not checked yet**: Android before 10 (`glReadPixels` instead of a shared picture), and compressed textures.
 
 ## A scene inside a component
 

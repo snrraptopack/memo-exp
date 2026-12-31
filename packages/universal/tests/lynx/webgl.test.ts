@@ -214,6 +214,67 @@ it('gives a canvas one kind of context for good, and none where there is no way 
   expect(canvas.getContext('webgl')).toBeNull();
 });
 
+/** Have each look for contexts wait until `look` is called. */
+function stubLooks() {
+  let waiting: { call: () => void; time: number } | undefined;
+  stubGlobal('setTimeout', (call: () => void, time: number) => { waiting = { call, time }; return 1; });
+  stubGlobal('clearTimeout', () => { waiting = undefined; });
+  return {
+    time: () => waiting?.time,
+    look() {
+      const { call } = waiting!;
+      waiting = undefined;
+      call();
+    },
+  };
+}
+
+it('rests while its canvas is off the page, once the phone knows what a closed view gave back', () => {
+  const looks = stubLooks();
+  const gl = begun();
+  const buffer = gl.createBuffer();
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  flushPage();
+  told = [];
+  // As a renderer that is closed does, with nothing drawn after it.
+  gl.deleteBuffer(buffer);
+  looks.look();
+  expect(told.map(({ ask, commands: given }) => [ask, given.map(([name]) => name)])).toEqual([['rest', ['drop']]]);
+  expect(looks.time()).toBe(1000);
+
+  // What was drawn is still to be shown.
+  told = [];
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  looks.look();
+  expect(told).toEqual([]);
+});
+
+it('keeps what an app asked to have kept, and leaves a canvas on the page alone', () => {
+  const looks = stubLooks();
+  canvasOf().getContext('webgl2', { preserveDrawingBuffer: true });
+  const shown = canvasOf();
+  Object.defineProperty(shown, 'isConnected', { value: true });
+  shown.getContext('webgl2');
+  flushPage();
+  told = [];
+  looks.look();
+  expect(told).toEqual([]);
+});
+
+it('gives a context back that nobody has any more, though no other is asked for', () => {
+  const looks = stubLooks();
+  let isGone = false;
+  stubGlobal('WeakRef', class {
+    constructor(readonly held: object) {}
+    deref() { return isGone ? undefined : this.held; }
+  });
+  begun();
+  isGone = true;
+  looks.look();
+  expect(told.map(({ ask }) => ask)).toEqual(['lose']);
+  expect(looks.time()).toBeUndefined();
+});
+
 it('is resized with its canvas, by the number of its pixels', () => {
   const canvas = canvasOf();
   const gl = canvas.getContext('webgl2')!;

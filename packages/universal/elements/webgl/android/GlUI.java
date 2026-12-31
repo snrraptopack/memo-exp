@@ -14,6 +14,7 @@ import com.lynx.tasm.behavior.ui.LynxUI;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -73,6 +74,11 @@ public final class GlUI extends LynxUI<View> {
             canvases.add(canvas);
         } else if (ask.equals("lose")) {
             canvases.remove(canvas);
+            GlThread.ask(canvas, work, null);
+            // Its last picture goes too. A view that still shows it has it itself.
+            CanvasUI.forget(Collections.singleton(canvas));
+            callback.invoke(DONE, new JavaOnlyMap());
+            return;
         }
         Object said = GlThread.ask(canvas, work, CanvasUI.named(canvas, getLynxContext()));
         JavaOnlyMap answer = new JavaOnlyMap();

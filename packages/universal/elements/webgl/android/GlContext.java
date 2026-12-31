@@ -99,6 +99,8 @@ final class GlContext {
     private final Deque<Image> images = new ArrayDeque<>();
     /** What draws a frame whose colours are not multiplied by their alpha, which Android asks for. */
     private int multiplier;
+    /** Whether it has no canvas now, as the page shows it nowhere. */
+    private boolean isResting;
 
     GlContext(CanvasPicture picture, double[] how) {
         this.picture = picture;
@@ -177,6 +179,29 @@ final class GlContext {
         if (entered != this) {
             makeCurrent();
         }
+        if (isResting) {
+            isResting = false;
+            makeCanvas();
+            bindAgain();
+        }
+    }
+
+    boolean isResting() {
+        return isResting;
+    }
+
+    /**
+     * Let go of the canvas's own memory, which is most of what a context has, until the page does something with it again
+     * (`enter`). There is nothing on the canvas after a frame, and its view goes on showing the last picture.
+     */
+    void rest() {
+        dropCanvas();
+        EGLSurface old = surface;
+        surface = onePixel();
+        makeCurrent();
+        EGL14.eglDestroySurface(display, old);
+        closeReaderLater();
+        isResting = true;
     }
 
     // ---- The canvas ----------------------------------------------------------------------------
@@ -185,12 +210,15 @@ final class GlContext {
     void resize(int width, int height) {
         this.width = width;
         this.height = height;
-        int[] old = {canvas, whole};
-        GLES30.glDeleteFramebuffers(2, old, 0);
-        GLES30.glDeleteRenderbuffers(2, new int[] {colors, depths}, 0);
-        GLES30.glDeleteTextures(1, new int[] {wholeColors}, 0);
+        dropCanvas();
         makeCanvas();
         bindAgain();
+    }
+
+    private void dropCanvas() {
+        GLES30.glDeleteFramebuffers(2, new int[] {canvas, whole}, 0);
+        GLES30.glDeleteRenderbuffers(2, new int[] {colors, depths}, 0);
+        GLES30.glDeleteTextures(1, new int[] {wholeColors}, 0);
     }
 
     private void makeCanvas() {
@@ -553,7 +581,11 @@ final class GlContext {
         }
         entered = null;
         names.clear();
-        // The view may still show the last frame, and draws it before this is done.
+        closeReaderLater();
+    }
+
+    /** The view may still show the last frame, and draws it before this is done. */
+    private void closeReaderLater() {
         ImageReader last = reader;
         Image[] shown = images.toArray(new Image[0]);
         reader = null;

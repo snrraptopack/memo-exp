@@ -261,6 +261,22 @@ export abstract class WebGLContext {
     return this.isLost;
   }
 
+  /** @internal */
+  isOnPage(): boolean {
+    return this.surface.node.isConnected;
+  }
+
+  /**
+   * The canvas is off the page. Tell the device what waits for the next frame, as there may be none: a renderer that is closed
+   * takes back all that it made. The device then lets go of the memory that it draws the canvas in, and takes it again when
+   * there is more to do. Not where the app may still want what is on the canvas. @internal
+   */
+  rest(): void {
+    if (!this.hasDrawn && this.commands.pending === undefined && !this.attributes.preserveDrawingBuffer) {
+      this.answer('rest');
+    }
+  }
+
   /** `WEBGL_lose_context`: the device lets go of everything. @internal */
   lose(): void {
     if (!this.isLost) {
