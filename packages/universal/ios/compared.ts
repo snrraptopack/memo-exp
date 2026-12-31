@@ -82,11 +82,11 @@ export const ELEMENTS: Readonly<Record<string, Compared>> = {
   blur: { in: 'Elements/Blur.m' },
   canvas: { in: 'Elements/Canvas.m' },
   refresh: { notYet: 'Lynx has it, and it is not seen yet' },
-  svg: { notNeeded: 'Lynx has it' },
+  svg: { in: 'Elements/Drawing.m' },
   tiles: { notYet: 'whether Lynx repeats a background of a size is not seen yet' },
   video: { notYet: 'Lynx has it, and it is not seen yet' },
   webgl: { notYet: '`getContext(\'webgl2\')` gives `null`. It needs a player of the commands in `elements/webgl/commands.ts` that calls OpenGL ES 3 or ANGLE, in an element `auwla-webgl` with the one method `auwlaGl`. The page\'s side is done' },
-  webview: { notYet: 'Lynx has it, and it is not seen yet' },
+  webview: { in: 'Elements/WebPage.m' },
 };
 
 /** What the page is given as it starts (`StartData` in `lynx/page.ts`) by Android and not by `PageScreen.swift`, and why. */

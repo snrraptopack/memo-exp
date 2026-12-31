@@ -15,6 +15,7 @@
     "./elements/webgl/uploads.ts",
     "./elements/svg/drawing-styles.ts",
     "./elements/svg/path-measure.ts",
+    "./elements/svg/phone-pictures.ts",
     "./elements/svg/pictures.ts",
     "./elements/svg/shape-motion.ts",
     "./elements/svg/words.ts",

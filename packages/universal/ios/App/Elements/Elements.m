@@ -1,9 +1,11 @@
 #import "Elements.h"
 #import "Blur.h"
 #import "Canvas.h"
+#import "Drawing.h"
 #import "Fields.h"
 #import "Mask.h"
 #import "Spoken.h"
+#import "WebPage.h"
 #import "Words.h"
 
 #import <Lynx/LynxUIScroller.h>
@@ -35,6 +37,8 @@ ELEMENT(AuwlaText, LynxUIText)
   [Fields addTo:config];
   [Canvas addTo:config];
   [Blur addTo:config];
+  [Drawing addTo:config];
+  [WebPage addTo:config];
   // Not `image`: Lynx puts its own in the place of any other.
 }
 

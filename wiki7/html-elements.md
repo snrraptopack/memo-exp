@@ -228,6 +228,9 @@ the answer over as it should. The answers of `boundingClientRect` and the like c
   other words too, and a `transform` with its origin as one matrix. `paint-order` and `vector-effect` still do nothing.
 - An `<image>` whose size is not that of its file is made larger or smaller twice, and its `x` and `y` count for nothing. A canvas gives it its own size and a
   transform, and so does an app's own `<svg>` ([pictures.ts](../packages/universal/elements/svg/pictures.ts)), which asks the host for the size of the file.
+  A phone's Lynx places one itself. There the page ([phone-pictures.ts](../packages/universal/elements/svg/phone-pictures.ts)) names the app's server
+  in the address, cuts one that fills its box (`slice`), and puts the shapes of an SVG file in its place. On an iPhone, our element loads it
+  (`ios/App/Elements/Drawing.m`).
 - `<text>` is not drawn. An app's own `<svg>` has its words written as the outlines of their letters, as a canvas has
   ([words.ts](../packages/universal/elements/svg/words.ts)). Their font may come from any element around the drawing, and Lynx tells nobody what it is. So an app
   with such words has the rules for fonts in its notes too (`hasWords`, [css-drawings.ts](../packages/universal/src/css/css-drawings.ts)). Both files are only in a

@@ -376,9 +376,12 @@ const DRAWING_STYLES_PART = 'elements/svg/drawing-styles.ts';
 /** The one for what moves in a drawing. */
 const SHAPE_MOTION_PART = 'elements/svg/shape-motion.ts';
 
-/** The ones for the words and the pictures in a drawing, which only a desktop's Lynx has to be helped with. */
+/** The one for the words in a drawing, which a desktop's Lynx does not show. */
 const DRAWN_WORDS_PART = 'elements/svg/words.ts';
+
+/** The ones for the pictures in a drawing, on the desktop and on a phone. */
 const DRAWN_PICTURES_PART = 'elements/svg/pictures.ts';
+const PHONE_PICTURES_PART = 'elements/svg/phone-pictures.ts';
 const HAS_PICTURES_IN_DRAWINGS = /\[\s*["'`]image["'`]\s*[,\]]|<image\b/;
 
 /** The one for how long an outline is, and how it is asked for: by an attribute, by code, or by a `transform-box`. */
@@ -672,7 +675,7 @@ export function compiledApp(
     ...(draws ? [DRAWING_STYLES_PART] : []),
     ...(draws && movesShapes(context.notes, modules) ? [SHAPE_MOTION_PART] : []),
     ...(draws && isDesktop && HAS_WORDS_IN_DRAWINGS.test(code) ? [DRAWN_WORDS_PART] : []),
-    ...(draws && isDesktop && HAS_PICTURES_IN_DRAWINGS.test(code) ? [DRAWN_PICTURES_PART] : []),
+    ...(draws && HAS_PICTURES_IN_DRAWINGS.test(code) ? [isDesktop ? DRAWN_PICTURES_PART : PHONE_PICTURES_PART] : []),
     ...(draws && MEASURES_PATHS.test(modules + JSON.stringify(context.notes.drawn ?? [])) ? [PATH_MEASURE_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.

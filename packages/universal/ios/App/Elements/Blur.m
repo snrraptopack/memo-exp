@@ -131,14 +131,16 @@ LYNX_PROP_SETTER("blur-radius", setBlurRadius, NSString *) {
   [self fitBackdrop];
 }
 
-/** Keep the blur within the box's round corners. */
+/** Keep the blur within the box's border and its round corners. The border is behind the box too, and a thin one was blurred away. */
 - (void)fitBackdrop {
   CGRect box = self.view.bounds;
   if (CGRectIsEmpty(box)) {
     return;
   }
-  CGPathRef path = [LynxBackgroundUtils createBezierPathWithRoundedRect:box borderRadii:self.backgroundManager.borderRadius];
-  if (CGPathIsRect(path, NULL)) {
+  LynxBackgroundManager *look = self.backgroundManager;
+  CGPathRef path = [LynxBackgroundUtils createBezierPathWithRoundedRect:box borderRadii:look.borderRadius edgeInsets:look.borderWidth];
+  CGRect inside = CGRectNull;
+  if (CGPathIsRect(path, &inside) && CGRectContainsRect(inside, box)) {
     _backdrop.maskView = nil;
   } else {
     AuwlaShape *shape = [[AuwlaShape alloc] initWithFrame:box];

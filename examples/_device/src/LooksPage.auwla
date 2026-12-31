@@ -6,6 +6,8 @@ const GRAY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAMCAAAAABdWyKp
 
 const WRITTEN = '<body style="margin:0;padding:12px;font:16px sans-serif;background:#073b4c;color:#fff"><b>A page</b> in the page</body>';
 
+const PHOTO = 'https://interactive-examples.mdn.mozilla.net/media/cc0-images/grapefruit-slice-332-332.jpg';
+
 const FILM = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 
 /** What the phone draws with elements of its own, and what a finger does that the page never sees. */
@@ -48,11 +50,13 @@ export function LooksPage() {
           <text x="12" y="26" font-size="16" fill="#17181c">"Left"</text>
           <text x="148" y="26" font-size="16" font-weight="700" text-anchor="end" fill="#ef476f">"Right"</text>
           <image href={SQUARE} x="70" y="34" width="20" height="20" />
+          <image href={GRAY} x="12" y="34" width="20" height="20" preserveAspectRatio="xMidYMid slice" />
+          <image href={PHOTO} x="128" y="34" width="20" height="20" />
         </svg>
       </div>
       <img class="wide" src={GRAY} alt="A picture as wide as the page" />
 
-      <div class="pad" onPointerMove={() => { moves += 1; }} aria-label="A pad to draw on">`Here a finger draws. The page stood ${farthest} down.`</div>
+      <div class="pad" onPointerMove={() => { moves += 1; }}>`Here a finger draws. The page stood ${farthest} down.`</div>
       <p class="text">moves > 3 ? 'The finger drew' : 'Nobody drew'</p>
 
       <iframe class="framed" srcdoc={WRITTEN} onLoad={() => { framed = 'is there'; }} title="A page in the page" />
