@@ -778,6 +778,23 @@ of the examples: notes rebuilds in 66–99 ms; the server pages example, which b
 and loads the new server, in about 0.7 s. A failed build prints its error and keeps serving the
 last good one.
 
+### A big file
+
+A library's file that an app holds itself, instead of taking it from a package, is compiled like the app's own. Until 2026-12-31 the time
+grew with nearly the square of its size: a file of 1.6 MB that is one function was not done after six minutes. Four questions were asked
+again and again, each with a search through the whole file or the whole function around: what the file writes to a global, for each global it
+names (`foreign-values.ts`); whether a function starts an effect or a request, for each of its variables (`shared-plan.ts`); whether it has
+markup, for each call on a local (`foreign-crossings.ts`); and where it returns, by a search through the file (`shared-dom.ts`).
+
+| File | Before | After |
+| --- | --- | --- |
+| 172 KB of three.js's renderer | 4.9 s | 1.0 s |
+| 163 KB of three.js's core, inside one function | 7.5 s | 2.0 s |
+| 1.6 MB, one function | over 6 min | 52 s |
+
+The output is letter for letter the same, for these and for 885 files of this repository. So a rule that needs a fact about a whole module or a
+whole function keeps the answer for it, and does not search again for each name.
+
 ## Files
 
 | File | What it owns |

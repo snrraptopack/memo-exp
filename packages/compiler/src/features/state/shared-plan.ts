@@ -69,6 +69,7 @@ export function planSharedReads(
       findAll(entry.module.program, ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
         .filter((fn) => components.has(fn)),
     );
+    const startsReactive = reactiveStarts(entry.module);
     for (const binding of graph.bindings.values()) {
       if (binding.binding.file !== entry.module || importedDefinition(binding.binding) !== null) continue;
       const owned = requestOwned?.has(binding.binding) === true;
@@ -89,7 +90,7 @@ export function planSharedReads(
       // A local declared inside an `$effect` callback or plain helper whose reading closures
       // never escape to any component render or reactive derivation needs no shared tracking.
       if (!owned && !dynamicScope && owner !== null) {
-        if (isNonEscapingFunctionLocal(binding, owner, entry.module, moduleComponents, graphRedefined)) continue;
+        if (isNonEscapingFunctionLocal(binding, owner, entry.module, moduleComponents, graphRedefined, startsReactive)) continue;
         // Its functions do get out, and give nothing of it: `{ set, close }` of a scene.
         const around = functionAround(entry.module, owner);
         if (around !== null && keepsInside(entry.module, around)) continue;
@@ -343,6 +344,24 @@ function insideNode(node: Node, container: Node): boolean {
 }
 
 /**
+ * Whether a function of `module` registers an `$effect` or creates a source. Each answer searches the whole function, and
+ * every local in it asks: a library's file, copied into an app, can be one function of a megabyte.
+ */
+function reactiveStarts(module: Module): (fn: Node) => boolean {
+  const known = new Map<Node, boolean>();
+  return (fn) => {
+    let starts = known.get(fn);
+    if (starts === undefined) {
+      starts = findAll(fn, 'CallExpression').some((call) => {
+        return lifecycleKind(module, call) === '$effect' || dataApi(module, call.callee) !== null || internalSourceCall(module, call.callee);
+      });
+      known.set(fn, starts);
+    }
+    return starts;
+  };
+}
+
+/**
  * Local binding owned by a non-component function (such as an `$effect` callback or an ordinary
  * helper like `leafPoints()`) whose reading closures never escape to any component render, nested
  * `$effect`, or reactive derivation.
@@ -353,6 +372,7 @@ function isNonEscapingFunctionLocal(
   module: Module,
   components: ReadonlySet<Node>,
   graphRedefined: ReadonlySet<string>,
+  startsReactive: (fn: Node) => boolean,
 ): boolean {
   const enclosingFn = is.Function(owner)
     ? owner
@@ -364,12 +384,7 @@ function isNonEscapingFunctionLocal(
   for (const component of components) {
     if (component !== enclosingFn && insideNode(component, enclosingFn)) return false;
   }
-  const hasNestedEffect = findAll(enclosingFn, 'CallExpression').some((call) => lifecycleKind(module, call) === '$effect');
-  if (hasNestedEffect) return false;
-  const createsSource = findAll(enclosingFn, 'CallExpression').some((call) => {
-    return dataApi(module, call.callee) !== null || internalSourceCall(module, call.callee);
-  });
-  if (createsSource) return false;
+  if (startsReactive(enclosingFn)) return false;
 
   const inEffect = isEffectCallback(module, enclosingFn);
   const checkedClosures = new Set<Node>();

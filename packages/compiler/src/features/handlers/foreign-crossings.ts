@@ -846,14 +846,14 @@ function isNonEscapingFreshLocal(
   if (binding.references.some((ref) => !ref.inTypePosition && ref.isWrite)) return false;
   const name = binding.declarations[0]!;
   const fn = enclosingFunction(module, name);
-  if (fn === null || !is.Function(fn) || fn.async || fn.generator || containsJsx(fn)) return false;
+  if (fn === null || !is.Function(fn) || fn.async || fn.generator) return false;
   const declarator = module.parentOf(name);
   if (!is.VariableDeclarator(declarator) || declarator.id !== name || declarator.init === null) return false;
   const declaration = module.parentOf(declarator);
   if (!is.VariableDeclaration(declaration) || declaration.kind !== 'const') return false;
   if (!producesFreshObject(module, declarator.init, visiting)) return false;
 
-  return binding.references.every((ref) => {
+  const staysInside = binding.references.every((ref) => {
     if (ref.inTypePosition) return true;
     if (enclosingFunction(module, ref.node) !== fn) return false;
     const parent = outerParent(module, ref.node);
@@ -870,6 +870,8 @@ function isNonEscapingFreshLocal(
     }
     return true;
   });
+  // Last, as it searches the whole function, and each call on a local asks.
+  return staysInside && !containsJsx(fn);
 }
 
 /** `globalThis`, `window` or `self`, naming the global object. */

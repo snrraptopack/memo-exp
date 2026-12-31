@@ -1004,33 +1004,41 @@ const globalVerdicts = new WeakMap<Module, Map<string, boolean>>();
 function globalWrites(module: Module, name: string): readonly Node[] | null {
   let known = globalWriteLists.get(module);
   if (known === undefined) {
-    known = new Map();
+    known = findGlobalWrites(module);
     globalWriteLists.set(module, known);
   }
-  let written = known.get(name);
-  if (written === undefined) {
-    written = findGlobalWrites(module, name);
-    known.set(name, written);
-  }
-  return written;
+  return known.get(name) ?? null;
 }
 
-/** Asked at each call on a global (`certainlyForeign`), and each answer walks the module. */
-const globalWriteLists = new WeakMap<Module, Map<string, readonly Node[] | null>>();
+/**
+ * Asked for each global that a module names (`certainlyForeign`). One walk answers for all of them: a walk for each name
+ * made a library's file, copied into an app, take a fifth longer.
+ */
+const globalWriteLists = new WeakMap<Module, ReadonlyMap<string, readonly Node[]>>();
 
-function findGlobalWrites(module: Module, name: string): readonly Node[] | null {
-  const values: Node[] = [];
-  walk(module.program, {
-    enter: (node) => {
-      if (!is.AssignmentExpression(node)) return;
-      const left = node.left;
-      const writes = (is.Identifier(left) && left.name === name && module.referenceOf(left)?.binding === null)
-        || (is.MemberExpression(left) && !left.computed && is.Identifier(left.object) && GLOBAL_OBJECTS.has(left.object.name)
-          && module.referenceOf(left.object)?.binding === null && is.Identifier(left.property) && left.property.name === name);
-      if (writes) values.push(node.right);
-    },
-  });
-  return values.length === 0 ? null : values;
+function findGlobalWrites(module: Module): ReadonlyMap<string, readonly Node[]> {
+  const values = new Map<string, Node[]>();
+  for (const { left, right } of findAll(module.program, 'AssignmentExpression')) {
+    const name = writtenGlobal(module, left);
+    if (name === null) continue;
+    const others = values.get(name);
+    if (others === undefined) {
+      values.set(name, [right]);
+    } else {
+      others.push(right);
+    }
+  }
+  return values;
+}
+
+/** The global that an assignment to `left` writes: `count`, or the `count` of `window.count`. */
+function writtenGlobal(module: Module, left: Node): string | null {
+  if (is.Identifier(left)) {
+    return module.referenceOf(left)?.binding === null ? left.name : null;
+  }
+  const writes = is.MemberExpression(left) && !left.computed && is.Identifier(left.object) && GLOBAL_OBJECTS.has(left.object.name)
+    && module.referenceOf(left.object)?.binding === null && is.Identifier(left.property);
+  return writes ? left.property.name : null;
 }
 
 /**

@@ -555,16 +555,18 @@ function leavingRewritten(
 ): Map<Node, Node> {
   const returns = new Map<Node, Node>();
   if (owner.plan.fn !== null) {
+    const { fn } = owner.plan;
     const module = owner.plan.state[0]!.binding.file;
     const authored = new Set<string>();
     const awaits = new Set<string>();
-    for (const node of findAll(module.program, 'AwaitExpression')) {
-      if (runnerOf(module, node) === owner.plan.fn) {
+    // Inside the function alone: a module can have thousands of owners, and each asks.
+    for (const node of findAll(fn, 'AwaitExpression')) {
+      if (runnerOf(module, node) === fn) {
         awaits.add(`${node.start}:${node.end}`);
       }
     }
-    for (const node of findAll(module.program, 'ReturnStatement')) {
-      if (runnerOf(module, node) !== owner.plan.fn) {
+    for (const node of findAll(fn, 'ReturnStatement')) {
+      if (runnerOf(module, node) !== fn) {
         continue;
       }
       authored.add(`${node.start}:${node.end}`);
@@ -592,9 +594,8 @@ function leavingRewritten(
   if (owner.plan.block !== null) {
     const block = owner.plan.block;
     const module = owner.plan.state[0]!.binding.file;
-    for (const node of findAll(module.program, ['BreakStatement', 'ContinueStatement'])) {
-      const outsideBlock = node.start < block.start || node.end > block.end;
-      if (outsideBlock || runnerOf(module, node) !== owner.plan.fn) {
+    for (const node of findAll(block, ['BreakStatement', 'ContinueStatement'])) {
+      if (runnerOf(module, node) !== owner.plan.fn) {
         continue;
       }
 
