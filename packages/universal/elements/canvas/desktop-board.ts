@@ -84,9 +84,8 @@ export class DesktopBoard implements Board {
     return sizeOfWords(text, font);
   }
 
-  address(): string {
-    // A browser writes a PNG too for a type that it does not know.
-    return this.paints.png();
+  address(type: string, quality: number): string {
+    return this.paints.address(type, quality);
   }
 
   file(source: Source, type: string, quality: number): Promise<string> {

@@ -14,6 +14,7 @@ import { bytesToBase64 } from '../../lynx/web-platform/bytes';
 import { canMix, drawnOf, type Drawn } from './as-svg';
 import { BoxGrid } from './box-grid';
 import { fittingOf, isSeenThrough, partChangedBy } from './fitting';
+import { jpegOf } from './jpeg';
 import { ERASING, type Box, type Paint } from './paint';
 import { pngOf } from './png';
 import { Raster } from './raster';
@@ -134,9 +135,12 @@ export class Sheet {
     return Still.ofPaints(width, height, layers, making, (id) => drawnOf(id, width, height, layers));
   }
 
-  /** The address of a picture with what is on it. */
-  png(): string {
+  /** The address of a picture with what is on it: a PNG too for a type that is not known, as in a browser. */
+  address(type: string, quality: number): string {
     const { data } = this.pixels();
+    if (type.toLowerCase() === 'image/jpeg') {
+      return `data:image/jpeg;base64,${bytesToBase64(jpegOf(data, this.width, this.height, quality))}`;
+    }
     return `data:image/png;base64,${bytesToBase64(pngOf(data, this.width, this.height))}`;
   }
 

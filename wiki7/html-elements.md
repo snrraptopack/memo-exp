@@ -151,7 +151,9 @@ Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elem
   paints everything anew each time has none that stay, and goes on being shapes. Boxes of one size that stand in a grid are kept as cells and written as one path for each colour
   ([box-grid.ts](../packages/universal/elements/canvas/box-grid.ts)), with only the rows written again that changed: Lynx draws 1,024 squares so in
   2 ms, and as a `<rect>` each in 8. The same drawing as before is not given to Lynx at all. An app that painted all 1,024 squares for each move
-  of the mouse stood still for 157 to 235 ms each time, and now for about 50. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)).
+  of the mouse stood still for 157 to 235 ms each time, and now for about 50. Pixels are read from a small painter of our own ([raster.ts](../packages/universal/elements/canvas/raster.ts)), and
+  `toDataURL()`, which must answer at once, makes its file in the page too ([png.ts](../packages/universal/elements/canvas/png.ts),
+  [jpeg.ts](../packages/universal/elements/canvas/jpeg.ts)).
 - **A canvas is not resampled there.** An `<svg>` stays shapes, so it is as sharp as the screen, sharper than a browser's canvas. The picture that takes the
   place of many paints ([still.ts](../packages/universal/elements/canvas/still.ts)) is made in exactly as many pixels as the screen shows it in. Measured side by side with
   thousands of strokes left as shapes: no pixel differs by more than 1 of 255, at 640, 400 and 160 CSS pixels wide.
@@ -216,14 +218,17 @@ the answer over as it should. The answers of `boundingClientRect` and the like c
 - `opacity: 30%`, dashes in `px`, dashes without a pair (`stroke-dasharray: 251`), `display` and `visibility` count for nothing. That file says these in
   other words too, and a `transform` with its origin as one matrix. `paint-order` and `vector-effect` still do nothing.
 - An `<image>` whose size is not that of its file is made larger or smaller twice, and its `x` and `y` count for nothing. A canvas gives it its own size and a
-  transform. **In an app's own `<svg>` this is still so**, as nothing there knows the size of the file.
-- A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, `<text>`, and `mix-blend-mode` do nothing.
+  transform, and so does an app's own `<svg>` ([pictures.ts](../packages/universal/elements/svg/pictures.ts)), which asks the host for the size of the file.
+- `<text>` is not drawn. An app's own `<svg>` has its words written as the outlines of their letters, as a canvas has
+  ([words.ts](../packages/universal/elements/svg/words.ts)). Their font may come from any element around the drawing, and Lynx tells nobody what it is. So an app
+  with such words has the rules for fonts in its notes too (`hasWords`, [css-drawings.ts](../packages/universal/src/css/css-drawings.ts)). Both files are only in a
+  desktop's bundle, and go over the finished text of a drawing (`rewriteDrawingsBy`, [redraw.ts](../packages/universal/elements/svg/redraw.ts)).
+- A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, and `mix-blend-mode` do nothing.
 
 WebGL has [a page of its own](./webgl.md).
 
 **Not there**: `drawImage()` of a `<video>` or an `<svg>`, and `filter`. On the desktop letters stand one after the other as wide as the font says, so
-Arabic does not join and pairs are not set closer, emoji have one colour, and fonts with `CFF` outlines (`.otf`) are passed over. There `toDataURL('image/jpeg')`
-gives a PNG, as it must answer at once, and `toBlob()` gives the JPEG. How each could be closed is in
+Arabic does not join and pairs are not set closer, emoji have one colour, and fonts with `CFF` outlines (`.otf`) are passed over. How each could be closed is in
 [What does not work yet](../verse/reference/limits.md#how-each-could-be-closed).
 
 ## Dialogs, questions and generated boxes

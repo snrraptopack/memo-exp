@@ -111,8 +111,7 @@ await document.fonts.load('24px Georgia');
 const { width } = pen.measureText('Hello');
 ```
 
-A PC's canvas differs in a few more ways: emoji have one colour, the letters of Arabic do not join, and `toDataURL('image/jpeg')` gives a PNG.
-`toBlob()` gives the JPEG. [What does not work yet](../reference/limits.md#canvas-and-drawings) has all that is missing.
+A PC's canvas differs in a few more ways: emoji have one colour, and the letters of Arabic do not join. [What does not work yet](../reference/limits.md#canvas-and-drawings) has all that is missing.
 
 An app, on a phone or a PC, takes longer for each call than a browser does. So draw what changed, and not all of it again:
 

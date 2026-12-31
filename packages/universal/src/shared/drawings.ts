@@ -26,6 +26,14 @@ export function isForDrawing(property: string): boolean {
 
 const ONLY_IN_DRAWINGS = /^(?:stop-(?:color|opacity)|flood-(?:color|opacity)|mask-type|vector-effect|dominant-baseline|c[xy]|r[xy]?|[dxy])$/;
 
+/** What says how words look. Those in a drawing take it from what is around them, also from the page. */
+export function isForWords(property: string): boolean {
+  return /^(?:font-(?:size|family|weight|style)|letter-spacing)$/.test(property);
+}
+
+/** Whether some code has a `<text>`, in a template or in a drawing that is a text: `["text", ["x", "12"], "Mon"]`. */
+export const HAS_WORDS_IN_DRAWINGS = /\[\s*["'`]text["'`]\s*[,\]]|<text\b/;
+
 /** What says how something moves. The page moves the shapes itself (`elements/svg/shape-motion.ts`). */
 export function isTiming(property: string): boolean {
   return /^(?:transition|animation)(?:-|$)/.test(property);

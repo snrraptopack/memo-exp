@@ -12,9 +12,10 @@
  * (`elements/svg/shape-motion.ts`).
  */
 import { generate, type Atrule, type CssNode, type Declaration, type Rule, type Selector } from 'css-tree';
-import { SHAPE_TAGS, isForDrawing, isForShapesToo, isTiming, PASSED_ON } from '../shared/drawings.ts';
+import { HAS_WORDS_IN_DRAWINGS, SHAPE_TAGS, isForDrawing, isForShapesToo, isForWords, isTiming, PASSED_ON } from '../shared/drawings.ts';
 import { DRAWING_TAG, tagClass } from '../shared/html-tags.ts';
 import type { CssContext } from './css-context.ts';
+import { fontByPart } from './css-fonts.ts';
 import type { CssNotes, DrawnNote } from './css-notes.ts';
 import { classesAround, classesOfSubject, isForPage, isForPart, isTransientSelector } from './css-selectors.ts';
 import { animationsIn, placesOf } from './css-steps.ts';
@@ -32,6 +33,8 @@ const SHARED_TAGS = /^(?:text|image)$/;
 /** The classes that an app's own code gives to shapes, and those it gives to other elements. */
 export interface ShapeClasses {
   readonly hasShapes: boolean;
+  /** Whether there are words in some drawing. Their font may come from any element around it. */
+  readonly hasWords: boolean;
   readonly ofShapes: ReadonlySet<string>;
   readonly ofOthers: ReadonlySet<string>;
 }
@@ -48,7 +51,7 @@ export function classesOfShapes(code: string): ShapeClasses {
     const own = /(?:^|,)\s*"class",\s*"([^"]*)"/.exec(attributes)?.[1] ?? '';
     own.split(/\s+/).forEach((name) => name !== '' && (isShape ? ofShapes : ofOthers).add(name));
   }
-  return { hasShapes, ofShapes, ofOthers };
+  return { hasShapes, hasWords: HAS_WORDS_IN_DRAWINGS.test(code), ofShapes, ofOthers };
 }
 
 /**
@@ -60,6 +63,9 @@ export function takeDrawn(rule: Rule, media: string, { notes, scale, shapes, dra
   }
   const { children: selectors } = rule.prelude;
   const { children: declarations } = rule.block;
+  if (shapes.hasShapes || shapes.hasWords) {
+    fontByPart(declarations);
+  }
   const said = declarations.toArray().flatMap((node) => (
     node.type === 'Declaration' && (isForDrawing(node.property) || isForShapesToo(node.property))
       ? [{ name: node.property, value: valueOf(node).trim(), isImportant: Boolean(node.important) }]
@@ -69,6 +75,9 @@ export function takeDrawn(rule: Rule, media: string, { notes, scale, shapes, dra
   selectors.forEach((selector, item) => {
     if (selector.type !== 'Selector') {
       return;
+    }
+    if (shapes.hasWords && media === '' && isForPage(selector)) {
+      said.filter(({ name }) => isForWords(name)).forEach(({ name, value }) => { (notes.pageWords ??= {})[name] = value; });
     }
     const drawn = withSharedTags(selector);
     const classes = classesOfSubject(drawn);
@@ -80,7 +89,8 @@ export function takeDrawn(rule: Rule, media: string, { notes, scale, shapes, dra
       const under = classesAround(drawn);
       for (const isImportant of [false, true]) {
         const counted = said.filter((one) => one.isImportant === isImportant && (
-          mayBeShape || isForDrawing(one.name) || (shapes.hasShapes && movesDrawing(one, drawnAnimations)) || (one.name === 'color' && classes.includes(tagClass(DRAWING_TAG)))
+          mayBeShape || isForDrawing(one.name) || (shapes.hasWords && isForWords(one.name)) || (shapes.hasShapes && movesDrawing(one, drawnAnimations))
+          || (one.name === 'color' && classes.includes(tagClass(DRAWING_TAG)))
         ));
         if (counted.length > 0) {
           const note: DrawnNote = {

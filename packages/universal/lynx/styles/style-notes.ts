@@ -12,7 +12,7 @@
  * too, with that (`StyleContext`): the rows of a list are alike, and the next one finds all of it there.
  */
 import type { ColorNote, CssNotes, DrawnNote, DrawnStep, GeneratedBox, HasNote, ScopedVars, StyleHint } from '../../src/css/css-notes';
-import { PASSED_ON } from '../../src/shared/drawings';
+import { isForWords, PASSED_ON } from '../../src/shared/drawings';
 import { endOf } from '../../src/shared/sums';
 import { DRAWING_TAG, HTML_TAGS } from '../../src/shared/html-tags';
 import { COLOR_VARIABLE, HTML_CLASS, NO_LIMIT, SCOPE_CLASS_PREFIX, type GeneratedPlace, type LeastInset } from '../../src/shared/lynx-names';
@@ -157,8 +157,8 @@ export function setStyleNotes(next: StyleNotes | undefined): void {
     ...[...notes.hints, ...(notes.colors ?? []), ...(notes.drawn ?? []), ...(notes.scopedVars ?? []), ...notes.generated].flatMap(({ under = [] }) => under.flat()),
     // What sets a variable tells all that is in it.
     ...(notes.scopedVars ?? []).flatMap(({ classes }) => classes),
-    // As does what gives a drawing further in its `fill`.
-    ...(notes.drawn ?? []).flatMap(({ classes, said }) => (Object.keys(said).some((name) => PASSED_ON.has(name)) ? classes : [])),
+    // As does what gives a drawing further in its `fill`, or the words there their font.
+    ...(notes.drawn ?? []).flatMap(({ classes, said }) => (Object.keys(said).some((name) => PASSED_ON.has(name) || isForWords(name)) ? classes : [])),
     // And so does what changes the letters of a text.
     ...notes.hints.flatMap(({ classes, letters }) => (letters === undefined ? [] : classes)),
   ]);
@@ -412,6 +412,11 @@ export function drawnRules(): readonly DrawnNote[] {
 }
 
 const NO_DRAWN: readonly DrawnNote[] = [];
+
+/** What the page itself says of words, for those in a drawing. */
+export function wordsOfPage(): Readonly<Record<string, string>> {
+  return notes.pageWords ?? {};
+}
 
 /** The frames of the `@keyframes` of a name, for a shape in a drawing. */
 export function drawnSteps(name: string): readonly DrawnStep[] | undefined {

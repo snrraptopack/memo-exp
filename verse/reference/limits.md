@@ -85,9 +85,8 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Emoji in colour on a canvas | desktop | they are drawn in the text's colour; put them in the page, over the canvas |
 | Arabic that joins, and pairs such as `AV` set closer, on a canvas | desktop | put the text in the page, over the canvas |
 | `.otf` fonts on a canvas | desktop | another font is used; take the `.ttf` |
-| `toDataURL('image/jpeg')` | desktop | it gives a PNG; `toBlob()` gives the JPEG |
-| An `<image>` in an `<svg>`, in another size than its file | desktop | it has the wrong size and place; use an `<img>`, or a canvas |
-| `<text>` in an `<svg>` | desktop | it is not shown; put the words in the page, over the drawing, or draw on a canvas |
+| `<textPath>`, `rotate`, `textLength`, and several numbers in the `x` or the `dy` of a `<text>` | desktop | the words of a `<textPath>` are not shown, and of several numbers the first counts; write a `<text>` or a `<tspan>` for each part |
+| Words and other files' pictures in an SVG that an `<img>` shows, `<img src="chart.svg">` | desktop | they are not shown; write the `<svg>` in the page |
 | `:hover` on a shape in an `<svg>` | both | it does not count; one on the `<svg>`, or on what it stands in, does |
 | A `<mask>` whose own shapes have a mask | desktop | the mask does nothing; draw it on a canvas |
 
@@ -102,11 +101,8 @@ here and above. How things work inside is in [wiki7](../../wiki7/README.md). Pat
 
 The small ones first.
 
-- **`toDataURL('image/jpeg')`.** It has to answer at once, and the desktop's host cannot. So the page needs a small JPEG encoder of
-  its own, beside `elements/canvas/png.ts`. Measure it on a large canvas, as Lynx only interprets the code.
-- **An `<image>` in an `<svg>`.** Lynx scales it twice, and ignores its `x` and `y`. A canvas knows the size of the file, so it
-  writes that size and a transform. An `<svg>` can ask the host for the size too (`apis/pictures/`), and be drawn again once the
-  answer is there (`elements/svg/drawing.ts`).
+- **Words in an SVG that an `<img>` shows.** `elements/image/image.ts` gives Lynx its text. Have it go through the same rewriting as a
+  drawing in the page (`rewriteDrawingsBy`), and have the build look for `<text` in the files that the app imports.
 - **`@starting-style`.** The build could write it as a `@keyframes` animation.
 - **A font's cut by the size of its text.** The build writes `"opsz" 14` with each weight (`weightByAxis`, `src/css/css-companions.ts`).
   It could write the `font-size` of the same rule there. A size that comes from another rule needs a variable, as weights have.

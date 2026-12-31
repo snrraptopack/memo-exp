@@ -18,8 +18,57 @@ export function namedLocales(code: string): string[] {
   return [...new Set([asked, written].flatMap((pattern) => Array.from(code.matchAll(pattern), ([, tag]) => tag!)))];
 }
 
+/** `const nav = navigator;`, as an app writes it whose types say more of it: `navigator as Navigator & { … }`. */
+const KEPT_NAVIGATOR = /(?:\b(?:const|let|var)\s+|,\s*)([\w$]+)\s*=\s*(?:(?:globalThis|window|self)\s*\.\s*)?navigator\s*(?=[,;\n]|$)/g;
+
+/** A text or a comment, whose brackets count for nothing, or a bracket. */
+const BRACKET = /(["'`])(?:\\[^]|(?!\1)[^\\])*\1|\/\/.*|\/\*[^]*?\*\/|[{}]/g;
+
+/**
+ * What stands where an app has `navigator` by another name, with its own name in place of that: from there to the end of
+ * the block. In a finished bundle the same letter is something else in the next one.
+ */
+function withoutOtherNames(code: string): string {
+  return [...code.matchAll(KEPT_NAVIGATOR)].map((kept) => {
+    const start = kept.index + kept[0].length;
+    BRACKET.lastIndex = start;
+    let end = code.length;
+    for (let depth = 0, found = BRACKET.exec(code); found !== null; found = BRACKET.exec(code)) {
+      depth += found[0] === '{' ? 1 : found[0] === '}' ? -1 : 0;
+      if (depth < 0) {
+        end = found.index;
+        break;
+      }
+    }
+    return `\n${withItsOwnName(code.slice(start, end), kept[1]!)}`;
+  }).join('');
+}
+
+/** `code` with `navigator` where it says `name`, also as the compiler has a module's own variable read: `_read_nav()`. */
+function withItsOwnName(code: string, name: string): string {
+  const written = name.replaceAll('$', '\\$');
+  return code.replace(new RegExp(`(?<![\\w$.])(?:_read_${written}\\(\\)|${written}(?![\\w$]))`, 'g'), 'navigator');
+}
+
+/**
+ * The same of all the app's own modules, for `usedNativeApis` to look in beside the bundle. There the compiler's own names are
+ * gone, and one module may keep `navigator` for others: `export const nav = navigator`.
+ */
+export function usesByOtherNames(files: ReadonlyMap<string, string>): string {
+  const modules = [...files].filter(([path]) => !/\.(?:css|json)$/.test(path)).map(([, code]) => code);
+  const given = new Set(modules.flatMap((code) => (
+    [...code.matchAll(KEPT_NAVIGATOR)].map(([, name]) => name!).filter((name) => new RegExp(`\\bexport\\s*(?:(?:const|let|var)\\s+|\\{[^}]*\\b)${name.replaceAll('$', '\\$')}\\b`).test(code))
+  )));
+  return modules.map((code) => (
+    withoutOtherNames(code) + [...given]
+      .filter((name) => new RegExp(`\\bimport\\s*\\{[^}]*\\b${name.replaceAll('$', '\\$')}\\b[^}]*\\}`).test(code))
+      .map((name) => `\n${withItsOwnName(code, name)}`).join('')
+  )).join('');
+}
+
 /** The APIs `code` uses, leaving out the ones the app's `native.config.ts` says it does not want. */
-export function usedNativeApis(code: string, leaveOut: readonly string[] = []): NativeApi[] {
+export function usedNativeApis(bundle: string, leaveOut: readonly string[] = []): NativeApi[] {
+  const code = bundle + withoutOtherNames(bundle);
   const used = NATIVE_APIS.filter(({ name, usedAs: { members = [], global, text, pattern } }) => (
     !leaveOut.includes(name) && (
       members.some((member) => usesMember(code, member))

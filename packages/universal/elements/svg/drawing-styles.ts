@@ -17,13 +17,13 @@
  */
 import type { DrawnNote } from '../../src/css/css-notes';
 import { colorFrom, colorText, mixed } from '../../src/shared/colors';
-import { isForDrawing, isForShapesToo, isTiming, PASSED_ON } from '../../src/shared/drawings';
+import { isForDrawing, isForShapesToo, isForWords, isTiming, PASSED_ON } from '../../src/shared/drawings';
 import { tagClass } from '../../src/shared/html-tags';
 import { HTML_CLASS, SCOPE_CLASS_PREFIX } from '../../src/shared/lynx-names';
 import { hasSum, withSumsWorkedOut } from '../../src/shared/sums';
 import { placeClassesOf } from '../../lynx/layout/flow';
 import type { NativeNode } from '../../lynx/tree/native-tree';
-import { attributeFits, countsAt, drawnRules, RulesByClass, selectedAttributes, selectedPlaces, valueAt, withStates, type PlacedNode } from '../../lynx/styles/style-notes';
+import { attributeFits, countsAt, drawnRules, RulesByClass, selectedAttributes, selectedPlaces, valueAt, withStates, wordsOfPage, type PlacedNode } from '../../lynx/styles/style-notes';
 import type { DrawnNode } from './drawing';
 import { withHandedOn } from './handed-on';
 import { measuredPath } from './measured';
@@ -228,7 +228,7 @@ type WorkedOut = ReadonlyMap<string, string | undefined>;
 function styledDrawing(svg: NativeNode): DrawnNode {
   const place = placeOf(svg, svg.parentNode, svg.shownClasses);
   const attributes = new Map(svg.attributes);
-  const { found, near } = attributesOfRoot(svg, place);
+  const { found, near } = attributesOfRoot(svg, place, hasWords(svg));
   found.forEach((value, name) => (value === undefined ? attributes.delete(name) : attributes.set(name, value)));
   let color: string | undefined;
   let isAsked = false;
@@ -260,6 +260,9 @@ function styledDrawing(svg: NativeNode): DrawnNode {
 
 const NOTHING_SAID: WorkedOut = new Map();
 
+/** The size of a browser's letters where nothing says one. */
+const FIRST_SIZE = 16;
+
 /** What some styles say of how an element moves. */
 function timingOf(said: Said, place: PlacedNode): WorkedOut {
   let timing: Map<string, string | undefined> | undefined;
@@ -271,8 +274,13 @@ function timingOf(said: Said, place: PlacedNode): WorkedOut {
   return timing ?? NOTHING_SAID;
 }
 
+/** Whether a drawing has words in it, which take their font from what is around it. */
+function hasWords(node: NativeNode): boolean {
+  return node.childNodes.some((child) => child.localName === 'text' || (child.childNodes.length > 0 && hasWords(child)));
+}
+
 /** What the styles say of the `<svg>` itself, and of the elements that it stands in, as far as a drawing takes that from them. */
-function attributesOfRoot(svg: NativeNode, place: PlacedNode): { readonly found: ReadonlyMap<string, string | undefined>; readonly near: readonly WorkedOut[] } {
+function attributesOfRoot(svg: NativeNode, place: PlacedNode, isWithWords: boolean): { readonly found: ReadonlyMap<string, string | undefined>; readonly near: readonly WorkedOut[] } {
   const found = new Map<string, string | undefined>();
   const near: WorkedOut[] = [];
   const hasRules = !rules.isEmpty || notes !== drawnRules();
@@ -292,14 +300,40 @@ function attributesOfRoot(svg: NativeNode, place: PlacedNode): { readonly found:
       return;
     }
     said.forEach((value, name) => {
-      if (PASSED_ON.has(name) && found.get(name) === undefined && (node === svg || found.has(name) || !svg.attributes.has(name))) {
+      if (isWithWords && name === 'font-size') {
+        grow(value, at, node === svg);
+      } else if ((PASSED_ON.has(name) || (isWithWords && isForWords(name))) && found.get(name) === undefined && (node === svg || found.has(name) || !svg.attributes.has(name))) {
         found.set(name, workedOut(value, at));
       }
     });
   };
+  // How many times as large as the letters around them the words are, until some size says how large those are.
+  let times = 1;
+  let size: number | undefined;
+  const grow = (value: string, at: PlacedNode, isOwn: boolean) => {
+    const known = size === undefined && (isOwn || !svg.attributes.has('font-size')) ? workedOut(value, at) : undefined;
+    const [, number, unit] = /^([\d.]+)(px|rem|em|%)$/.exec(known ?? '') ?? [];
+    if (unit === 'px' || unit === 'rem') {
+      size = Number(number) * (unit === 'px' ? 1 : FIRST_SIZE);
+    } else if (unit !== undefined) {
+      times *= Number(number) / (unit === '%' ? 100 : 1);
+    }
+  };
   take(svg, place);
   for (let around = svg.parentNode; around !== null; around = around.parentNode) {
     take(around, around);
+  }
+  if (isWithWords) {
+    Object.entries(wordsOfPage()).forEach(([name, value]) => {
+      if (name === 'font-size') {
+        grow(value, place, false);
+      } else if (found.get(name) === undefined && !svg.attributes.has(name)) {
+        found.set(name, workedOut(value, place));
+      }
+    });
+    if (size !== undefined || times !== 1) {
+      found.set('font-size', `${Math.round((size ?? FIRST_SIZE) * times * 100) / 100}px`);
+    }
   }
   return { found, near };
 }
@@ -503,11 +537,11 @@ function mixedColor(text: string): string {
 function styledText(text: string, svg: NativeNode): string {
   const place = placeOf(svg, svg.parentNode, svg.shownClasses);
   let styled = text;
-  const { found: said } = attributesOfRoot(svg, place);
+  const { found: said } = attributesOfRoot(svg, place, text.includes('<text'));
   if (said.size > 0) {
     styled = styled.replace(/^\s*<svg\b([^>]*)>/, (_whole, own: string) => {
       const left = own.replace(/\s([\w:-]+)\s*=\s*(?:"[^"]*"|'[^']*')/g, (attribute: string, name: string) => (said.has(name) ? '' : attribute));
-      return `<svg${left}${[...said].map(([name, value]) => (value === undefined ? '' : ` ${name}="${value}"`)).join('')}>`;
+      return `<svg${left}${[...said].map(([name, value]) => (value === undefined ? '' : ` ${name}="${value.replaceAll('"', '&quot;')}"`)).join('')}>`;
     });
   }
   let color: string | undefined;

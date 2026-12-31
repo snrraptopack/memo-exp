@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NATIVE_APIS } from '../apis/index.ts';
 import { NATIVE_ELEMENTS } from '../elements/index.ts';
-import { checkSensitive, namedLocales, neededPermissions, permissionLines, usedNativeApis, usesNetwork } from '../src/build/native-apis.ts';
+import { checkSensitive, namedLocales, neededPermissions, permissionLines, usedNativeApis, usesByOtherNames, usesNetwork } from '../src/build/native-apis.ts';
 
 const used = (code: string, leaveOut?: readonly string[]) => usedNativeApis(code, leaveOut).map(({ name }) => name);
 
@@ -21,6 +21,9 @@ it.each([
   ['null===(e=(t=navigator).vibrate)||void 0===e||e.call(t,12)', ['vibrate']],
   ['null===(e=navigator)||void 0===e?void 0:e.share({url:u})', ['share']],
   ['const{clipboard:c,share}=navigator;', ['clipboard', 'share']],
+  // By another name, as an app has it that adds to its types, and as the bundler writes that.
+  ['const nav = navigator;\nasync function copy() { await nav.clipboard.writeText("}"); }\nconst go = () => "share" in nav;', ['clipboard', 'share']],
+  ['var e=1,t=window.navigator,n=2;a(b(b(t,"wakeLock"),"request"),["screen"])', ['wakelock']],
   ['navigator.geolocation.getCurrentPosition(show)', ['location']],
   // While the app is hidden, the phone shows the person a notification for it.
   ['navigator.geolocation.watchPosition(show,null,{whileHidden:"Ama sees you"})', ['location', 'location-hidden', 'notification']],
@@ -69,11 +72,23 @@ it.each([
   'navigator.sharepoint(); navigator.onLine; myNavigator.share()',
   'const { share } = post; use(navigator)',
   '(t=navigator).onLine;t=post;t.share()',
+  'function a(){const t=navigator;return t.onLine}function b(t){return t.share()}const n=navigator;x.n.share()',
   'if(file.download===done)download(file);const text="download"',
   'class Notification{}new Notification(1);app.Notification.x;new NotificationList',
   'new ImageData(1,1);createElement("canvas");pen.fillRect(0,0,1,1);const names=["img"]',
 ])('finds nothing in %s', (code) => {
   expect(used(code)).toEqual([]);
+});
+
+it('follows `navigator` by the name that a module gives it, for itself and for others', () => {
+  const inFiles = (...codes: string[]) => used(usesByOtherNames(new Map(codes.map((code, index) => [`./src/${index}.auwla`, code]))));
+  // As the compiler has a module's own variable read, in what is only a letter in the bundle.
+  expect(inFiles('const nav = navigator;\nconst ask = () => f(_read_nav().geolocation.getCurrentPosition(a, b));')).toEqual(['location']);
+  const other = "import { nav } from './0';\nnav.vibrate(1);";
+  expect(inFiles('export const nav = navigator;', other)).toEqual(['vibrate']);
+  expect(inFiles('const nav = navigator;\nexport { nav, _read_nav };', other)).toEqual(['vibrate']);
+  expect(inFiles('const nav = navigator;', other)).toEqual([]);
+  expect(inFiles('const nav = links;\nnav.share();')).toEqual([]);
 });
 
 it('leaves out what the app says it does not want', () => {

@@ -180,7 +180,7 @@ export class AndroidBoard implements Board {
 
   address(type: string, quality: number): string {
     const answer = this.ask('auwlaPicture', { type, quality });
-    return answer === undefined ? this.unshown.png() : String(answer.address);
+    return answer === undefined ? this.unshown.address(type, quality) : String(answer.address);
   }
 
   picture(): Source {

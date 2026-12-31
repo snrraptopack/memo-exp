@@ -18,6 +18,8 @@ export interface CssNotes {
   readonly colors?: ColorNote[];
   /** What the rules say of the drawings (`css-drawings.ts`). */
   drawn?: DrawnNote[];
+  /** What the page itself says of words, `body { font-family: Inter }`, in an app that has some in a drawing. */
+  pageWords?: Record<string, string>;
   /** The frames of the animations that shapes in a drawing have, by their names. */
   drawnSteps?: Record<string, DrawnStep[]>;
   readonly vars?: CssVarNote[];

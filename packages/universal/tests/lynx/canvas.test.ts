@@ -1,5 +1,6 @@
 /** `<canvas>` (`elements/canvas/`): what its context makes of the calls, the pixels of that, and what each platform is told. */
 import { afterEach, beforeEach, expect, it, mock } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { calleeOf, callHanded } from '@auwla/runtime';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
@@ -8,6 +9,7 @@ import { colorFrom, colorText } from '../../src/shared/colors';
 import { CanvasRenderingContext2D, fontFrom, ImageData, type Surface } from '../../elements/canvas/context';
 import type { Paint } from '../../elements/canvas/paint';
 import { Path2D, written } from '../../elements/canvas/path';
+import { jpegOf } from '../../elements/canvas/jpeg';
 import { pngOf } from '../../elements/canvas/png';
 import { Sheet } from '../../elements/canvas/sheet';
 
@@ -223,6 +225,36 @@ it('makes a real PNG', () => {
   const start = bytes.indexOf('IDAT');
   const data = inflateSync(bytes.subarray(start + 4, start + 4 + bytes.readUInt32BE(start - 4)));
   expect(data).toHaveLength(9);
+});
+
+it('makes a real JPEG', () => {
+  // One colour for the first 16 by 16 pixels, and an edge that ends within a square.
+  const [width, height] = [37, 21];
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let at = 0; at < width * height; at++) {
+    const x = at % width;
+    const y = (at - x) / width;
+    pixels.set(x < 16 && y < 16 ? [200, 30, 90, 255] : [x * 6, y * 12, x * y % 256, 255], at * 4);
+  }
+  // Another program read both, and found each colour 0.4 and 7 of 255 away from these on average, as in the files of libjpeg.
+  const sums = [1, 0.92].map((quality) => createHash('sha1').update(jpegOf(pixels, width, height, quality)).digest('hex'));
+  expect(sums).toEqual(['910271d203ff90c9f993520a873592ba510f3181', '8a40cde0f930f37f978a864a830418069393b3f2']);
+});
+
+it('gives the type of file that was asked for', () => {
+  const { node } = canvas();
+  const context = node.getContext('2d')!;
+  context.fillStyle = 'red';
+  context.fillRect(0, 0, 10, 10);
+  const size = (address: string) => Buffer.from(address.split(',')[1]!, 'base64').length;
+
+  const usual = node.toDataURL('image/jpeg');
+  expect(usual).toStartWith('data:image/jpeg;base64,/9j/');
+  // A quality that is none is the usual one.
+  expect(node.toDataURL('image/jpeg', 7)).toBe(usual);
+  expect(size(node.toDataURL('image/jpeg', 0.1))).toBeLessThan(size(node.toDataURL('image/jpeg', 1)));
+  // A browser gives a PNG for what it does not know.
+  expect(node.toDataURL('image/none')).toStartWith('data:image/png;base64,');
 });
 
 // ---- What is kept ----------------------------------------------------------------------------------

@@ -47,6 +47,19 @@ export function animateShapesBy(given: AnimateShape): void {
   animateShape = given;
 }
 
+/**
+ * Writes the text of `drawing` so that a desktop's Lynx shows something in it that it does not know, words or pictures. What
+ * it has to wait for goes to `after`, which has the drawing drawn again then.
+ */
+export type Rewrite = (text: string, drawing: NativeNode, after: (pending: Promise<unknown>) => void) => string;
+
+/** By a name, which the build finds in an app's code (`usedAs`). */
+const rewrites = new Map<string, Rewrite>();
+
+export function rewriteDrawingsBy(name: string, rewrite: Rewrite): void {
+  rewrites.set(name, rewrite);
+}
+
 /** The drawings whose text Lynx gets with the next flush. */
 const changed = new Set<NativeNode>();
 
@@ -95,7 +108,11 @@ export function drawNew(drawing: NativeNode): void {
 
 function show(drawing: NativeNode, text: string): void {
   const finished = styles?.finished ?? ((whole: string) => whole);
-  shownIn(drawing.element!).show(finished(withFirstFill(withCurrentColor(text, drawing))));
+  let whole = finished(withFirstFill(withCurrentColor(text, drawing)));
+  for (const rewrite of rewrites.values()) {
+    whole = rewrite(whole, drawing, (pending) => void pending.then(() => redraw(drawing)));
+  }
+  shownIn(drawing.element!).show(whole);
   if (styles?.isMoving(drawing) === true) {
     showNext(drawing);
   }

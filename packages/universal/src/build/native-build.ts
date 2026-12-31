@@ -28,6 +28,7 @@ import { dirname, join, posix, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApplication, fileSystemHost, importCandidates, type Application, type ApplicationBuild } from '@auwla/compiler';
 import { asOnDisk } from './disk-path.ts';
+import { HAS_WORDS_IN_DRAWINGS } from '../shared/drawings.ts';
 import { PLAIN_TAGS } from '../shared/html-tags.ts';
 import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
 import { SUMS } from '../shared/sums.ts';
@@ -48,7 +49,7 @@ import { cssContext, plainCss, toLynxCss } from '../css/lynx-css.ts';
 import type { NativeApi } from '../../apis/index.ts';
 import type { UsedByStyles } from '../../elements/element.ts';
 import type { NativeElement } from '../../elements/index.ts';
-import { authored, namedLocales, neededPermissions, usedNativeApis, usesNetwork, type NeededPermission } from './native-apis.ts';
+import { authored, namedLocales, neededPermissions, usedNativeApis, usesByOtherNames, usesNetwork, type NeededPermission } from './native-apis.ts';
 import { axesOf, fontBytes, fontFilePath, FONTS_FOLDER, fontStyles, projectFonts, type FontFile } from './google-fonts.ts';
 import { drawsSvgText, usedNativeElements } from './native-elements.ts';
 import { bundleDesktopPlugins, markPlugins, usedPlugins, type NativePlugin, type PluginFiles } from './native-plugins.ts';
@@ -234,7 +235,8 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   const first = await bundle();
   const browserParts = [...new Set([...expectedParts, ...usedBrowserParts(first, true)])];
   const bundled = first + elementsOf(browserParts);
-  const used = usedNativeApis(bundled, options.leaveOut);
+  const asking = bundled + usesByOtherNames(compiled.files);
+  const used = usedNativeApis(asking, options.leaveOut);
   const apis = [...new Set([...expected, ...used])];
   const callsNetwork = !network && usesNetwork(bundled);
   const plugins = usedPlugins(bundled, pluginFiles, {
@@ -267,7 +269,7 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
     router,
     network,
     apis,
-    permissions: neededPermissions(apis, bundled, compiled.files),
+    permissions: neededPermissions(apis, asking, compiled.files),
     plugins,
     browserParts,
     elements: usedNativeElements(bundled + compiled.madeByCall, compiled.usedByStyles, compiled.drawsText),
@@ -371,6 +373,11 @@ const DRAWING_STYLES_PART = 'elements/svg/drawing-styles.ts';
 
 /** The one for what moves in a drawing. */
 const SHAPE_MOTION_PART = 'elements/svg/shape-motion.ts';
+
+/** The ones for the words and the pictures in a drawing, which only a desktop's Lynx has to be helped with. */
+const DRAWN_WORDS_PART = 'elements/svg/words.ts';
+const DRAWN_PICTURES_PART = 'elements/svg/pictures.ts';
+const HAS_PICTURES_IN_DRAWINGS = /\[\s*["'`]image["'`]\s*[,\]]|<image\b/;
 
 /** The one for how long an outline is, and how it is asked for: by an attribute, by code, or by a `transform-box`. */
 const PATH_MEASURE_PART = 'elements/svg/path-measure.ts';
@@ -647,6 +654,8 @@ export function compiledApp(
     ...usedBrowserParts(code),
     ...(draws ? [DRAWING_STYLES_PART] : []),
     ...(draws && movesShapes(context.notes, modules) ? [SHAPE_MOTION_PART] : []),
+    ...(draws && fontsGo === 'beside' && HAS_WORDS_IN_DRAWINGS.test(code) ? [DRAWN_WORDS_PART] : []),
+    ...(draws && fontsGo === 'beside' && HAS_PICTURES_IN_DRAWINGS.test(code) ? [DRAWN_PICTURES_PART] : []),
     ...(draws && MEASURES_PATHS.test(modules + JSON.stringify(context.notes.drawn ?? [])) ? [PATH_MEASURE_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.

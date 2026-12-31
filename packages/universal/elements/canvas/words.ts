@@ -193,6 +193,12 @@ function lineOf(text: string, font: Font, isFilled = true): Line | undefined {
   return line;
 }
 
+/** Some words as outlines, for those in an `<svg>` (`../svg/words.ts`). Undefined while their letters are not here. */
+export function outlinesOf(text: string, font: Font): (Line & { readonly reach: readonly [up: number, down: number] }) | undefined {
+  const line = lineOf(text, font);
+  return line === undefined ? undefined : { ...line, reach: lettersOf(font).reach };
+}
+
 /** What to wait for before these words can be painted, if their letters are not here. */
 export function fontPending(font: Font, text: string): Promise<void> | undefined {
   return lineOf(text, font) === undefined ? lettersOf(font).pendingFor(text) : undefined;
