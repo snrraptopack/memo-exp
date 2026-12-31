@@ -125,8 +125,9 @@ braces, or pass the value in braces, `pattern={"\\d{3}"}`.
    child level, the second piece starts a new child, on the same line or the
    next (revision 10): `"Total: " count " people"` is three children,
    `<b>"x"</b> "text"` two, `first second` two. A piece that can continue the
-   one before it still does: an operator, `(`, `[` or a template after a value
-   makes one expression (`"a" + b`, `label (x)` is a call). Inside parentheses,
+   one before it still does: an operator, `(` or `[` after a value makes one
+   expression (`"a" + b`, `label (x)` is a call); for a template see rule 7.
+   Inside parentheses,
    a function body or another delimiter the host's own error stands. A comma is
    never a child separator (JPX1005).
 3. The enclosing closing tag/fragment or conditional block's `}` supplies a body
@@ -152,6 +153,12 @@ braces, or pass the value in braces, `pattern={"\\d{3}"}`.
 6. A closing-tag token at body depth wins as a delimiter. Parenthesize a host
    expression if its operator/regex spelling would otherwise form that exact
    delimiter. Within parentheses, host tokenization determines the expression.
+7. At the child level, a template (a text in backticks) starts a new child when
+   it follows whitespace or a line break, or touches a text, another template or
+   markup (revision 16): ``<b>"New"</b> `${count} messages` ``, ``name `(${age})` ``.
+   In JavaScript it would be a tagged template there, which calls the value
+   before it. A tagged template is written with no space after its tag,
+   `` html`…` ``, or inside parentheses.
 
 Examples of the draft rule:
 

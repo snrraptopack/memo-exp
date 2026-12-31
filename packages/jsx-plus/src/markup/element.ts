@@ -18,7 +18,10 @@ import {
 import { readBindAttribute, type ParsedBindAttribute } from '../bind/parse';
 import { lowerTagEvents, type ExistingRefAttribute } from '../events/lower';
 import { readEventAttribute, type ParsedEventAttribute } from '../events/parse';
-import { childExpression, childStatements, closingDelimiter, hasError, isMarkupOpening, unterminatedLiteral, type HostTokens } from '../host';
+import {
+  childExpression, childStatements, closingDelimiter, firstError, hasError, isMarkupOpening, JOINED_STATEMENTS, losesTemplate,
+  unterminatedLiteral, type HostTokens,
+} from '../host';
 import { blankRange, maskMarkup } from '../masks';
 import { JsxPlusError, type Repair } from '../diagnostics';
 import type { ElementView, FragmentView, Range } from '../model';
@@ -557,10 +560,43 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
     return true;
   }
 
+  /**
+   * End the child before the token at `index` with a `;` in the shadow, so the host reads the token as the start of the next.
+   * False where there is no room for one: the two touch, and the first is no text that can be masked.
+   */
+  function endChildBefore(tokens: HostTokens, index: number): boolean {
+    const from = tokens.start(index);
+    const before = tokens.end(index - 1);
+    const at = /\s/.test(shadow[before]!) ? before : from - 1;
+    if (at >= before && /\s/.test(shadow[at]!)) {
+      shadow = shadow.slice(0, at) + ';' + shadow.slice(at + 1);
+      return true;
+    }
+    const first = before === from ? textBefore(tokens, index) : undefined;
+    if (first === undefined) {
+      return false;
+    }
+    const [textStart, textEnd] = [start + first, start + before];
+    const text: ChildReplacement = {
+      start: textStart, end: textEnd, pieces: replaceRange(source, textStart, textEnd, nested),
+      view: { kind: 'expression', range: [textStart, textEnd], source: source.slice(textStart, textEnd) },
+    };
+    // Markup inside the text's own `${…}` is part of its pieces now.
+    const outside = nested.filter((entry) => entry.end <= textStart || entry.start >= textEnd);
+    nested.splice(0, nested.length, ...outside, text);
+    shadow = maskMarkup(shadow, first, before);
+    shadow = shadow.slice(0, before - 1) + ';' + shadow.slice(before);
+    return true;
+  }
+
   rescan: for (;;) {
     const result = childStatements(shadow, context.checking);
     const tokens = result.tokens;
     const literal = unterminatedLiteral(result, shadow);
+    // Where the host wanted a `;` between two children, it no longer reads the `}` of a later `${…}` as part of its template: the
+    // rest of that text is then code to it. With the `;` in the shadow it reads on well.
+    const joined = firstError(result.diagnostics);
+    const joinedAt = joined?.message.startsWith(JOINED_STATEMENTS) === true && losesTemplate(tokens) ? joined.start : -1;
     const stack: Delimiter[] = [];
     let expectChildBlock = false;
     // Authored offsets of child-level `<` read as comparisons in this pass. A
@@ -573,6 +609,11 @@ function readBody(context: MarkupContext, start: number, name: string, opener: n
       const position = start + tokens.start(index);
       const childLevel = stack.length === 0 || stack[stack.length - 1]!.childBlock;
       if (childLevel && maskQuotedText(position)) {
+        continue rescan;
+      }
+      // G-BOUNDARY rule 7: a text in backticks after another child is no tag's template.
+      if (childLevel && index > 0 && (tokens.start(index) === joinedAt || (!expectChildBlock && opensTextAfterValue(tokens, index, nested, start)))
+        && endChildBefore(tokens, index)) {
         continue rescan;
       }
       if (literal !== undefined && tokens.start(index) >= literal.boundary) {
@@ -807,6 +848,41 @@ function opensTagAfterValue(source: string, tokens: HostTokens, index: number, b
   // The authored character, not the previous token: interpolated text is
   // already masked to `_` and blanks, so no token ends at its closing quote.
   return /[\s"'`]/.test(source[position - 1]!);
+}
+
+/** The tokens that a value can end with, beside the template tail of a text in backticks. */
+const VALUE_ENDS: ReadonlySet<number> = new Set([
+  K.Identifier, K.StringLiteral, K.NumericLiteral, K.NoSubstitutionTemplate, K.TemplateTail, K.RightParen, K.RightBracket,
+  K.True, K.False, K.NullLiteral, K.This,
+]);
+
+/**
+ * G-BOUNDARY rule 7: whether the token at `index` is a text in backticks that JavaScript would hand to the value before it, as in
+ * `` html`…` ``. Only one that touches a name or a call is meant so. After a space or a line break, or touching a text or an
+ * element, it is a child of its own: `` <b>"New"</b> `${count} messages` ``.
+ */
+function opensTextAfterValue(tokens: HostTokens, index: number, nested: readonly ChildReplacement[], base: number): boolean {
+  const kind = tokens.kind(index);
+  if ((kind !== K.TemplateHead && kind !== K.NoSubstitutionTemplate) || !VALUE_ENDS.has(tokens.kind(index - 1))) {
+    return false;
+  }
+  return tokens.end(index - 1) < tokens.start(index) || textBefore(tokens, index) !== undefined
+    || nested.some((entry) => entry.start === base + tokens.start(index - 1));
+}
+
+/** Where the text in quotes or backticks begins that ends right before the token at `index`, or undefined when that is no text. */
+function textBefore(tokens: HostTokens, index: number): number | undefined {
+  let at = index - 1;
+  const kind = tokens.kind(at);
+  if (kind === K.TemplateTail) {
+    for (let depth = 1; depth > 0 && at > 0;) {
+      const before = tokens.kind(--at);
+      depth += before === K.TemplateTail ? 1 : before === K.TemplateHead ? -1 : 0;
+    }
+  } else if (kind !== K.StringLiteral && kind !== K.NoSubstitutionTemplate) {
+    return undefined;
+  }
+  return tokens.start(at);
 }
 
 /**

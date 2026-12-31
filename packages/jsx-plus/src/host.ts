@@ -103,6 +103,9 @@ export interface HostFragment {
   readonly comments: readonly { readonly start: number; readonly end: number }[];
 }
 
+/** The host's message when two statements share a line with no `;` between them (yuku 0.28). */
+export const JOINED_STATEMENTS = "Expected ';' after the statement";
+
 /** True when any diagnostic is an error (not a warning). */
 export function hasError(diagnostics: readonly Diagnostic[]): boolean {
   return diagnostics.some((entry) => entry.severity === 'error');
@@ -160,6 +163,22 @@ export function unterminatedLiteral(fragment: HostFragment, source: string): {
     }
   }
   return { start, boundary: problem.start };
+}
+
+/** Whether the host read the `}` of some `${…}` as a bracket of its own, as it does after a statement that it could not end. */
+export function losesTemplate(tokens: HostTokens): boolean {
+  const open: number[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const kind = tokens.kind(index);
+    if (kind === K.TemplateHead || kind === K.LeftBrace) {
+      open.push(kind);
+    } else if (kind === K.TemplateTail) {
+      open.pop();
+    } else if (kind === K.RightBrace && open.pop() === K.TemplateHead) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function fragment(source: string, expression: boolean, checking: boolean): HostFragment {

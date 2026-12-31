@@ -108,7 +108,23 @@ for (const [name, source, expected] of [
   ['an interpolated text then a tag', '<p>"Hi {name}" <b>"!"</b></p>', '<p>{`Hi ${name}`}<b>{"!"}</b></p>'],
   ['an interpolated text touching a tag', '<p>"Hi {name}"<b>"!"</b></p>', '<p>{`Hi ${name}`}<b>{"!"}</b></p>'],
   ['a template touching a tag', '<p>`Hi ${name}`<b>"!"</b></p>', '<p>{`Hi ${name}`}<b>{"!"}</b></p>'],
-  ['the separator, still accepted', '<p>"a"; <b>"x"</b>; c</p>', '<p>{"a"}<b>{"x"}</b>{c}</p>'],
+  // Rule 7 (revision 16): a text in backticks is no template of the child before it.
+  ['text, a tag and a template', '<p>"a " <br />` ${x} b`</p>', '<p>{"a "}<br />{` ${x} b`}</p>'],
+  ['a template touching the tag before it', '<p><b />`b`</p>', '<p><b />{`b`}</p>'],
+  ['a template on the line after a tag', '<p><b />\n`b ${x}`</p>', '<p><b />{`b ${x}`}</p>'],
+  ['a name and a template', '<p>name `b ${x}`</p>', '<p>{name}{`b ${x}`}</p>'],
+  ['a name and a template on the next line', '<p>name\n`b`</p>', '<p>{name}{`b`}</p>'],
+  ['a text touching a template', '<p>"a"`b`</p>', '<p>{"a"}{`b`}</p>'],
+  ['an interpolated text touching a template', '<p>"a {x}"`b`</p>', '<p>{`a ${x}`}{`b`}</p>'],
+  ['two templates', '<p>`${x}` `${y}`</p>', '<p>{`${x}`}{`${y}`}</p>'],
+  ['two templates that touch', '<p>`${x}``${y}`</p>', '<p>{`${x}`}{`${y}`}</p>'],
+  ['two templates that touch, one with a tag in it', '<p>`${f(<b />)} ${`${x}`}``${y}` <i /></p>', '<p>{`${f(<b />)} ${`${x}`}`}{`${y}`}<i /></p>'],
+  ['a condition and a template','<p>ok && <b /> `b ${x}`</p>', '<p>{ok && <b />}{`b ${x}`}</p>'],
+  ['a choice of templates and a template', '<p>ok ? `a` : `b ${x}` `c`</p>', '<p>{ok ? `a` : `b ${x}`}{`c`}</p>'],
+  ['joined children before a template in a call', '<p>"a" count xs.map((x) => `${x}`)</p>', '<p>{"a"}{count}{xs.map((x) => `${x}`)}</p>'],
+  ['joined children before templates in blocks', '<p>if (ok) { "a" x `b ${x}` "c" } else { `d` } `e`</p>',
+    '<p>{(ok)?<>{"a"}{x}{`b ${x}`}{"c"}</>:<>{`d`}</>}{`e`}</p>'],
+  ['the separator, still accepted','<p>"a"; <b>"x"</b>; c</p>', '<p>{"a"}<b>{"x"}</b>{c}</p>'],
 ] as const) {
   it(`reads ${name} as separate children`, () => {
     expect(normalize(source).code).toBe(expected);
@@ -120,6 +136,9 @@ for (const [name, source, expected] of [
   ['a call', '<p>label (x)</p>', '<p>{label (x)}</p>'],
   ['an index on the next line', '<p>items\n[0]</p>', '<p>{items\n[0]}</p>'],
   ['a generic call', '<p>format<string>(x)</p>', '<p>{format<string>(x)}</p>'],
+  ['a template written right on its tag', '<p>t`b ${x}`</p>', '<p>{t`b ${x}`}</p>'],
+  ['a template written right on a call', '<p>t(1)`b`</p>', '<p>{t(1)`b`}</p>'],
+  ['a tag and its template inside parentheses', '<p>(t `b`)</p>', '<p>{(t `b`)}</p>'],
 ] as const) {
   it(`keeps ${name} as one child`, () => {
     expect(normalize(source).code).toBe(expected);

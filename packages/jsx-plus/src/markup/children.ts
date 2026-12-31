@@ -5,7 +5,7 @@
  */
 import { parse, TokenKind as K, type IfStatement, type Node, type SequenceExpression } from 'yuku';
 import {
-  childExpression, childStatements, closingDelimiter, firstError, hasError, isMarkupOpening, type HostFragment,
+  childExpression, childStatements, closingDelimiter, firstError, hasError, isMarkupOpening, JOINED_STATEMENTS, type HostFragment,
 } from '../host';
 import type { Explanation, Repair } from '../diagnostics';
 import { MESSAGES } from '../messages';
@@ -23,9 +23,6 @@ export const SIBLING_SPACE = ' ';
 export function separateSibling(at: number): Repair[] {
   return [{ kind: 'insert', at, text: SIBLING_SPACE }];
 }
-
-/** The host's message when two statements share a line with no `;` between them (yuku 0.28). */
-const JOINED_STATEMENTS = "Expected ';' after the statement";
 
 interface Child<View> {
   readonly view: View;

@@ -1,5 +1,14 @@
 # Spec revisions
 
+## 0.1-draft, revision 16 — 2026-12-31
+
+- [grammar.md](grammar.md), G-BOUNDARY rule 7: a text in backticks after another child is a child of
+  its own. `` <b /> `text` `` and `` name `text` `` were one expression, a tagged template, which
+  called the element or the name when the page ran. A tagged template keeps its meaning where the
+  template touches its tag, or inside parentheses.
+- A template with `${…}` after children on the same line, `` "a " <br /> `${x} b` ``, is read rightly.
+  It was reported as a quoted text that is never closed.
+
 ## 0.1-draft, revision 15 — 2026-12-27
 
 From a review of revisions 13 and 14 in a real browser. No syntax changed.
