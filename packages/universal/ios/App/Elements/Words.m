@@ -1,6 +1,7 @@
 #import "Words.h"
 
 #import <CoreText/CoreText.h>
+#import <Lynx/LynxFontFaceManager.h>
 #import <Lynx/LynxInlineTextShadowNode.h>
 #import <Lynx/LynxInlineTruncationShadowNode.h>
 #import <Lynx/LynxTextShadowNode.h>
@@ -161,7 +162,29 @@ WORDS(AuwlaTruncationWords, LynxInlineTruncationShadowNode)
 
 @implementation Words
 
+/**
+ * The web's names for a sort of font, and the iPhone's font of that sort, as Safari has them (`AppFonts.java` on Android).
+ * The system knows a font by its own name alone, so words in `serif` had its usual font.
+ */
+static void NameTheSorts(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSDictionary<NSString *, NSString *> *sorts = @{
+      @"serif" : @"Times New Roman",
+      @"ui-serif" : @"Times New Roman",
+      @"monospace" : @"Menlo",
+      @"ui-monospace" : @"Menlo",
+      @"cursive" : @"Snell Roundhand",
+      @"fantasy" : @"Papyrus",
+    };
+    [sorts enumerateKeysAndObjectsUsingBlock:^(NSString *sort, NSString *font, BOOL *stop) {
+      [LynxFontFaceManager.sharedManager registerFamilyName:font withAliasName:sort];
+    }];
+  });
+}
+
 + (void)addTo:(LynxConfig *)config {
+  NameTheSorts();
   [config registerShadowNode:AuwlaTextWords.class withName:@"text"];
   [config registerShadowNode:AuwlaInlineWords.class withName:@"inline-text"];
   [config registerShadowNode:AuwlaTruncationWords.class withName:@"inline-truncation"];
