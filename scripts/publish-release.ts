@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { parseArgs } from 'node:util';
 import { select } from '../packages/create-auwla/src/prompts';
-import { readRegistryPackage, registry, type PublishedVersions } from './release-registry';
+import { readRegistryPackage, registry, tar, type PublishedVersions } from './release-registry';
 
 const releaseRoot = resolve(import.meta.dir, '../.auwla/releases');
 const starterNames = new Set(['auwla-create', 'create-auwla']);
@@ -94,7 +94,7 @@ async function releaseTarballs(folder: string): Promise<string[]> {
 }
 
 function readPackage(path: string): Package {
-  const read = <T>(entry: string): T => JSON.parse(capture('tar', ['-xOf', path, entry])) as T;
+  const read = <T>(entry: string): T => JSON.parse(capture(tar, ['-xOf', path, entry])) as T;
   const manifest = read<Manifest>('package/package.json');
   if (manifest.private || (!/^@auwla\/[a-z0-9-]+$/.test(manifest.name) && !starterNames.has(manifest.name))) {
     throw new Error(`Expected a public Auwla package in ${path}.`);
@@ -107,7 +107,7 @@ function readPackage(path: string): Package {
   }
   if (starterNames.has(manifest.name)) {
     const pins = read<Record<string, string>>('package/dist/versions.json');
-    for (const entry of capture('tar', ['-tf', path]).split(/\r?\n/)) {
+    for (const entry of capture(tar, ['-tf', path]).split(/\r?\n/)) {
       if (entry.startsWith('package/templates/') && entry.endsWith('/package.json')) {
         const template = read<Manifest>(entry);
         for (const name of Object.keys({ ...template.dependencies, ...template.devDependencies })) {

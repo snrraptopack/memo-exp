@@ -6,7 +6,7 @@ import { basename, join, resolve } from 'node:path';
 import { stdin, stdout } from 'node:process';
 import { parseArgs } from 'node:util';
 import { select, text } from '../packages/create-auwla/src/prompts';
-import { readRegistryPackage } from './release-registry';
+import { readRegistryPackage, tar } from './release-registry';
 
 const dependencyFields = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
 const manifestFields = [...dependencyFields, 'devDependencies'] as const;
@@ -174,7 +174,7 @@ async function readReleaseVersions(folder: string, packages: ReadonlyMap<string,
       throw new Error(`Invalid tarball name in ${folder}: ${archive}`);
     }
 
-    const manifest = JSON.parse(run('tar', ['-xOf', archive, 'package/package.json'], folder)) as Manifest;
+    const manifest = JSON.parse(run(tar, ['-xOf', archive, 'package/package.json'], folder)) as Manifest;
     if (!packages.has(manifest.name)) {
       continue;
     }
@@ -199,7 +199,7 @@ async function pack(
   const staging = join(scratch, item.folder);
   await mkdir(staging);
   run(process.execPath, ['pm', 'pack', '--destination', staging, '--quiet'], item.directory);
-  run('tar', ['-xzf', archiveName(item.manifest)], staging);
+  run(tar, ['-xzf', archiveName(item.manifest)], staging);
 
   const path = join(staging, 'package', 'package.json');
   const packed = await readManifest(path);
@@ -227,7 +227,7 @@ async function pack(
   }
 
   const archive = join(scratch, archiveName(packed));
-  run('tar', ['-czf', archive, 'package'], staging);
+  run(tar, ['-czf', archive, 'package'], staging);
   return archive;
 }
 

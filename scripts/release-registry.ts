@@ -1,4 +1,9 @@
+import { join } from 'node:path';
+
 export const registry = 'https://registry.npmjs.org/';
+
+/** Windows' own `tar`. In Git Bash the name alone finds GNU's, which takes the `C:` of a path for a computer's name. */
+export const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 
 export type PublishedVersions = Record<string, { dist?: { integrity?: string } }>;
 
