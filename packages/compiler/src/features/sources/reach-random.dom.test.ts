@@ -85,6 +85,9 @@ class Generator {
       `${from}.toSorted((left, right) => left.score - right.score || left.id - right.id)`,
       `${from}.slice(${this.pick(['0', '1'])})`,
       `[...${from}]`,
+      `[...${from}, ...added]`,
+      `[...added, ...${from}, ...${this.source()}.rows]`,
+      `runs([...${from}, ...added]).map((${row}) => ({ ...${row}.row, name: ${row}.name ?? '-' }))`,
       `(${this.test('one')} ? ${from} : ${this.source()}.rows)`,
       `${from}.reduce((all, ${row}) => ${this.test(row)} ? [...all, ${row}] : all, [])`,
     ]);
@@ -184,6 +187,7 @@ class Generator {
         let n = 0;
         let own = [{ id: 1, name: 'own', score: 1 }, { id: 2, name: 'two', score: 5 }];
         const none = [];
+        const added = [];
         const one = own[0];
         const box = { kept: ${this.source()}, at: n, own: word('box') };
         const user = () => ${this.source()};
@@ -200,7 +204,7 @@ class Generator {
         }
         const words = { text: ${this.made('one')}, list: [${this.made('one')}, ${this.made('one')}], by: ${this.source()} };
         ${lines.join('\n        ')}
-        return <main><button onClick={() => { n++; own = [...own, { id: 9, name: 'new', score: n }]; }}>add</button>${parts.join('')}</main>;
+        return <main><button onClick={() => { n++; own = [...own, { id: 9, name: 'new', score: n }]; added.push({ id: 20 + n, name: 'added', score: n }); }}>add</button>${parts.join('')}</main>;
       }`;
   }
 }

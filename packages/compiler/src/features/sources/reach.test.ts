@@ -710,6 +710,28 @@ describe('readiness reach', () => {
       expect(spreads(`const shown = ${CHANGED}.reverse(); kept.rows = ${CHANGED};`)).toBe(true);
     });
 
+    it('knows the rows of two lists joined for data, also of one that waits with the statement that takes it', () => {
+      // A chat: what the server sent, and what was written since. `rowsOf` could edit `written`, so that waits while the
+      // thread does. Its rows then counted as possibly waiting too, and every value of every row was checked.
+      const output = compile(`
+        import { $fetch } from '@auwla/data';
+        function rowsOf(messages) {
+          return messages.map((message, index) => {
+            const before = messages[index - 1];
+            return { message, first: before === undefined || before.mine !== message.mine };
+          });
+        }
+        export function App() {
+          const thread = $fetch('/thread');
+          const written = [];
+          const rows = rowsOf([...thread.messages, ...written]);
+          return <main onClick={() => written.push({ id: 1, mine: true })}>{rows.map((row) => <p key={row.message.id}>{row.first}</p>)}</main>;
+        }`);
+      expect(output).toMatch(/whenSourceInputs\(\(\) => \[thread, _data\.sourceBindingInput\(written/);
+      expect(output).not.toMatch(/readSourceValue\((messages?|before|index|row)\)|sourcePathInput/);
+      expect(spreads(`const shown = [...${CHANGED}, ...keep()];`)).toBe(false);
+    });
+
     it('takes a name behind a condition for its data, as it does the name alone', () => {
       expect(spreads('const shown = [{ title: list.ready ? name : "", at: name ?? "none" }];')).toBe(false);
       expect(spreads('const shown = [{ title: list.ready ? $fetch("/title") : name }];')).toBe(true);

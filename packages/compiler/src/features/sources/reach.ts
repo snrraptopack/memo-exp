@@ -780,8 +780,11 @@ export class SourceReach {
       if (entry === null) return false;
 
       if (is.SpreadElement(entry)) {
+        // A name or a path is read there (`[...loaded.rows, ...added]`): what comes into the list is what its data holds. Such
+        // a name may wait as a whole, as `added` does where the statement that takes the list could edit it. The guard around
+        // the list then waits with it, and nobody gets a list with a marker in it.
         const inElement = inProperty(place, null);
-        return this.#unknown || this.#value(module, entry.argument, wanted)
+        return this.#unknown || this.#raw(module, entry.argument, wanted)
           || (inElement !== null && this.#holdsAt(module, entry.argument, under([null], inElement), wanted));
       }
 

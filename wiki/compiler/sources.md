@@ -889,6 +889,15 @@ therefore followed like a function of the graph (`arrayCallback`, `reach.ts`):
 An object's entry that is a name (`{ user, at: 1 }`) no longer sets the flag either: the object waits as a
 whole and then holds what `user` gave, not the request.
 
+**Two lists joined hold what their data holds** (`#listHoldsAt`, 2026-12-31). A name that is spread is read there, so its
+rows are data, even where the name itself may wait. A chat shows what the server sent and what was written since:
+
+    const rows = rowsOf([...thread.messages, ...written]);
+
+`rowsOf` could edit `written`, which therefore waits while `thread` does. That made each row of the joined list a possible
+marker, and every expression in `rowsOf` got a guard: 45 on that page instead of 5. For 2,000 messages they were most of
+the 1.2 seconds that a phone took before it made the first row.
+
 **The row's own guard needs no evaluation of its own** when nothing in it waits by itself: the one around
 `map` hears it (`SourceFlowPlan.rows`, `whenRowInputs`).
 
