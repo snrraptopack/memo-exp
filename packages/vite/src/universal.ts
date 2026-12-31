@@ -36,6 +36,7 @@ export interface NativeCommandOptions {
 export interface UniversalCommands {
   runDesktop(options: NativeCommandOptions): Promise<number>;
   runPhone(options: NativeCommandOptions & { readonly ip?: string; readonly logNetwork?: boolean }): Promise<void>;
+  runIos(options: NativeCommandOptions): Promise<number>;
   runAndroid(options: NativeCommandOptions & { readonly logNetwork?: boolean; readonly release?: boolean; readonly watch?: boolean }): Promise<number>;
 }
 

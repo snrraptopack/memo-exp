@@ -6,6 +6,7 @@ export const wakelock: NativeApi = {
   usedAs: { members: ['wakeLock'] },
   install: 'installWakeLock',
   javaClass: 'WakelockApi',
+  swiftClass: 'WakelockApi',
   // Android lets a window keep its screen on without any.
   permissions: [],
 };

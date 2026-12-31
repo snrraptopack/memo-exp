@@ -56,13 +56,13 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android|push-keys] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
+const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android|ios|push-keys] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
 
 /**
- * What stopped `auwla desktop`, `auwla phone` or `auwla android`, such as a missing Android SDK.
+ * What stopped `auwla desktop`, `auwla phone`, `auwla android` or `auwla ios`, such as a missing Android SDK.
  * The message says what to do about it, so it is printed without a stack.
  */
 class NativeCommandError extends Error {}
@@ -88,7 +88,7 @@ function readArguments() {
         target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
         // `auwla phone`: the PC's address the phone reaches, and logging its network.
         ip: { type: 'string' }, 'log-network': { type: 'boolean' },
-        // `auwla android` and `auwla desktop`: the app's deployed server. `auwla android`: a build for a store.
+        // `auwla android`, `auwla ios` and `auwla desktop`: the app's deployed server. `auwla android`: a build for a store.
         server: { type: 'string' }, release: { type: 'boolean' },
         // `auwla android` too: show each change on the phone as it is saved.
         watch: { type: 'boolean' },
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone', 'android', 'push-keys'].includes(command) || positionals.length > 1) {
+  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone', 'android', 'ios', 'push-keys'].includes(command) || positionals.length > 1) {
     throw new UsageError(USAGE);
   }
   if (values.target !== undefined && command !== 'deploy') {
@@ -150,8 +150,8 @@ async function main(): Promise<void> {
   if (values['log-network'] && command !== 'phone' && command !== 'android') {
     throw new UsageError('auwla: --log-network is only valid with `auwla phone` and `auwla android`');
   }
-  if (values.server !== undefined && command !== 'android' && command !== 'desktop') {
-    throw new UsageError('auwla: --server is only valid with `auwla android` and `auwla desktop`');
+  if (values.server !== undefined && command !== 'android' && command !== 'ios' && command !== 'desktop') {
+    throw new UsageError('auwla: --server is only valid with `auwla android`, `auwla ios` and `auwla desktop`');
   }
   if (values.release && command !== 'android') {
     throw new UsageError('auwla: --release is only valid with `auwla android`');
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
     return;
   }
   const { createBuilder, createServer, loadConfigFromFile, preview } = await import('vite');
-  if (command === 'desktop' || command === 'phone' || command === 'android') {
+  if (command === 'desktop' || command === 'phone' || command === 'android' || command === 'ios') {
     // An app built with `universal: true`, opened on the desktop or a phone: `@auwla/universal`
     // builds it, starts its server and opens it (`universal.ts`).
     const settings = await loadConfigFromFile({ command: 'build', mode: 'production' }, values.config, values.root);
@@ -222,6 +222,11 @@ async function main(): Promise<void> {
     };
     if (command === 'desktop') {
       process.exitCode = await nativeCommand(() => commands.runDesktop({
+        ...options,
+        ...(values.server === undefined ? {} : { serverURL: values.server }),
+      }));
+    } else if (command === 'ios') {
+      process.exitCode = await nativeCommand(() => commands.runIos({
         ...options,
         ...(values.server === undefined ? {} : { serverURL: values.server }),
       }));

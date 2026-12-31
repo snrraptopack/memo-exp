@@ -35,6 +35,8 @@
     "elements",
     "android",
     "desktop",
+    "ios/App",
+    "ios/icon.png",
     "README.md"
   ],
   "publishConfig": {

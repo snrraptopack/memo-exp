@@ -27,5 +27,9 @@ export const ELEMENTS_FOLDER = join(PACKAGE_FOLDER, 'elements');
 /** The Android project that every app's is made from. */
 export const ANDROID_FOLDER = join(PACKAGE_FOLDER, 'android');
 
+/** The iPhone app that every app's is made from, and Auwla's icon for one without its own. */
+export const IOS_APP_FOLDER = join(PACKAGE_FOLDER, 'ios', 'App');
+export const IOS_ICON = join(PACKAGE_FOLDER, 'ios', 'icon.png');
+
 /** The script that opens an app in a desktop window, which Lynxtron runs. */
 export const DESKTOP_HOST = join(PACKAGE_FOLDER, 'desktop', 'desktop.js');

@@ -6,6 +6,7 @@ export const notification: NativeApi = {
   usedAs: { global: 'Notification' },
   install: 'installNotification',
   javaClass: 'NotificationApi',
+  swiftClass: 'NotificationApi',
   permissions: ['POST_NOTIFICATIONS'],
   asks: true,
 };

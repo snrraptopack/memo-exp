@@ -19,6 +19,13 @@ export interface NativeApi {
   readonly install: string;
   /** Its class in the Android app, from its `android/`. None for what only a desktop has to be asked for. */
   readonly javaClass?: string;
+  /** Its class in the iPhone app, from its `ios/`. One with a `javaClass` and without this is not on the iPhone yet. */
+  readonly swiftClass?: string;
+  /**
+   * What an iPhone's question for it needs in the app's `Info.plist`: the key, and what stands there when the app gives no reason
+   * of its own (`reasons` in `native.config.ts`). Without one there, iOS ends the app as it asks.
+   */
+  readonly iphoneAsks?: { readonly key: string; readonly otherwise: string };
   /** The names of others that it is built on. An app that uses it has those too, whatever its `leaveOut` says. */
   readonly needs?: readonly string[];
   /** The Android apps it talks to. Android hides from an app every other that it does not name. */

@@ -6,5 +6,6 @@ export const share: NativeApi = {
   usedAs: { members: ['share', 'canShare'] },
   install: 'installShare',
   javaClass: 'ShareApi',
+  swiftClass: 'ShareApi',
   permissions: [],
 };

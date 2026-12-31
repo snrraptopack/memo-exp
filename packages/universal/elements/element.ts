@@ -22,6 +22,8 @@ export interface NativeElement {
   readonly debugNeeds?: readonly string[];
   /** The classes in its `android/` that register it with Lynx. */
   readonly behaviors: readonly string[];
+  /** Whether the iPhone lacks it still. */
+  readonly notOnIphone?: true;
 }
 
 /** An element in a compiled template: `["svg", ["class", "icon"], …]`. */

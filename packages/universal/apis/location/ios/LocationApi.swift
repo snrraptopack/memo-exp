@@ -20,6 +20,17 @@ final class LocationApi: NSObject, NativeApi, CLLocationManagerDelegate {
         self.screen = screen
         super.init()
         asker.delegate = self
+        // For `PermissionsApi`.
+        screen.placeState = Self.state
+    }
+
+    /** Whether the person allows it, as `AppScreen.placeState` says. It is `denied` too while location is off for the whole iPhone. */
+    private static func state() -> String {
+        switch CLLocationManager().authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse: return "granted"
+        case .notDetermined: return "prompt"
+        default: return "denied"
+        }
     }
 
     func call(_ method: String, _ value: Any?, _ answer: Answer) {
@@ -51,7 +62,7 @@ final class LocationApi: NSObject, NativeApi, CLLocationManagerDelegate {
     // ---- Asking the person -----------------------------------------------------------------
 
     private func whenAllowed(_ answer: Answer, turnedOff: (() -> Void)? = nil, use: @escaping () -> Void) {
-        switch AppScreen.placeState() {
+        switch Self.state() {
         case "granted":
             use()
         case "prompt":
@@ -184,7 +195,7 @@ final class LocationApi: NSObject, NativeApi, CLLocationManagerDelegate {
         }
 
         func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-            if AppScreen.placeState() == "granted" {
+            if LocationApi.state() == "granted" {
                 manager.startUpdatingLocation()
             } else {
                 sayOff()

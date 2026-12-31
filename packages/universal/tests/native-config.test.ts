@@ -180,7 +180,7 @@ it('takes a reason for a plugin, and refuses one for something the finished app 
   const settings = check({ reasons: { contacts: 'To find the people you know.', location: 'To show what is near.' } });
   expect(() => checkReasons(settings, ['contacts'])).not.toThrow();
   expect(() => checkReasons(settings, ['torch'])).toThrow(
-    'auwla: native.config.ts: `reasons` names "contacts", which asks the person for nothing. There are: location, notification, torch.',
+    'auwla: native.config.ts: `reasons` names "contacts", which asks the person for nothing. There are: location, notification, files, unlock, torch.',
   );
   // One of our own that asks nobody. Refused here since a plugin may have its name: `contacts` is one of ours too.
   expect(() => checkReasons(check({ reasons: { vibrate: 'To buzz.' } }), [])).toThrow('`reasons` names "vibrate", which asks the person for nothing.');

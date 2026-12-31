@@ -12,5 +12,6 @@ export const pictures: NativeApi = {
   },
   install: 'installPictures',
   javaClass: 'PicturesApi',
+  swiftClass: 'PicturesApi',
   permissions: [],
 };

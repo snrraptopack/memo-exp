@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { NATIVE_APIS } from '../apis/index.ts';
 import { CLASSES, type Compared, ELEMENTS, FEATURES, MESSAGES, START } from '../ios/compared.ts';
 
 const PACKAGE = join(import.meta.dir, '..');
@@ -53,6 +54,12 @@ describe('the iPhone app beside the Android app', () => {
     const made = readFileSync(join(APP, 'NativeApis.swift'), 'utf8').matchAll(/"([\w-]+)": (\w+)\.self/g);
 
     expect(Object.fromEntries([...made].map(([, name, type]) => [name!, `${type}.swift`]))).toEqual(
+      Object.fromEntries(Object.entries(FEATURES).flatMap(([name, entry]) => ('in' in entry ? [[name, entry.in]] : []))),
+    );
+  });
+
+  test('and `auwla ios` puts the same ones in an app', () => {
+    expect(Object.fromEntries(NATIVE_APIS.flatMap(({ name, swiftClass }) => (swiftClass === undefined ? [] : [[name, `${swiftClass}.swift`]])))).toEqual(
       Object.fromEntries(Object.entries(FEATURES).flatMap(([name, entry]) => ('in' in entry ? [[name, entry.in]] : []))),
     );
   });

@@ -6,5 +6,6 @@ export const battery: NativeApi = {
   usedAs: { members: ['getBattery'] },
   install: 'installBattery',
   javaClass: 'BatteryApi',
+  swiftClass: 'BatteryApi',
   permissions: [],
 };

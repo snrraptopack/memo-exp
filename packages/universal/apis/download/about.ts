@@ -7,5 +7,6 @@ export const download: NativeApi = {
   usedAs: { pattern: /\.download\s*=(?!=)|["'`]download["'`]\s*,/ },
   install: 'installDownload',
   javaClass: 'DownloadApi',
+  swiftClass: 'DownloadApi',
   permissions: [],
 };

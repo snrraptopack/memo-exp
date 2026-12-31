@@ -6,5 +6,6 @@ export const locales: NativeApi = {
   usedAs: { global: 'Intl', pattern: /[."'`]toLocale(?:Date|Time)?String\b/ },
   install: 'installLocales',
   javaClass: 'LocalesApi',
+  swiftClass: 'LocalesApi',
   permissions: [],
 };

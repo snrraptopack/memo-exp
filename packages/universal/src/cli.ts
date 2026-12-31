@@ -1,6 +1,6 @@
 /**
  * `auwla desktop` and `auwla phone`: an app built with `universal: true`, opened in a desktop
- * window or on a phone; and `auwla android`, the app as an Android app of its own (`android.ts`).
+ * window or on a phone; and `auwla android` and `auwla ios`, the app as one of its own (`android.ts`, `ios.ts`).
  * `@auwla/vite`'s command line hands these commands here
  * (`packages/vite/src/cli.ts`), with where the app is.
  *
@@ -25,6 +25,7 @@ import { DESKTOP_HOST } from './package-folders.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, startServer, type NativeCommandOptions } from './commands/run-app.ts';
 
 export { runAndroid, type AndroidOptions } from './android/android.ts';
+export { runIos } from './ios/ios.ts';
 export type { NativeCommandOptions } from './commands/run-app.ts';
 
 /** What `auwla phone` takes besides. */

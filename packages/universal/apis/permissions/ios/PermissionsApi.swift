@@ -2,7 +2,10 @@ import UIKit
 
 /** What the person allows the app, without asking them, for `navigator.permissions` (`apis/permissions/page.ts`). */
 final class PermissionsApi: NativeApi {
+    private let screen: AppScreen
+
     init(screen: AppScreen) {
+        self.screen = screen
         // The page asks again after those it follows.
         screen.onAnswered { [weak screen] in screen?.tell("permissions") }
     }
@@ -25,7 +28,7 @@ final class PermissionsApi: NativeApi {
     private func tellState(of name: String, _ answer: Answer) {
         switch name {
         case "geolocation":
-            answer.give(AppScreen.placeState())
+            answer.give(screen.placeState())
         case "notifications":
             AppScreen.noticeState { answer.give($0) }
         default:

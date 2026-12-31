@@ -137,7 +137,7 @@ jobs:
         id: lynx
         if: steps.app.outputs.cache-hit != 'true'
         with:
-          path: ~/lynx-packages
+          path: ~/Library/Caches/auwla/swift-packages
           key: lynx-${{ env.LYNX }}
 
       - name: Build the app, without a page
@@ -149,13 +149,13 @@ jobs:
           mkdir -p Page
           /tmp/xcodegen/bin/xcodegen generate --quiet
           xcodebuild build-for-testing -project Host.xcodeproj -scheme Host -derivedDataPath build \
-            -destination "id=$PHONE" -clonedSourcePackagesDirPath ~/lynx-packages \
+            -destination "id=$PHONE" -clonedSourcePackagesDirPath ~/Library/Caches/auwla/swift-packages \
             | grep -E "(error|warning): |BUILD|TEST BUILD|Undefined|ld: " | sort -u
 
       - uses: actions/cache/save@v4
         if: always() && steps.app.outputs.cache-hit != 'true' && steps.lynx.outputs.cache-hit != 'true'
         with:
-          path: ~/lynx-packages
+          path: ~/Library/Caches/auwla/swift-packages
           key: lynx-${{ env.LYNX }}
       - uses: actions/cache/save@v4
         if: steps.app.outputs.cache-hit != 'true'
@@ -237,4 +237,69 @@ jobs:
         with:
           name: look
           path: packages/universal/ios/build/pictures
+          if-no-files-found: ignore
+
+  # `auwla ios` on an app of its own project, as a developer runs it on their Mac: one that uses little and has no server, and one
+  # with a server, which stays until it is stopped.
+  command:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Name the version of Lynx
+        run: |
+          echo "LYNX=$(sed -n 's/ *exactVersion: *//p' packages/universal/ios/project.yml)" >> "$GITHUB_ENV"
+      # The other machine keeps it.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/auwla/swift-packages
+          key: lynx-${{ env.LYNX }}
+
+      - name: An app without a server
+        working-directory: examples/_ride
+        run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
+          node ../../packages/vite/dist/cli.js ios
+          sleep 10
+          xcrun simctl io booted screenshot "$RUNNER_TEMP/pictures/ride.png"
+
+      - name: An app with a server
+        if: ${{ !cancelled() }}
+        working-directory: examples/banter
+        run: |
+          log="$RUNNER_TEMP/pictures/banter.txt"
+          mkdir -p "$RUNNER_TEMP/pictures"
+          node ../../packages/vite/dist/cli.js ios --port 5299 > "$log" 2>&1 &
+          command=$!
+          for _ in $(seq 180); do
+            grep -q "The app is open in the simulator" "$log" && break
+            kill -0 "$command" 2> /dev/null || break
+            sleep 5
+          done
+          sleep 10
+          xcrun simctl io booted screenshot "$RUNNER_TEMP/pictures/banter.png"
+          cat "$log"
+          grep -q "It is on this Mac's server: http://localhost:5299/" "$log"
+          curl --silent --show-error --output /dev/null http://localhost:5299/
+          kill -INT "$command"
+          wait "$command" || true
+          # Nothing of it stays.
+          if curl --silent --output /dev/null http://localhost:5299/; then
+            echo "The server is still there."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: command
+          path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore

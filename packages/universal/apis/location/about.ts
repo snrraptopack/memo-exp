@@ -6,6 +6,7 @@ export const location: NativeApi = {
   usedAs: { members: ['geolocation'] },
   install: 'installGeolocation',
   javaClass: 'LocationApi',
+  swiftClass: 'LocationApi',
   permissions: ['ACCESS_COARSE_LOCATION'],
   permissionsWhen: [{
     name: 'ACCESS_FINE_LOCATION',
@@ -13,4 +14,5 @@ export const location: NativeApi = {
     pattern: /(?<![.\w$])enableHighAccuracy["'`]?\s*(?::(?!\s*(?:false\b|!1))|[,}])|enableHighAccuracy["'`]?\s*\]?\s*=(?!=|\s*(?:false\b|!1))/,
   }],
   asks: true,
+  iphoneAsks: { key: 'NSLocationWhenInUseUsageDescription', otherwise: 'To show what is near you.' },
 };

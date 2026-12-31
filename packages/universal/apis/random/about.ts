@@ -6,5 +6,6 @@ export const random: NativeApi = {
   usedAs: { global: 'crypto' },
   install: 'installRandom',
   javaClass: 'RandomApi',
+  swiftClass: 'RandomApi',
   permissions: [],
 };

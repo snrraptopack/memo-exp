@@ -13,8 +13,9 @@ import { appName } from '../commands/run-app.ts';
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'links', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'android']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'links', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'android', 'ios']);
 const ANDROID_SETTINGS = new Set(['versionCode', 'permissions']);
+const IOS_SETTINGS = new Set(['team']);
 const SERVER_SETTINGS = new Set(['development', 'release']);
 
 /** The most a part of a version may be, so each has three digits of the version code to itself. */
@@ -64,6 +65,8 @@ export interface NativeSettings {
   readonly plugins: readonly string[];
   /** The Android permissions the developer has allowed, without `android.permission.`. */
   readonly androidPermissions: readonly string[];
+  /** The team of the Apple account that signs the iPhone app. */
+  readonly appleTeam: string | undefined;
   /** Why the app wants what the person has to allow, by the API's name. */
   readonly reasons: Readonly<Record<string, string>>;
 }
@@ -111,6 +114,16 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     if (!ANDROID_SETTINGS.has(name)) {
       refuse(`there is no setting called "android.${name}". There are: ${[...ANDROID_SETTINGS].join(', ')}.`);
     }
+  }
+
+  for (const name of Object.keys(config.ios ?? {})) {
+    if (!IOS_SETTINGS.has(name)) {
+      refuse(`there is no setting called "ios.${name}". There are: ${[...IOS_SETTINGS].join(', ')}.`);
+    }
+  }
+  const appleTeam = config.ios?.team;
+  if (appleTeam !== undefined && !/^[A-Z0-9]{10}$/.test(appleTeam)) {
+    refuse('`ios.team` must be the Team ID of your Apple developer account, ten letters and digits, such as "A1B2C3D4E5". It is under Membership details at developer.apple.com/account.');
   }
 
   const { name, id, version = '1.0.0', background = '#ffffff', edgeToEdge = false, keepData = true, leaveOut = [], plugins = [], reasons = {} } = config;
@@ -196,13 +209,15 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     leaveOut,
     plugins,
     androidPermissions: [...new Set(androidPermissions.map((name) => name.replace(/^android\.permission\./, '')))],
+    appleTeam,
     reasons: reasons as Readonly<Record<string, string>>,
   };
 }
 
 /** Refuse a reason for something the app has not: its name is misspelled. `plugins` are the names of those the app uses. */
 export function checkReasons({ file, reasons }: NativeSettings, plugins: readonly string[]): void {
-  const known = [...NATIVE_APIS.filter((api) => api.asks === true).map((api) => api.name), ...plugins];
+  // On either phone, as one file is for both.
+  const known = [...NATIVE_APIS.filter((api) => api.asks === true || api.iphoneAsks !== undefined).map((api) => api.name), ...plugins];
   const unknown = Object.keys(reasons).find((name) => !known.includes(name));
   if (unknown !== undefined) {
     throw new Error(`auwla: ${file ?? 'native.config.ts'}: \`reasons\` names "${unknown}", which asks the person for nothing. There are: ${known.join(', ')}.`);

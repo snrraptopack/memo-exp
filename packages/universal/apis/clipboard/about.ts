@@ -6,5 +6,6 @@ export const clipboard: NativeApi = {
   usedAs: { members: ['clipboard'] },
   install: 'installClipboard',
   javaClass: 'ClipboardApi',
+  swiftClass: 'ClipboardApi',
   permissions: [],
 };

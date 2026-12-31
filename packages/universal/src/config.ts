@@ -22,7 +22,7 @@
 
 /** Which server the app talks to, by how it is built. */
 export interface NativeServers {
-  /** For `auwla desktop`, `phone` and `android`. Left out, they start the app's server on this PC and use that. */
+  /** For `auwla desktop`, `phone`, `android` and `ios`. Left out, they start the app's server on this PC and use that. */
   readonly development?: string;
   /** For `auwla android --release`. */
   readonly release?: string;
@@ -102,12 +102,15 @@ export interface NativeConfig {
    *
    *     reasons: { location: 'To show the bikes near you.' }
    *
-   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question. A plugin's is by the
-   * plugin's name: `{ contacts: 'To find your friends.' }`.
+   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question, and has two of its own:
+   * `files` for the camera (`takePhoto`), and `unlock` for Face ID. A plugin's is by the plugin's name:
+   * `{ contacts: 'To find your friends.' }`.
    */
   readonly reasons?: {
     readonly location?: string;
     readonly notification?: string;
+    readonly files?: string;
+    readonly unlock?: string;
     readonly [plugin: string]: string | undefined;
   };
   /** What only Android asks for. */
@@ -123,6 +126,14 @@ export interface NativeConfig {
      * own APIs need goes in by itself, except for `FOREGROUND_SERVICE_LOCATION`: the place while the app is hidden.
      */
     readonly permissions?: readonly string[];
+  };
+  /** What only an iPhone asks for. */
+  readonly ios?: {
+    /**
+     * The Team ID of your Apple developer account, `A1B2C3D4E5`, which is under Membership details at
+     * developer.apple.com/account. Xcode signs the app with it for a real iPhone. The simulator needs none.
+     */
+    readonly team?: string;
   };
 }
 

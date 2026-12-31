@@ -39,7 +39,8 @@ import { checkSensitive, permissionLines, type NeededPermission } from '../build
 import { platformFingerprint, pluginLine, type NativePlugin } from '../build/native-plugins.ts';
 import { checkReasons, readNativeConfig, type NativeSettings } from '../build/native-config.ts';
 import { ANDROID_FOLDER, APIS_FOLDER, ELEMENTS_FOLDER } from '../package-folders.ts';
-import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, type NativeCommandOptions } from '../commands/run-app.ts';
+import { idOf, keepClear, NO_ROOM, type ClearSettings } from '../commands/phone-app.ts';
+import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, untilStopped, type NativeCommandOptions } from '../commands/run-app.ts';
 
 /** What `auwla android` takes besides. */
 export interface AndroidOptions extends NativeCommandOptions {
@@ -123,20 +124,6 @@ export async function runAndroid(asked: AndroidOptions): Promise<number> {
   return await openOnPhone({ adb: join(sdk, 'platform-tools', executable('adb')), apk, id, options, port, servedHere });
 }
 
-/** What to say of an app that asks for the whole screen and does not leave room for the bars. */
-const NO_ROOM = [
-  'Your app has `edgeToEdge: true`, but its styles never leave room for the clock and the battery, so the page stays below them.',
-  'To fill the whole screen, add this to what is at the top of your pages: `padding-top: env(safe-area-inset-top)`.',
-].join('\n');
-
-/**
- * The settings, with the page kept between the phone's bars when it would run under them unprepared: the app asks for
- * the whole screen (`edgeToEdge`), and no style of it leaves room at the top.
- */
-export function keepClear(settings: NativeSettings, { leavesRoom }: Pick<NativeBuild, 'leavesRoom'>): NativeSettings & { readonly leftNoRoom?: true } {
-  return settings.edgeToEdge && !leavesRoom ? { ...settings, edgeToEdge: false, leftNoRoom: true } : settings;
-}
-
 /** How the app's bundle is built for its Android app, on the server at `serverURL`. */
 function bundleOptions(options: AndroidOptions, settings: NativeSettings, serverURL: string | undefined): NativeBuildOptions {
   return {
@@ -159,7 +146,7 @@ function bundleOptions(options: AndroidOptions, settings: NativeSettings, server
  */
 async function buildAndroidApp({ options, settings, built, java, sdk, signing, watchPort }: {
   readonly options: AndroidOptions;
-  readonly settings: ReturnType<typeof keepClear>;
+  readonly settings: ClearSettings;
   readonly built: NativeBuild;
   readonly java: Java;
   readonly sdk: string;
@@ -211,11 +198,6 @@ function keepApk(root: string, outputs: string): string {
   mkdirSync(join(root, 'dist'), { recursive: true });
   copyFileSync(join(outputs, 'apk', 'debug', 'app-debug.apk'), apk);
   return apk;
-}
-
-/** The app's id on the phone: its own, or one made of its name. */
-function idOf(root: string, settings: NativeSettings): string {
-  return settings.id ?? applicationId(appName(root));
 }
 
 /** What a release needs of the app itself: an id of its own, and a server people can reach. */
@@ -387,10 +369,7 @@ async function openOnPhone({ adb, apk, id, options, port, servedHere }: {
     'Keep the cable in: the phone reaches the server through it. Press Ctrl+C to stop.',
     '',
   ].join('\n'));
-  return await new Promise<number>((resolve) => {
-    process.once('SIGINT', () => resolve(0));
-    process.once('SIGTERM', () => resolve(0));
-  }).finally(() => server.stop());
+  return await untilStopped(server);
 }
 
 // ---- Showing each change as it is saved ---------------------------------------------------
@@ -614,7 +593,7 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], permissio
   }
 
   writeFileSync(join(project, 'auwla.properties'), properties({
-    applicationId: settings.id ?? applicationId(appName(root)),
+    applicationId: idOf(root, settings),
     appName: androidText(settings.name),
     versionCode: String(settings.versionCode),
     versionName: settings.version,
@@ -777,15 +756,6 @@ function writeIcon(resources: string, icon: string): void {
 /** Text as an Android string resource holds it, where a quote, `@` and `?` mean something. */
 function androidText(text: string): string {
   return text.replace(/[\\'"]/g, (character) => `\\${character}`).replace(/^[@?]/, (character) => `\\${character}`);
-}
-
-/**
- * The app's id on the phone, which names one app among all others: `dev.auwla.app.<name>`. Each
- * part of an id is lowercase letters, digits and `_`, and starts with a letter.
- */
-export function applicationId(name: string): string {
-  const plain = name.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-  return `dev.auwla.app.${/^[a-z]/.test(plain) ? plain : `app_${plain}`}`;
 }
 
 /**

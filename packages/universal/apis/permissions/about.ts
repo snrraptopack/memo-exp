@@ -7,6 +7,7 @@ export const permissions: NativeApi = {
   usedAs: { members: ['permissions'], text: '[auwla-permissions]' },
   install: 'installPermissions',
   javaClass: 'PermissionsApi',
+  swiftClass: 'PermissionsApi',
   // It only tells of those the app has for something else.
   permissions: [],
 };

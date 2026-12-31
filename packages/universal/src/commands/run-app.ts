@@ -107,6 +107,18 @@ export async function startServer(
   };
 }
 
+/** Leave the server running until Ctrl+C. */
+export async function untilStopped(server: StartedServer): Promise<number> {
+  try {
+    return await new Promise<number>((resolve) => {
+      process.once('SIGINT', () => resolve(0));
+      process.once('SIGTERM', () => resolve(0));
+    });
+  } finally {
+    server.stop();
+  }
+}
+
 /** Whether a program on this PC listens on `port`. */
 function isInUse(port: number): Promise<boolean> {
   return new Promise((resolve) => {

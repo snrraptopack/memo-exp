@@ -1,4 +1,3 @@
-import CoreLocation
 import UIKit
 import UserNotifications
 
@@ -71,15 +70,10 @@ final class AppScreen {
 
     /**
      * Whether the app may know where the iPhone is, as the web says it: `granted`, `denied`, or `prompt` while asking shows the
-     * person a question. It is `denied` too while they have location turned off for the whole iPhone.
+     * person a question. `LocationApi` gives this. An app without that one must not name Apple's class for it anywhere: the
+     * App Store takes that for a use of the place, and sends back an app that has no reason for it.
      */
-    static func placeState() -> String {
-        switch CLLocationManager().authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse: return "granted"
-        case .notDetermined: return "prompt"
-        default: return "denied"
-        }
-    }
+    var placeState: () -> String = { "prompt" }
 
     /** Whether it may show notifications, likewise. `then` is called on another thread. */
     static func noticeState(_ then: @escaping (String) -> Void) {
