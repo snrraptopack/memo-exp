@@ -2,7 +2,8 @@
  * An app's own iPhone project, in `.auwla/ios/`:
  *
  *     <name>.xcodeproj/   what Xcode opens (`xcode-project.ts`)
- *     App/                the app around the page: this package's `ios/App/`, with the native APIs the app uses in `App/Apis/`
+ *     App/                the app around the page: this package's `ios/App/`, with the native APIs the app uses in `App/Apis/`,
+ *                         and the elements with an iPhone's side of their own (`elements/<name>/ios/`) in `App/Elements/`
  *     Page/               the page, `app.bundle`, and what the app around it reads of `native.config.ts`, `app.json`
  *     Assets.xcassets/    the icon, and the color behind the page
  *     Info.plist          the app's name, version, and why it asks the person for what it asks
@@ -13,7 +14,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { NativeApi } from '../../apis/index.ts';
-import { APIS_FOLDER, IOS_APP_FOLDER, IOS_ICON } from '../package-folders.ts';
+import { APIS_FOLDER, ELEMENTS_FOLDER, IOS_APP_FOLDER, IOS_ICON } from '../package-folders.ts';
 import { appName } from '../commands/run-app.ts';
 import { idOf } from '../commands/phone-app.ts';
 import type { NativeSettings } from '../build/native-config.ts';
@@ -46,10 +47,19 @@ export function writeIosProject({ root, settings, bundle, apis }: {
   for (const path of filesIn(IOS_APP_FOLDER)) {
     files.set(`App/${path}`, readFileSync(join(IOS_APP_FOLDER, path)));
   }
-  for (const api of apis) {
-    const from = join(APIS_FOLDER, api.name, 'ios');
+  const add = (from: string, to: string) => {
     for (const path of filesIn(from)) {
-      files.set(`App/Apis/${path}`, readFileSync(join(from, path)));
+      files.set(`${to}/${path}`, readFileSync(join(from, path)));
+    }
+  };
+  for (const api of apis) {
+    add(join(APIS_FOLDER, api.name, 'ios'), 'App/Apis');
+  }
+  // All of them, as `App/Elements/Elements.m` tells Lynx of each.
+  for (const element of readdirSync(ELEMENTS_FOLDER)) {
+    const from = join(ELEMENTS_FOLDER, element, 'ios');
+    if (existsSync(from)) {
+      add(from, 'App/Elements');
     }
   }
   files.set('App/NativeApis.swift', nativeApis(apis));

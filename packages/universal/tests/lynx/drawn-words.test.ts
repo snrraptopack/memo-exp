@@ -1,12 +1,12 @@
 /**
- * Words and pictures in an `<svg>` on the desktop, whose Lynx shows neither as they are (`elements/svg/words.ts`, `pictures.ts`).
+ * Words and pictures in an `<svg>` on the desktop, whose Lynx shows neither as they are (`elements/svg/desktop-words.ts`, `pictures.ts`).
  * Every letter here is a box, half as wide as it is high, and every picture is 200 by 100 pixels.
  */
 import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 import { stubGlobal } from '../../../../test-support/helpers';
 import { drawn, endPage, html, nativeText, shape, startPage, styled, type FakeElement, type Node } from './drawn-page';
 import { connectHostCalls, type HostAnswer, type HostCall } from '../../lynx/host/host-calls';
-import '../../elements/svg/words';
+import '../../elements/svg/desktop-words';
 import '../../elements/svg/pictures';
 
 let calls: HostCall[] = [];

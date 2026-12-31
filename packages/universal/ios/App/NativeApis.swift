@@ -1,6 +1,8 @@
 /**
- * The native APIs this app has, by the name the page calls each by. The page has only those its app uses, whatever is here.
- * A tool that builds an app for a store will write this file anew with those, as `auwla android` does for Android.
+ * The native APIs this app has, by the name the page calls each by. `auwla ios` writes this file anew for each app, with the ones
+ * it uses (`src/ios/ios-project.ts`), as `auwla android` does with `NativeApis.java`.
+ *
+ * Here it has all of them, for this repository's own test app: that is built once, and then each example's page is put into it.
  */
 enum NativeApis {
     static let all: [String: NativeApi.Type] = [

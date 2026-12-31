@@ -149,10 +149,10 @@ Lynx has no `<canvas>`. Ours is in [elements/canvas/](../packages/universal/elem
   (`Canvas.paint`), so the order stays that of the calls. An app that reads meanwhile gets a copy with all but what is really missing
   (`Canvas.readable`). Until 2026-12-31 it got nothing of what was painted after the first word.
 - **A phone** draws with its own canvas: Android with its `Canvas`, the iPhone with Core Graphics. One hidden element, the workshop ([phone-board.ts](../packages/universal/elements/canvas/phone-board.ts),
-  [CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java), [Canvas.m](../packages/universal/ios/App/Elements/Canvas.m)), draws and reads for every canvas of the page by its name, also for one that is on no page. It
+  [CanvasUI.java](../packages/universal/elements/canvas/android/CanvasUI.java), [Canvas.m](../packages/universal/elements/canvas/ios/Canvas.m)), draws and reads for every canvas of the page by its name, also for one that is on no page. It
   gets only what is new since the last flush, as lines of text. Reading pixels, measuring words and `toDataURL()` are answered at once.
   Core Graphics counts upwards from the bottom, so its canvas is turned over first, and pictures and letters once more
-  ([CanvasPicture.m](../packages/universal/ios/App/Elements/CanvasPicture.m)). `examples/_device` has a page that paints one of everything and
+  ([CanvasPicture.m](../packages/universal/elements/canvas/ios/CanvasPicture.m)). `examples/_device` has a page that paints one of everything and
   reads it back; it says the same in a browser, on the desktop and on both phones, or which painting differs.
 - **The desktop's Lynx takes no element of ours**, so there a canvas is an `<svg>` with all that was painted
   ([sheet.ts](../packages/universal/elements/canvas/sheet.ts)). What lies under a box that covers it is dropped. All of it becomes one
@@ -230,11 +230,17 @@ the answer over as it should. The answers of `boundingClientRect` and the like c
   transform, and so does an app's own `<svg>` ([pictures.ts](../packages/universal/elements/svg/pictures.ts)), which asks the host for the size of the file.
   A phone's Lynx places one itself. There the page ([phone-pictures.ts](../packages/universal/elements/svg/phone-pictures.ts)) names the app's server
   in the address, cuts one that fills its box (`slice`), and puts the shapes of an SVG file in its place. On an iPhone, our element loads it
-  (`ios/App/Elements/Drawing.m`).
-- `<text>` is not drawn. An app's own `<svg>` has its words written as the outlines of their letters, as a canvas has
+  ([Drawing.m](../packages/universal/elements/svg/ios/Drawing.m)).
+- `<text>` is not drawn on the desktop. An app's own `<svg>` has its words written as the outlines of their letters, as a canvas has
   ([words.ts](../packages/universal/elements/svg/words.ts)). Their font may come from any element around the drawing, and Lynx tells nobody what it is. So an app
-  with such words has the rules for fonts in its notes too (`hasWords`, [css-drawings.ts](../packages/universal/src/css/css-drawings.ts)). Both files are only in a
-  desktop's bundle, and go over the finished text of a drawing (`rewriteDrawingsBy`, [redraw.ts](../packages/universal/elements/svg/redraw.ts)).
+  with such words has the rules for fonts in its notes too (`hasWords`, [css-drawings.ts](../packages/universal/src/css/css-drawings.ts)). What goes over
+  the finished text of a drawing says so itself (`rewriteDrawingsBy`, [redraw.ts](../packages/universal/elements/svg/redraw.ts)), and a build takes the
+  desktop's files or a phone's, never both.
+- **A phone's `<text>`** is Lynx's as long as it says nothing but its size and color. Lynx draws every other in the phone's usual font too: no bold,
+  no italic, no font of the app's, and a `<tspan>` counts for nothing. Those become outlines there as well
+  ([phone-words.ts](../packages/universal/elements/svg/phone-words.ts)), which the phone makes of its own letters
+  ([Letters.java](../packages/universal/android/app/src/main/java/dev/auwla/host/Letters.java), [Letters.m](../packages/universal/ios/App/Elements/Letters.m)).
+  A text with an emoji, which has no outline, stays Lynx's.
 - A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, and `mix-blend-mode` do nothing.
 
 WebGL has [a page of its own](./webgl.md).

@@ -9,8 +9,11 @@ import android.view.View;
 import com.caverock.androidsvg.RenderOptions;
 import com.caverock.androidsvg.SVG;
 import com.caverock.androidsvg.SVGParseException;
+import com.lynx.react.bridge.Callback;
+import com.lynx.react.bridge.ReadableMap;
 import com.lynx.react.bridge.mapbuffer.MapBuffer;
 import com.lynx.tasm.behavior.LynxContext;
+import com.lynx.tasm.behavior.LynxUIMethod;
 import com.lynx.tasm.behavior.PropertyIDConstants;
 import com.lynx.tasm.behavior.StylesDiffMap;
 import com.lynx.tasm.behavior.ui.LynxUI;
@@ -23,8 +26,10 @@ import java.util.Locale;
  * Lynx draws an `<svg>` with a native library, `libserval_svg.so`, which it has for the processors of phones
  * and not for a PC's (`x86_64`). There every icon stayed empty. So on such a processor the same drawing is made
  * with AndroidSVG, which is Java alone. A phone always has Lynx's own.
+ *
+ * The class is public because Lynx calls its method by the name.
  */
-final class EmulatorSvg extends LynxUI<EmulatorSvg.Drawing> {
+public final class EmulatorSvg extends LynxUI<EmulatorSvg.Drawing> {
 
     private EmulatorSvg(LynxContext context) {
         super(context);
@@ -43,6 +48,12 @@ final class EmulatorSvg extends LynxUI<EmulatorSvg.Drawing> {
     @Override
     protected Drawing createView(Context context) {
         return new Drawing(context);
+    }
+
+    /** As the phone's own answers it (`SvgBehavior`). Lynx calls it by its name. */
+    @LynxUIMethod
+    public void auwlaWords(ReadableMap question, Callback answer) {
+        answer.invoke(0, Letters.outlines(getLynxContext(), question));
     }
 
     /** Take the two things a drawing is made of: its text, and the CSS `color` that `currentColor` means. */

@@ -47,7 +47,17 @@ describe('the iPhone app beside the Android app', () => {
     const names = readdirSync(all).filter((name) => existsSync(join(all, name, 'android')));
 
     expect(Object.keys(list).sort()).toEqual(names.sort());
-    expect(lost(list, (name) => (folder === 'apis' ? join(all, name, 'ios') : APP))).toEqual([]);
+    expect(lost(list, (name) => join(all, name, 'ios'))).toEqual([]);
+  });
+
+  test('what belongs to one element is in its folder, on the iPhone as on Android', () => {
+    // `App/Elements/` is for what several of them share. The app's own parts have no folder in `elements/`.
+    const shared = readdirSync(join(APP, 'Elements')).filter((name) => name.endsWith('.m')).map((name) => basename(name, '.m'));
+    const elements = join(PACKAGE, 'elements');
+    const own = readdirSync(elements).filter((name) => existsSync(join(elements, name, 'ios')));
+
+    expect(shared.sort()).toEqual(['Elements', 'Fields', 'Letters', 'PictureStore', 'Spoken', 'TouchAction', 'Words']);
+    expect(own.sort()).toEqual(Object.entries(ELEMENTS).flatMap(([name, entry]) => ('in' in entry ? [name] : [])).sort());
   });
 
   test('each phone feature that the iPhone has is among those its app is made with', () => {

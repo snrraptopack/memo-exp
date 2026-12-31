@@ -1,32 +1,49 @@
 /**
- * `<text>` in an `<svg>`, on the desktop: the labels of a chart.
+ * `<text>` in an `<svg>`: the labels of a chart.
  *
  *     <text x="50%" y="20" text-anchor="middle">Monday <tspan font-weight="700">12</tspan></text>
  *
- * Lynx's desktop shows no words in a drawing. So they are written as paths, the outlines of their letters, as on a canvas
- * there (`../canvas/words.ts`). A drawing whose letters are not here yet is shown without its words first, and drawn again
- * once they are. A phone's Lynx draws words itself.
+ * Lynx's desktop shows no words in a drawing, and a phone's knows one font and no more of their look than its size. So they are
+ * written as paths, the outlines of their letters. This lays them out. Where the outlines come from is in `desktop-words.ts`
+ * and `phone-words.ts`.
  *
  * Not there: `<textPath>`, `rotate`, `textLength`, and more than one number in an `x`, `y`, `dx` or `dy`.
  *
- * Only a desktop's page has this file, and only of an app with such words (`src/build/native-build.ts`).
- *
  * https://www.w3.org/TR/SVG2/text.html
  */
-import { isPhone } from '../../lynx/platform';
-import { fontPending, outlinesOf } from '../canvas/words';
+import type { NativeNode } from '../../lynx/tree/native-tree';
 import type { Font } from '../canvas/paint';
-import { short, stepsThrough, written, type Step } from '../canvas/path';
+import { short } from '../canvas/path';
 import { drawingSize } from './placing';
-import { rewriteDrawingsBy } from './redraw';
 import { attributesIn, plainWords, tagPattern, writtenAttributes } from './written-tags';
 
 /** How words look, which an element hands on to those in it. */
-interface Look {
+export interface Look {
   readonly font: Font;
   readonly spacing: number;
   readonly anchor: string;
   readonly baseline: string;
+}
+
+/** Some words as one path, `M 0 0 L 10 0 Z`, from 0, 0 on, on the line that they stand on. */
+export interface Outline {
+  readonly width: number;
+  /** How far the font goes up and down from that line, as parts of its size. */
+  readonly reach: readonly [up: number, down: number];
+  readonly path: string;
+}
+
+/** Where outlines come from. */
+export interface Outlines {
+  /** Undefined while they are not here, and null for words that have none. */
+  of(words: string, font: Font, drawing: NativeNode): Outline | null | undefined;
+  /** What to wait for, for those that are not here. */
+  pending(words: string, font: Font, drawing: NativeNode): Promise<void> | undefined;
+  /**
+   * Whether a `<text>` has to have them. One that need not, or that has none yet or never, is left to Lynx as it is. Without
+   * this Lynx shows no words, and all have to.
+   */
+  readonly isNeeded?: (look: Look, attributes: ReadonlyMap<string, string>, inside: string) => boolean;
 }
 
 /** What nothing says otherwise. */
@@ -101,7 +118,7 @@ function below(baseline: string, size: number, [up, down]: readonly [number, num
 
 /** Some words as they are painted, from the beginning of their line on. */
 interface Piece {
-  readonly steps: readonly Step[];
+  readonly path: string;
   readonly x: number;
   readonly y: number;
   readonly paint: string;
@@ -110,6 +127,8 @@ interface Piece {
 /** One `<text>`: its words, laid out one after the other. */
 class Line {
   readonly pending: Promise<void>[] = [];
+  /** Whether some of its words have no outlines. */
+  hasOthers = false;
   private readonly paths: string[] = [];
   /** What stands together since the last `x` or `y`, which `text-anchor` moves as one. */
   private pieces: Piece[] = [];
@@ -121,7 +140,7 @@ class Line {
   /** How wide the space at the end is, which counts for nothing where nothing follows. Undefined after a letter. */
   private space: number | undefined = 0;
 
-  constructor(private readonly size: Size) {}
+  constructor(private readonly size: Size, private readonly outlines: Outlines, private readonly drawing: NativeNode) {}
 
   /** An element begins, which may say where its words stand. */
   place(attributes: ReadonlyMap<string, string>, { font }: Look): void {
@@ -150,26 +169,34 @@ class Line {
     }
     const paints = writtenAttributes(paint);
     for (const part of spacing === 0 ? [words] : words) {
-      const outlines = outlinesOf(part, font);
-      if (outlines === undefined) {
-        const pending = fontPending(font, part);
-        if (pending !== undefined) {
-          this.pending.push(pending);
-        }
-        continue;
+      const outline = this.outlineOf(part, font);
+      if (outline !== undefined) {
+        this.pieces.push({ path: outline.path, x: this.wide, y: this.y + below(look.baseline, font.size, outline.reach), paint: paints });
+        this.wide += outline.width + spacing;
       }
-      this.pieces.push({ steps: outlines.steps, x: this.wide, y: this.y + below(look.baseline, font.size, outlines.reach), paint: paints });
-      this.wide += outlines.width + spacing;
     }
-    this.space = words.endsWith(' ') ? (outlinesOf(' ', font)?.width ?? 0) + spacing : undefined;
+    this.space = words.endsWith(' ') ? (this.outlineOf(' ', font)?.width ?? 0) + spacing : undefined;
+  }
+
+  private outlineOf(words: string, font: Font): Outline | undefined {
+    const outline = this.outlines.of(words, font, this.drawing);
+    if (outline === undefined) {
+      const pending = this.outlines.pending(words, font, this.drawing);
+      if (pending !== undefined) {
+        this.pending.push(pending);
+      }
+    } else if (outline === null) {
+      this.hasOthers = true;
+    }
+    return outline ?? undefined;
   }
 
   /** What stands together is complete. */
   private finish(): void {
     const before = this.anchor === 'middle' ? this.wide / 2 : this.anchor === 'end' ? this.wide : 0;
-    for (const { steps, x, y, paint } of this.pieces) {
-      if (steps.length > 0) {
-        this.paths.push(pathOf(steps, this.left + x - before, y, paint));
+    for (const { path, x, y, paint } of this.pieces) {
+      if (path !== '') {
+        this.paths.push(placedPath(path, this.left + x - before, y, paint));
       }
     }
     this.left += this.wide;
@@ -185,26 +212,29 @@ class Line {
   }
 }
 
-/** Paths as text. The same words have the same steps wherever they stand. */
-const known = new WeakMap<readonly Step[], string>();
-
-function pathOf(steps: readonly Step[], x: number, y: number, paint: string): string {
+function placedPath(path: string, x: number, y: number, paint: string): string {
   if (paint.includes('url(')) {
     // A gradient stays where it is, and would move with the path.
-    return `<path d="${written(stepsThrough([1, 0, 0, 1, x, y], steps))}"${paint}/>`;
+    const moved = path.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_whole, across: string, down: string) => `${short(Number(across) + x)} ${short(Number(down) + y)}`);
+    return `<path d="${moved}"${paint}/>`;
   }
-  let text = known.get(steps);
-  if (text === undefined) {
-    text = written(steps);
-    known.set(steps, text);
-  }
-  return `<path d="${text}"${paint} transform="matrix(1 0 0 1 ${short(x)} ${short(y)})"/>`;
+  return `<path d="${path}"${paint} transform="matrix(1 0 0 1 ${short(x)} ${short(y)})"/>`;
 }
 
-/** The words `inside` a `<text>`, as paths in a group with what is said of all of them. */
-function drawnWords(attributes: ReadonlyMap<string, string>, inside: string, around: Look, size: Size, after: (pending: Promise<unknown>) => void): string {
+/** A `<text>` in the drawing, `whole`, with what is `inside` it. */
+interface Written {
+  readonly whole: string;
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly inside: string;
+}
+
+/** Its words as paths, in a group with what is said of all of them. Or as Lynx draws them. */
+function drawnWords({ whole, attributes, inside }: Written, around: Look, drawing: NativeNode, after: After, outlines: Outlines): string {
   const look = lookOf(attributes, around);
-  const line = new Line(size);
+  if (outlines.isNeeded?.(look, attributes, inside) === false) {
+    return whole;
+  }
+  const line = new Line(drawingSize(drawing), outlines, drawing);
   const paintOf = (more: ReadonlyMap<string, string>, before: ReadonlyMap<string, string> = new Map()) => (
     new Map([...before, ...[...more].filter(([name]) => OF_PATHS.test(name))])
   );
@@ -221,9 +251,9 @@ function drawnWords(attributes: ReadonlyMap<string, string>, inside: string, aro
     }
   };
   for (let tag = tags.exec(inside); tag !== null; tag = tags.exec(inside)) {
-    const [whole, closes, name, said = '', isEmpty] = tag;
+    const [mark, closes, name, said = '', isEmpty] = tag;
     addUntil(tag.index);
-    from = tag.index + whole.length;
+    from = tag.index + mark.length;
     if (closes !== '') {
       if (open.length > 1) {
         open.pop();
@@ -242,9 +272,13 @@ function drawnWords(attributes: ReadonlyMap<string, string>, inside: string, aro
   addUntil(inside.length);
 
   const paths = line.end();
+  const isLynxs = outlines.isNeeded === undefined ? '' : whole;
+  if (line.hasOthers) {
+    return isLynxs;
+  }
   if (line.pending.length > 0) {
     after(Promise.all(line.pending));
-    return '';
+    return isLynxs;
   }
   const group = new Map([...attributes].filter(([name]) => !OF_WORDS.test(name) && !OF_PATHS.test(name)));
   return group.size === 0 ? paths : `<g${writtenAttributes(group)}>${paths}</g>`;
@@ -252,11 +286,11 @@ function drawnWords(attributes: ReadonlyMap<string, string>, inside: string, aro
 
 const END = '</text>';
 
-rewriteDrawingsBy('words in drawings', (text, drawing, after) => {
-  if (!text.includes('<text') || isPhone()) {
-    return text;
-  }
-  const size = drawingSize(drawing);
+/** Has the drawing drawn again once something is here. */
+type After = (pending: Promise<unknown>) => void;
+
+/** The `text` of a drawing with its words as paths. */
+export function withWords(text: string, drawing: NativeNode, after: After, outlines: Outlines): string {
   const open: Look[] = [FIRST];
   const tags = tagPattern();
   let drawn = '';
@@ -279,11 +313,11 @@ rewriteDrawingsBy('words in drawings', (text, drawing, after) => {
     drawn += text.slice(from, tag.index);
     const start = tag.index + whole.length;
     const end = isEmpty === '' ? text.indexOf(END, start) : -1;
-    if (end !== -1) {
-      drawn += drawnWords(attributes, text.slice(start, end), open.at(-1)!, size, after);
-    }
     from = end === -1 ? start : end + END.length;
+    if (end !== -1) {
+      drawn += drawnWords({ whole: text.slice(tag.index, from), attributes, inside: text.slice(start, end) }, open.at(-1)!, drawing, after, outlines);
+    }
     tags.lastIndex = from;
   }
   return drawn + text.slice(from);
-});
+}

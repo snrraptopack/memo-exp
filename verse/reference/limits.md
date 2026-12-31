@@ -69,7 +69,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 
 | Missing | Where | What to do instead |
 | --- | --- | --- |
-| `<video>`, `<audio>` and `<iframe>` | desktop | nothing is shown or heard; they work on Android |
+| `<video>`, `<audio>` and `<iframe>` | desktop | nothing is shown or heard; they work on Android and the iPhone |
 | The buttons that `controls` gives | both | [make your own](../writing/video-and-web-pages.md#a-film) |
 | A `mask-image` on a film, or on a box around one | Android | the film stays whole; lay a gradient in the page's color over it |
 | A film from the app's own files | Android | put it on the internet |
@@ -86,7 +86,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Emoji in colour on a canvas | desktop | they are drawn in the text's colour; put them in the page, over the canvas |
 | Arabic that joins, and pairs such as `AV` set closer, on a canvas | desktop | put the text in the page, over the canvas |
 | `.otf` fonts on a canvas | desktop | another font is used; take the `.ttf` |
-| `<textPath>`, `rotate`, `textLength`, and several numbers in the `x` or the `dy` of a `<text>` | desktop | the words of a `<textPath>` are not shown, and of several numbers the first counts; write a `<text>` or a `<tspan>` for each part |
+| `<textPath>`, `rotate`, `textLength`, and several numbers in the `x` or the `dy` of a `<text>` | both | the words of a `<textPath>` are not shown, and of several numbers the first counts; write a `<text>` or a `<tspan>` for each part |
 | Words and other files' pictures in an SVG that an `<img>` shows, `<img src="chart.svg">` | desktop | they are not shown; write the `<svg>` in the page |
 | `:hover` on a shape in an `<svg>` | both | it does not count; one on the `<svg>`, or on what it stands in, does |
 | A `<mask>` whose own shapes have a mask | desktop | the mask does nothing; draw it on a canvas |
@@ -149,7 +149,8 @@ The small ones first.
   (`lynx/styles/style-notes.ts`). Note `display`, `position` and `overflow` there, as is done for a few already, and answer from it in
   `lynx/window/computed-style.ts`. `IntersectionObserver` then knows what `overflow: hidden` cuts away.
 - **A pattern from a text.** Give the page a `RegExp` that spells out `\p{…}`, only when the app makes one with `u`. The lists are large.
-- **`<text>` in an `<svg>`.** A canvas draws letters as shapes there (`apis/letters/`). A `<text>` can become the same.
+- **`<textPath>`, `rotate` and `textLength`.** The words are outlines already (`elements/svg/words.ts`). For these, each letter has to be
+  asked for alone and placed by itself, along the path or turned.
 
 ## To find out first
 

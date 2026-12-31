@@ -64,6 +64,7 @@ navigator.share() ── host-call ──▶ serveHostCalls() ──▶ HostCall
   | `about.ts` | How the build finds that an app uses it, and what Android needs for it |
   | `page.ts` | The web's API, made of numbered calls ([host-calls.ts](../packages/universal/lynx/host/host-calls.ts)) |
   | `android/` | The class that answers them on a phone, with its resources and its part of the manifest |
+  | `ios/` | The class that answers them on an iPhone |
   | `desktop.js` | The desktop's answers, where a PC can do it |
   | `app.ts` | The module an app imports, where the web has no name for it: `pickFiles`, `unlock`, `openSettings` |
 

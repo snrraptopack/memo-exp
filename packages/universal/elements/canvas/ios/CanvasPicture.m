@@ -1,4 +1,5 @@
 #import "CanvasPicture.h"
+#import "Letters.h"
 #import "PictureStore.h"
 
 #import <CoreText/CoreText.h>
@@ -312,49 +313,6 @@ static void SetPen(CGContextRef on, NSString *pen) {
 
 // ---- Words -----------------------------------------------------------------------------------
 
-/** One line of words in `font`, in the colour that is set where it is drawn. The caller releases it. */
-static CTLineRef CreateLine(NSString *text, UIFont *font) {
-  NSDictionary *look = @{
-    (__bridge NSString *)kCTFontAttributeName : font,
-    (__bridge NSString *)kCTForegroundColorFromContextAttributeName : @YES,
-  };
-  NSAttributedString *words = [[NSAttributedString alloc] initWithString:text attributes:look];
-  return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)words);
-}
-
-static CTFontRef FontOf(CTRunRef run) {
-  return (__bridge CTFontRef)((__bridge NSDictionary *)CTRunGetAttributes(run))[(__bridge NSString *)kCTFontAttributeName];
-}
-
-/** Whether its letters are pictures with colours of their own: emoji. */
-static BOOL HasOwnColors(CTRunRef run) {
-  return (CTFontGetSymbolicTraits(FontOf(run)) & kCTFontTraitColorGlyphs) != 0;
-}
-
-/** The outlines of the letters in `line`, moved by `place`. Emoji have none. The caller releases it. */
-static CGPathRef CreateOutlines(CTLineRef line, CGAffineTransform place) {
-  CGMutablePathRef outlines = CGPathCreateMutable();
-  for (id each in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
-    CTRunRef run = (__bridge CTRunRef)each;
-    CFIndex count = CTRunGetGlyphCount(run);
-    CGGlyph *glyphs = calloc(MAX(count, 1), sizeof(CGGlyph));
-    CGPoint *positions = calloc(MAX(count, 1), sizeof(CGPoint));
-    CTRunGetGlyphs(run, CFRangeMake(0, 0), glyphs);
-    CTRunGetPositions(run, CFRangeMake(0, 0), positions);
-    for (CFIndex index = 0; index < count; index++) {
-      CGPathRef letter = CTFontCreatePathForGlyph(FontOf(run), glyphs[index], NULL);
-      if (letter != NULL) {
-        CGAffineTransform there = CGAffineTransformTranslate(place, positions[index].x, positions[index].y);
-        CGPathAddPath(outlines, &there, letter);
-        CGPathRelease(letter);
-      }
-    }
-    free(glyphs);
-    free(positions);
-  }
-  return outlines;
-}
-
 /** How much of the words stands before the point they are drawn at. */
 static CGFloat PartBefore(NSString *align) {
   return [align isEqualToString:@"center"] ? 0.5 : [align isEqualToString:@"right"] || [align isEqualToString:@"end"] ? 1 : 0;
@@ -533,7 +491,7 @@ static CGFloat BaselineBelow(NSString *baseline, UIFont *font) {
 - (void)putWords:(Parts *)parts {
   NSString *text = parts[17].stringByRemovingPercentEncoding ?: @"";
   UIFont *font = _fonts(parts[16].stringByRemovingPercentEncoding ?: @"", NumberIn(parts[11]), parts[12].intValue, [parts[13] isEqualToString:@"1"]);
-  CTLineRef line = CreateLine(text, font);
+  CTLineRef line = [Letters createLineOf:text font:font];
   CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
   CGFloat narrower = 1;
   if (parts[10].length > 0 && width > NumberIn(parts[10])) {
@@ -557,7 +515,7 @@ static CGFloat BaselineBelow(NSString *baseline, UIFont *font) {
         clip:nil
         more:nil];
   } else {
-    CGPathRef outlines = CreateOutlines(line, place);
+    CGPathRef outlines = [Letters createOutlinesOf:line place:place];
     [self putShape:outlines
          isEvenOdd:NO
              parts:parts
@@ -565,7 +523,7 @@ static CGFloat BaselineBelow(NSString *baseline, UIFont *font) {
                 CGContextConcatCTM(on, place);
                 CGContextSetTextMatrix(on, CGAffineTransformIdentity);
                 for (id each in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
-                  if (HasOwnColors((__bridge CTRunRef)each)) {
+                  if ([Letters hasOwnColors:(__bridge CTRunRef)each]) {
                     CGContextSetTextPosition(on, 0, 0);
                     CTRunDraw((__bridge CTRunRef)each, on, CFRangeMake(0, 0));
                   }
@@ -770,13 +728,6 @@ static CGFloat BaselineBelow(NSString *baseline, UIFont *font) {
   CFRelease(file);
   CGImageRelease(image);
   return [NSString stringWithFormat:@"data:%@;base64,%@", isJpeg ? type : @"image/png", [bytes base64EncodedStringWithOptions:0]];
-}
-
-+ (NSDictionary<NSString *, NSNumber *> *)sizeOf:(NSString *)text font:(UIFont *)font {
-  CTLineRef line = CreateLine(text, font);
-  CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-  CFRelease(line);
-  return @{ @"width" : @(width), @"ascent" : @(font.ascender), @"descent" : @(-font.descender) };
 }
 
 @end

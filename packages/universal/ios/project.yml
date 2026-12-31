@@ -21,6 +21,9 @@ targets:
       # The iPhone's side of each native API, beside Android's (`App/NativeApis.swift`).
       - path: ../apis
         includes: ["*/ios/*.swift"]
+      # And that of each element (`App/Elements/Elements.m`).
+      - path: ../elements
+        includes: ["*/ios/*.h", "*/ios/*.m"]
       # What reads the person's languages there runs this.
       - path: ../apis/locales/locale-data.js
         buildPhase: resources

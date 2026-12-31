@@ -33,9 +33,6 @@ typedef UIFont *_Nonnull (^CanvasFonts)(NSString *families, CGFloat size, int we
 /** All of it as a `data:` address. A type that the iPhone cannot write becomes a PNG, as in a browser. */
 - (NSString *)addressOfType:(NSString *)type quality:(double)quality;
 
-/** How large some words are: `width`, `ascent` and `descent`. */
-+ (NSDictionary<NSString *, NSNumber *> *)sizeOf:(NSString *)text font:(UIFont *)font;
-
 @end
 
 NS_ASSUME_NONNULL_END

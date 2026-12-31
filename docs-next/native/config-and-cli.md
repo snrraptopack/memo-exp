@@ -101,8 +101,8 @@ Most of the web platform already works natively. This short table covers the **f
 | Device APIs | No file sharing yet; no [links that open the app](./links.md) and no [news from your server](./push.md) on desktop | Text/URL `navigator.share` on Android; local `Notification` while running on desktop |
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |
 | CSS effects | No `mix-blend-mode`, `@starting-style`, `border-image`, `perspective`, `::first-letter`, `counter()`, or runtime `document.head.append(style)` | Use `@keyframes`, imported CSS files, explicit `<span>` / `<ol>`, and `backdrop-filter: blur()` on Android |
-| Media | `<video>`, `<audio>`, and `<iframe>` work on Android only (empty on desktop); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |
-| Canvas & SVG | No WebGL on desktop ([Android has it](./ui-and-styling.md#webgl-and-threejs)), no canvas `filter` or `drawImage(video \| svg)`, and no `<textPath>` on desktop | Use 2D canvas (`shadowBlur` works), `<img>` / `<canvas>`, and plain `<text>` |
+| Media | `<video>`, `<audio>`, and `<iframe>` are empty on desktop (they work on Android and the iPhone); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |
+| Canvas & SVG | No WebGL on desktop ([Android has it](./ui-and-styling.md#webgl-and-threejs)), no canvas `filter` or `drawImage(video \| svg)`, and no `<textPath>` | Use 2D canvas (`shadowBlur` works), `<img>` / `<canvas>`, and plain `<text>` |
 | Time zones | Only the device's local time zone and `'UTC'` are supported in `Intl` | Format other IANA time zones on your server |
 
 ---

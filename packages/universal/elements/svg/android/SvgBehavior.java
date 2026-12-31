@@ -1,5 +1,7 @@
 package dev.auwla.host;
 
+import com.lynx.react.bridge.Callback;
+import com.lynx.react.bridge.ReadableMap;
 import com.lynx.tasm.behavior.Behavior;
 import com.lynx.tasm.behavior.LynxContext;
 import com.lynx.tasm.behavior.ui.LynxUI;
@@ -9,6 +11,9 @@ import com.lynx.xelement.svg.LynxUISVG$$PropsSetter;
 
 /** Lynx's `<svg>` element, which draws an app's `<svg>` (`elements/svg/drawing.ts`). */
 final class SvgBehavior extends Behavior {
+
+    /** The outlines of some words, which the page puts into the drawing (`elements/svg/phone-words.ts`). */
+    static final String WORDS = "auwlaWords";
 
     SvgBehavior() {
         super("svg");
@@ -33,6 +38,15 @@ final class SvgBehavior extends Behavior {
         }
 
         public static final class $MethodInvoker extends LynxUISVG$$MethodInvoker {
+
+            @Override
+            public void invoke(LynxUISVG drawing, String method, ReadableMap question, Callback answer) {
+                if (method.equals(WORDS)) {
+                    answer.invoke(0, Letters.outlines(drawing.getLynxContext(), question));
+                } else {
+                    super.invoke(drawing, method, question, answer);
+                }
+            }
         }
     }
 }

@@ -47,7 +47,8 @@ describe('the project', () => {
     expect(id).toBe('dev.auwla.app.my-notes');
     expect(read('Page/app.bundle')).toBe('the page');
     expect(existsSync(join(folder, 'App/PageScreen.swift'))).toBe(true);
-    expect(existsSync(join(folder, 'App/Elements/Canvas.m'))).toBe(true);
+    // The elements have their files in folders of their own (`elements/<name>/ios/`), and the shared ones are the app's.
+    expect(readdirSync(join(folder, 'App/Elements'))).toEqual(expect.arrayContaining(['Canvas.m', 'Canvas.h', 'Drawing.m', 'Letters.m', 'WebPage.m']));
     expect(readdirSync(join(folder, 'App/Apis')).sort()).toEqual(['ShareApi.swift', 'WakelockApi.swift']);
     expect(read('App/NativeApis.swift')).toContain(`= [
         "share": ShareApi.self,

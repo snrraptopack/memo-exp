@@ -2,11 +2,16 @@ package dev.auwla.host;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Path;
+import android.view.View;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 
 import com.lynx.tasm.behavior.Behavior;
 import com.lynx.tasm.behavior.LynxContext;
 import com.lynx.tasm.behavior.ui.LynxUI;
+import com.lynx.tasm.behavior.ui.utils.BackgroundDrawable;
+import com.lynx.tasm.behavior.ui.utils.LynxBackground;
 import com.lynx.xelement.webview.LynxUIWebView;
 import com.lynx.xelement.webview.LynxWebViewContainer;
 
@@ -48,6 +53,8 @@ final class WebViewBehavior extends Behavior {
         public void onNodeReady() {
             if (ready) {
                 super.onNodeReady();
+                // The border may be another one, in a box of the same size.
+                mView.placePage();
             } else if (!preparing) {
                 preparing = true;
                 Container view = mView;
@@ -73,7 +80,20 @@ final class WebViewBehavior extends Behavior {
             if (!destroyed) {
                 ready = true;
                 super.onNodeReady();
+                if (mView.getChildAt(0) instanceof WebView) {
+                    layOutAsWideAsItIs((WebView) mView.getChildAt(0));
+                }
             }
+        }
+
+        /**
+         * A page is as wide in here as the element, whatever it says in a `<meta name="viewport">`: that is for a page of
+         * its own. Lynx has one that says nothing laid out 980 wide and made smaller until it fits, so words of 16 pixels
+         * were 6 high. What the element is to show is only loaded after this.
+         */
+        private static void layOutAsWideAsItIs(WebView web) {
+            web.getSettings().setUseWideViewPort(false);
+            web.getSettings().setLoadWithOverviewMode(false);
         }
 
         @Override
@@ -84,25 +104,64 @@ final class WebViewBehavior extends Behavior {
 
         @Override
         protected Container createWebViewContainer(Context context) {
-            return new Container(context);
+            return new Container(context, this);
         }
     }
 
     /**
-     * What holds the web page. It shows it on the screen only: a view that blurs what is behind it
-     * (`RestingBlurView`) draws that into a picture first, which takes a web page far too long.
+     * What holds the web page, within the element's border, its padding and its round corners. Lynx's own has the page
+     * fill the box to its corners, over all of that.
+     *
+     * It shows the page on the screen only: a view that blurs what is behind it (`RestingBlurView`) draws that into a
+     * picture first, which takes a web page far too long.
      */
     private static final class Container extends LynxWebViewContainer {
 
-        Container(Context context) {
+        private final LynxUI<?> element;
+
+        Container(Context context, LynxUI<?> element) {
             super(context);
+            this.element = element;
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            placePage();
+        }
+
+        void placePage() {
+            View page = getChildAt(0);
+            if (page == null || getWidth() == 0) {
+                return;
+            }
+            int left = element.getBorderLeftWidth() + element.getPaddingLeft();
+            int top = element.getBorderTopWidth() + element.getPaddingTop();
+            int right = Math.max(left, getWidth() - element.getBorderRightWidth() - element.getPaddingRight());
+            int bottom = Math.max(top, getHeight() - element.getBorderBottomWidth() - element.getPaddingBottom());
+            if (page.getLeft() != left || page.getTop() != top || page.getRight() != right || page.getBottom() != bottom) {
+                page.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY));
+                page.layout(left, top, right, bottom);
+            }
         }
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            if (canvas.isHardwareAccelerated()) {
-                super.dispatchDraw(canvas);
+            if (!canvas.isHardwareAccelerated()) {
+                return;
             }
+            LynxBackground look = element.getLynxBackground();
+            BackgroundDrawable box = look == null ? null : look.getDrawable();
+            // Null for a box whose corners are square.
+            Path inside = box == null ? null : box.getInnerClipPathForBorderRadius();
+            if (inside == null) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+            int before = canvas.save();
+            canvas.clipPath(inside);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(before);
         }
     }
 }

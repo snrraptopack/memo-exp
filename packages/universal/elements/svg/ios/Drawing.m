@@ -1,7 +1,10 @@
 #import "Drawing.h"
+#import "Letters.h"
 #import "Mask.h"
 #import "Spoken.h"
+#import "Words.h"
 
+#import <Lynx/LynxUIMethodProcessor.h>
 #import <SDWebImage/SDWebImage.h>
 #import <XElement/LynxUISVG.h>
 
@@ -27,6 +30,16 @@ static UIImage *StillAndUpright(UIImage *image) {
 
 MASK
 SPOKEN
+
+/** The outlines of some words, which the page puts into the drawing (`elements/svg/phone-words.ts`). */
+LYNX_UI_METHOD(auwlaWords) {
+  UIFont *font = [Words fontIn:params[@"families"]
+                          size:[params[@"size"] doubleValue]
+                        weight:[params[@"weight"] intValue]
+                      isItalic:[params[@"italic"] boolValue]
+                          page:self.context];
+  callback(kUIMethodSuccess, [Letters outlinesOf:params[@"text"] font:font]);
+}
 
 /** Lynx keeps what this gives, and draws again with it. It is called where Lynx draws, beside the app's main thread. */
 - (void)fetchSVGImage:(NSString *)url withSize:(CGSize)size complete:(LynxMediaResourceCompletionBlock)give {

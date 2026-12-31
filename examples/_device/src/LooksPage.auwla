@@ -10,12 +10,16 @@ const PHOTO = 'https://interactive-examples.mdn.mozilla.net/media/cc0-images/gra
 
 const FILM = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 
+const ROAR = 'https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3';
+
 /** What the phone draws with elements of its own, and what a finger does that the page never sees. */
 export function LooksPage() {
   let asked = 0;
   let framed = 'waits';
   let played = 'waits';
   let film: HTMLVideoElement | undefined;
+  let heard = 'waits';
+  let sound: HTMLAudioElement | undefined;
   let list: HTMLElement | undefined;
   let moves = 0;
   let farthest = 0;
@@ -49,6 +53,7 @@ export function LooksPage() {
           <rect x="1" y="1" width="158" height="58" rx="10" fill="#fff" stroke="#17181c" stroke-width="2" />
           <text x="12" y="26" font-size="16" fill="#17181c">"Left"</text>
           <text x="148" y="26" font-size="16" font-weight="700" text-anchor="end" fill="#ef476f">"Right"</text>
+          <text x="74" y="26" font-size="13" font-style="italic" font-family="serif" text-anchor="middle" fill="#118ab2">"and " <tspan font-weight="900" fill="#17181c">"so"</tspan></text>
           <image href={SQUARE} x="70" y="34" width="20" height="20" />
           <image href={GRAY} x="12" y="34" width="20" height="20" preserveAspectRatio="xMidYMid slice" />
           <image href={PHOTO} x="128" y="34" width="20" height="20" />
@@ -63,8 +68,12 @@ export function LooksPage() {
       <p class="text">`The page in it ${framed}`</p>
 
       <video class="film" ref=film src={FILM} muted playsinline onTimeUpdate={() => { if (film!.currentTime > 1) played = `plays, ${Math.round(film!.duration)} seconds long`; }} />
-      <button class="play" onClick={() => film!.play()}>"Play the film"</button>
-      <p class="text">`The film ${played}`</p>
+      <audio ref=sound src={ROAR} onTimeUpdate={() => { if (sound!.currentTime > 0.3) heard = 'plays'; }} onEnded={() => { heard = 'came to its end'; }} />
+      <div class="beside">
+        <button class="play" onClick={() => film!.play()}>"Play the film"</button>
+        <button class="play" onClick={() => sound!.play()}>"Play the sound"</button>
+      </div>
+      <p class="text">`The film ${played}. The sound ${heard}.`</p>
     </div>
   );
 }
@@ -90,7 +99,7 @@ export function LooksPage() {
   .wide { width: 100%; }
 
   .pad { flex-shrink: 0; height: 130px; padding: 12px; border: 2px dashed #17181c; border-radius: 12px; font-size: 13px; line-height: 17px; touch-action: none; }
-  .framed { flex-shrink: 0; width: 100%; height: 60px; border: none; border-radius: 12px; }
+  .framed { flex-shrink: 0; width: 100%; height: 60px; padding: 4px; border: 3px solid #ef476f; border-radius: 16px; background-color: #ffd166; }
   .film { flex-shrink: 0; width: 100%; height: 180px; border-radius: 12px; background-color: #17181c; object-fit: cover; }
-  .play { padding: 10px; border: none; border-radius: 10px; background-color: #17181c; color: #ffffff; }
+  .play { flex: 1; padding: 10px; border: none; border-radius: 10px; background-color: #17181c; color: #ffffff; }
 </style>

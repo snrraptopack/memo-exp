@@ -8,7 +8,7 @@ For core authoring guides, refer to [Styling](../styling.md), [Two-way bindings]
 
 ## Standard HTML works out of the box
 
-You never import `<View>` or `<Text>` wrappers. Semantic HTML — layout containers, typography, lists (with `list-style` and `::marker`), buttons, links, `<details>`/`<summary>`, `<dialog>`, forms, `<img>`, inline `<svg>`, 2D `<canvas>`, and (on Android) `<video>`, `<audio>`, and `<iframe>` — all compile directly to native elements.
+You never import `<View>` or `<Text>` wrappers. Semantic HTML — layout containers, typography, lists (with `list-style` and `::marker`), buttons, links, `<details>`/`<summary>`, `<dialog>`, forms, `<img>`, inline `<svg>`, 2D `<canvas>`, and (on phones) `<video>`, `<audio>`, and `<iframe>` — all compile directly to native elements.
 
 **The only notable HTML exception:**
 - **`<table>`** is not laid out as a native table yet (its cells stack vertically). Use CSS Grid (`display: grid`) for tabular layouts. If you use any tag without a native counterpart, the build prints the exact file and line.
@@ -323,10 +323,10 @@ export function SwipeRow({ text, onDone }: { text: string; onDone: () => void })
 ## Images, SVG, 2D canvas, video, and iframes
 
 - **Images (`<img>`):** Imported assets and `public/` paths work identically to [Images, fonts and site files](../assets.md), including SVG files in `<img>` and authenticated `/media/...` URLs from your server. Always give images an explicit size (`width`/`height` or CSS), since native images have zero size until loaded.
-- **Inline `<svg>`:** Works with CSS `fill`, `stroke`, `currentColor`, CSS variables, reactive shapes, animations, `<text>` (in the page's font), and `<image>`. Put `@click` on the `<svg>` or its parent `<button>` (individual shapes don't receive events), and give `<svg>` a `width` (height follows `viewBox`).
+- **Inline `<svg>`:** Works with CSS `fill`, `stroke`, `currentColor`, CSS variables, reactive shapes, animations, `<text>` (in the page's font, with bold words and `<tspan>` parts), and `<image>`. Put `@click` on the `<svg>` or its parent `<button>` (individual shapes don't receive events), and give `<svg>` a `width` (height follows `viewBox`).
 - **2D `<canvas>`:** Full 2D context (`getContext('2d')`, shapes, text, images, gradients, patterns, shadows, clips, blend modes, pixel access, `toDataURL()`, `toBlob()`). Set `touch-action: none` on interactive canvases and draw incrementally on change rather than repainting the entire canvas inside `$effect`. (Canvas `filter` is not supported yet.)
 - **WebGL `<canvas>`:** `getContext('webgl2')` and `getContext('webgl')` work on Android, and so do libraries such as three.js. See [WebGL and three.js](#webgl-and-threejs) below.
-- **`<video>`, `<audio>`, and `<iframe>`:** Work on Android (not yet on desktop). Native `controls` aren't drawn, so wire your own buttons via a `ref` (`play()`, `pause()`, `currentTime`, `duration`, `@play`, `@pause`, `@timeupdate`, `@ended`). Use HTTPS URLs for `<video src="https://...">`.
+- **`<video>`, `<audio>`, and `<iframe>`:** Work on Android and the iPhone (not yet on desktop). Native `controls` aren't drawn, so wire your own buttons via a `ref` (`play()`, `pause()`, `currentTime`, `duration`, `@play`, `@pause`, `@timeupdate`, `@ended`). Use HTTPS URLs for `<video src="https://...">`.
 
 ### WebGL and three.js
 

@@ -4,7 +4,8 @@
  *
  * `tests/iphone.test.ts` holds it against the two apps' files, so something new on Android has to be written here, too:
  *
- * - `{ in: 'Device.swift' }`: the file under `App/` that does it, or for a phone feature, in its own `apis/<name>/ios/`.
+ * - `{ in: 'Device.swift' }`: the file under `App/` that does it, or for a phone feature or an element, in its own folder:
+ *   `apis/<name>/ios/`, `elements/<name>/ios/`.
  * - `{ notYet: '…' }`: missing, and what a person notices of that.
  * - `{ notNeeded: '…' }`: the iPhone, or Lynx on it, does it already, or it is only about Android.
  *
@@ -29,6 +30,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   FieldLetters: { notYet: '`text-transform` does nothing to what is typed' },
   HostBridgeModule: { in: 'HostBridge.swift' },
   HostCalls: { in: 'NativeApi.swift' },
+  Letters: { in: 'Elements/Letters.m' },
   LinkScreen: { notYet: 'links of the web (`links` in `native.config.ts`) open the browser. It needs `applinks:` in the app\'s entitlements, `apple-app-site-association` on the website, and `openAt` in `START`' },
   MainActivity: { in: 'PageScreen.swift' },
   Mask: { in: 'Elements/Mask.h' },
@@ -79,14 +81,14 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
 
 /** The elements with a class for Android (`elements/<name>/android/`), by name. */
 export const ELEMENTS: Readonly<Record<string, Compared>> = {
-  blur: { in: 'Elements/Blur.m' },
-  canvas: { in: 'Elements/Canvas.m' },
-  refresh: { notYet: 'Lynx has it, and it is not seen yet' },
-  svg: { in: 'Elements/Drawing.m' },
-  tiles: { notYet: 'whether Lynx repeats a background of a size is not seen yet' },
-  video: { notYet: 'Lynx has it, and it is not seen yet' },
+  blur: { in: 'Blur.m' },
+  canvas: { in: 'Canvas.m' },
+  refresh: { notNeeded: 'Lynx has it' },
+  svg: { in: 'Drawing.m' },
+  tiles: { notNeeded: 'Lynx repeats a background of a size on an iPhone' },
+  video: { notNeeded: 'Lynx has it' },
   webgl: { notYet: '`getContext(\'webgl2\')` gives `null`. It needs a player of the commands in `elements/webgl/commands.ts` that calls OpenGL ES 3 or ANGLE, in an element `auwla-webgl` with the one method `auwlaGl`. The page\'s side is done' },
-  webview: { in: 'Elements/WebPage.m' },
+  webview: { in: 'WebPage.m' },
 };
 
 /** What the page is given as it starts (`StartData` in `lynx/page.ts`) by Android and not by `PageScreen.swift`, and why. */

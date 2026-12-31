@@ -42,7 +42,7 @@ The browser build uses none of it: there the app runs on Auwla's own runtime, as
 | --- | --- |
 | [src/](../packages/universal/src) | What runs on the PC: the native build ([native-build.ts](../packages/universal/src/build/native-build.ts)) and its CSS translation ([lynx-css.ts](../packages/universal/src/css/lynx-css.ts)), `auwla desktop` and `auwla phone` ([cli.ts](../packages/universal/src/cli.ts)), `auwla android` ([android.ts](../packages/universal/src/android/android.ts)), and an app's settings ([config.ts](../packages/universal/src/config.ts)). |
 | [lynx/](../packages/universal/lynx) | What every page has, inside the Lynx bundle ([its folders](#where-things-are)). |
-| [elements/](../packages/universal/elements) | The elements that are more than a box or some words, each in a folder with [all it does](#adding-an-element): a form's fields, `<dialog>`, `<video>`, `<svg>`. Those that Android has as a library have their Java in `android/` there. |
+| [elements/](../packages/universal/elements) | The elements that are more than a box or some words, each in a folder with [all it does](#adding-an-element): a form's fields, `<dialog>`, `<video>`, `<svg>`. What a phone needs for one is there too: its Java in `android/`, its Objective-C in `ios/`. |
 | [apis/](../packages/universal/apis) | What a page asks of the device, each API in a folder: its page's side, its Java in `android/`, and what the desktop needs for it ([native APIs](native-apis.md#how-it-works)). |
 | [desktop/](../packages/universal/desktop) | The Lynxtron side of the desktop window: [desktop.js](../packages/universal/desktop/desktop.js) opens it, [app-host.js](../packages/universal/desktop/app-host.js) loads the page, keeps its saved values and builds its menu bar, and [host-network.js](../packages/universal/desktop/host-network.js) makes its requests and sockets. |
 | [android/](../packages/universal/android) | The Android app that runs the bundle on a phone: a Gradle project `auwla android` copies and builds ([Android app](#the-android-app)). |
@@ -95,6 +95,9 @@ its Lynx element is made, which events it sends, and what its attributes mean. T
   ([frame.ts](../packages/universal/lynx/tree/frame.ts)): which of the two gets the classes and the style.
 - **One that Android has as a library** has an `about.ts` and an `android/` too, and is named in
   [elements/index.ts](../packages/universal/elements/index.ts).
+- **What the iPhone draws with a class of ours** is in an `ios/` beside `android/`, and `Elements.m` tells Lynx of it. The folders are the
+  same for every platform; what is in them need not be. Only what several elements share is in the apps themselves
+  (`android/app/`, `ios/App/Elements/`).
 
 ## Use it in an app
 

@@ -1,6 +1,6 @@
 /**
  * `backdrop-filter: blur(…)`: Lynx has an element of its own that blurs what is behind it, on a phone. So a box whose styles
- * ask for it is that one (`Flow.become`). On the iPhone it is one of ours (`ios/App/Elements/Blur.m`).
+ * ask for it is that one (`Flow.become`). On the iPhone it is one of ours (`Blur.m`).
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { isAndroid } from '../../lynx/platform';

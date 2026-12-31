@@ -154,7 +154,7 @@ public final class CanvasUI extends LynxUI<CanvasUI.Board> {
     /** How large some words are: `measureText()`. */
     @LynxUIMethod
     public void auwlaMeasure(ReadableMap question, Callback callback) {
-        Paint pen = CanvasPicture.letters(
+        Paint pen = Letters.pen(
             getLynxContext(), (float) question.getDouble("size"), question.getInt("weight"), question.getBoolean("italic"), question.getString("families"));
         Paint.FontMetrics metrics = pen.getFontMetrics();
         JavaOnlyMap answer = new JavaOnlyMap();

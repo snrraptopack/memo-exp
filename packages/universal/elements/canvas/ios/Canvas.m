@@ -1,5 +1,6 @@
 #import "Canvas.h"
 #import "CanvasPicture.h"
+#import "Letters.h"
 #import "Mask.h"
 #import "PictureStore.h"
 #import "Spoken.h"
@@ -208,7 +209,7 @@ LYNX_UI_METHOD(auwlaMeasure) {
                         weight:[params[@"weight"] intValue]
                       isItalic:[params[@"italic"] boolValue]
                           page:self.context];
-  callback(kUIMethodSuccess, [CanvasPicture sizeOf:params[@"text"] font:font]);
+  callback(kUIMethodSuccess, [Letters sizeOf:params[@"text"] font:font]);
 }
 
 @end

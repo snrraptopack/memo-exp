@@ -47,6 +47,8 @@ drag 0.03 0.8 0.03 0.1
 tap "Play the film"
 see "The film plays, 5 seconds long"
 picture 13-film
+tap "Play the sound"
+see "The sound came to its end"
 drag 0.03 0.2 0.03 0.9
 drag 0.03 0.2 0.03 0.9
 wait 2
@@ -73,6 +75,7 @@ tap "Anna Haro"
 see "Anna Haro at"
 
 # Its photos. The simulator comes with a few, and a press on one is the choice. Apple's sheet takes a while to have them.
+drag 0.5 0.8 0.5 0.4
 tap "Picture"
 see "Photo, March 30"
 picture 6-photos

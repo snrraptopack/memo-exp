@@ -17,7 +17,6 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Base64;
@@ -25,7 +24,6 @@ import android.util.Log;
 import android.view.View;
 
 import com.lynx.tasm.behavior.LynxContext;
-import com.lynx.tasm.behavior.shadow.text.TypefaceCache;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Collections;
@@ -211,7 +209,7 @@ final class CanvasPicture {
 
     private void drawWords(String[] parts) {
         String text = Uri.decode(parts[17]);
-        Paint pen = letters(context, number(parts[11]), Integer.parseInt(parts[12]), parts[13].equals("1"), Uri.decode(parts[16]));
+        Paint pen = Letters.pen(context, number(parts[11]), Integer.parseInt(parts[12]), parts[13].equals("1"), Uri.decode(parts[16]));
         setPen(pen, parts[7]);
 
         float width = pen.measureText(text);
@@ -253,23 +251,6 @@ final class CanvasPicture {
             default:
                 return 0;
         }
-    }
-
-    /** What letters of this font are drawn and measured with. The families are asked for as they are for any text of the page. */
-    static Paint letters(LynxContext context, float size, int weight, boolean isItalic, String families) {
-        Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        pen.setTextSize(size);
-        int style = (weight >= 600 ? Typeface.BOLD : Typeface.NORMAL) | (isItalic ? Typeface.ITALIC : Typeface.NORMAL);
-        Typeface family = TypefaceCache.getTypeface(context, families, style);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pen.setTypeface(Typeface.create(family, weight, isItalic));
-        } else {
-            pen.setTypeface(Typeface.create(family, style));
-        }
-        // A font with all weights draws the asked one itself, in its cut for text, as `USUAL_PLACES` has it in
-        // `apis/letters/font-weights.js`. Any other font passes over what it has not.
-        pen.setFontVariationSettings("'wght' " + weight + ", 'opsz' 14, 'wdth' 100");
-        return pen;
     }
 
     // ---- How something is put on what is there -------------------------------------------------

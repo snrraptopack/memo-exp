@@ -376,8 +376,9 @@ const DRAWING_STYLES_PART = 'elements/svg/drawing-styles.ts';
 /** The one for what moves in a drawing. */
 const SHAPE_MOTION_PART = 'elements/svg/shape-motion.ts';
 
-/** The one for the words in a drawing, which a desktop's Lynx does not show. */
-const DRAWN_WORDS_PART = 'elements/svg/words.ts';
+/** The ones for the words in a drawing, on the desktop and on a phone. */
+const DRAWN_WORDS_PART = 'elements/svg/desktop-words.ts';
+const PHONE_WORDS_PART = 'elements/svg/phone-words.ts';
 
 /** The ones for the pictures in a drawing, on the desktop and on a phone. */
 const DRAWN_PICTURES_PART = 'elements/svg/pictures.ts';
@@ -674,7 +675,7 @@ export function compiledApp(
     ...usedBrowserParts(code),
     ...(draws ? [DRAWING_STYLES_PART] : []),
     ...(draws && movesShapes(context.notes, modules) ? [SHAPE_MOTION_PART] : []),
-    ...(draws && isDesktop && HAS_WORDS_IN_DRAWINGS.test(code) ? [DRAWN_WORDS_PART] : []),
+    ...(draws && HAS_WORDS_IN_DRAWINGS.test(code) ? [isDesktop ? DRAWN_WORDS_PART : PHONE_WORDS_PART] : []),
     ...(draws && HAS_PICTURES_IN_DRAWINGS.test(code) ? [isDesktop ? DRAWN_PICTURES_PART : PHONE_PICTURES_PART] : []),
     ...(draws && MEASURES_PATHS.test(modules + JSON.stringify(context.notes.drawn ?? [])) ? [PATH_MEASURE_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
