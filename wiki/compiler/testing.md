@@ -69,6 +69,9 @@ and DOM identity independently of the comparison, so two wrong renderers cannot
 agree unnoticed. On PowerShell, set `$env:REFERENCE_ONLY = '1'` before the command;
 remove it with `Remove-Item Env:REFERENCE_ONLY` to restore comparisons.
 
+`COMPILED_ONLY=1` is the opposite: compiled code with each case's own `check`, and no reference. It is for the time in which a
+new rule is in the compiler and not yet in the reference. A case counts once both agree.
+
 A case with routes sets `url`, the page's starting location; each observation then records the
 location too, and each run gets a fresh route runtime (`routes.md`, "Testing").
 

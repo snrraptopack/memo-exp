@@ -10,6 +10,7 @@ import { storageOwner } from '../../core/plan/storage';
 import { isImmutableStaticData } from '../../core/plan/static-data';
 import { methodFact, redefinedNames } from '../../optimize/method-facts';
 import { dataApi, internalSourceCall } from '../../core/graph/data-calls';
+import { functionAround, keepsInside } from '../../core/plan/kept-inside';
 import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { findAll, type Module } from '../../core/syntax';
 import { primitiveConstants } from './primitive-constants';
@@ -87,7 +88,12 @@ export function planSharedReads(
       if (owner !== null && (components.has(owner) || (!is.BlockStatement(owner) && (!is.Function(owner) || !is.BlockStatement(owner.body))))) continue;
       // A local declared inside an `$effect` callback or plain helper whose reading closures
       // never escape to any component render or reactive derivation needs no shared tracking.
-      if (!owned && !dynamicScope && owner !== null && isNonEscapingFunctionLocal(binding, owner, entry.module, moduleComponents, graphRedefined)) continue;
+      if (!owned && !dynamicScope && owner !== null) {
+        if (isNonEscapingFunctionLocal(binding, owner, entry.module, moduleComponents, graphRedefined)) continue;
+        // Its functions do get out, and give nothing of it: `{ set, close }` of a scene.
+        const around = functionAround(entry.module, owner);
+        if (around !== null && keepsInside(entry.module, around)) continue;
+      }
       const declarator = variableDeclaration(binding.binding);
       if (declarator?.init !== null && declarator?.init !== undefined && components.has(declarator.init)) continue;
       const parent = entry.module.parentOf(binding.binding.declarations[0]!);

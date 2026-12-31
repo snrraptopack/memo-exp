@@ -263,6 +263,39 @@ $effect(() => {
 });
 ```
 
+Some objects need no place on the page, such as the things in a 3D scene. Make
+those right in the component, as you would in a plain script. This one uses
+[three.js](https://threejs.org):
+
+```auwla
+import { BoxGeometry, Mesh, MeshStandardMaterial, Scene } from 'three';
+
+export function Box() {
+  let color = 'tomato';
+  const paint = new MeshStandardMaterial({ color });
+  const box = new Mesh(new BoxGeometry(), paint);
+  const scene = new Scene();
+  scene.add(box);
+
+  return (
+    <section>
+      <button @click={box.rotation.y += 0.5}>"Turned {box.rotation.y.toFixed(1)}"</button>
+      <button @click={color = 'royalblue'}>"Paint it blue"</button>
+    </section>
+  );
+}
+```
+
+- **The first button** changes the box itself. The box stays the same one, and
+  the page shows its new angle.
+- **The second button** changes `color`, which is your own value. The paint was
+  made from it, so Auwla makes the paint again, then the box that holds the
+  paint, then the scene that holds the box. The new box starts at an angle of 0.
+  To keep the angle, change the paint you have: `paint.color.set('royalblue')`.
+
+Changing thousands of such objects for each frame costs nothing extra while the
+page shows none of them. Auwla looks for changes only in what the page shows.
+
 ## Effects outside components
 
 `$effect` also works at module scope. When the browser runs this module,

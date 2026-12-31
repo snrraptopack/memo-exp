@@ -1,5 +1,6 @@
 /** Shared version notifications retain native module/factory values. */
 import { forgetReads, publishVersion, publishVersions, trackRead } from './computation';
+import { recoveryHooks } from './recovery-hooks';
 import { unchangedWrite } from './write-batch';
 import { writeEpoch } from './write-epoch';
 
@@ -15,6 +16,8 @@ export interface SharedWrites {
   check(): void;
   /** Register an additional cell key created after this batch (`createSharedCell`). */
   addKey(key: object): void;
+  /** The keys that say who reads this state, or null where values are derived from it (`mutation-roots.ts`, `followed`). */
+  followers(): readonly object[] | null;
   /**
    * The call that made this state is over, and gives `value`. What ran the call does not depend on the state for having
    * read it meanwhile: run again, it would make another. An effect that makes a map, and has a callback that asks the map
@@ -53,6 +56,8 @@ export function createSharedWrites(keys: readonly object[] = [], recomputed: rea
      * leaves the owner stale, and the next read refreshes again.
      */
     stale(): boolean {
+      // An effect that called a library may read a value derived from what it handed over.
+      recoveryHooks.checkCrossed();
       return refreshed !== writeEpoch();
     },
     refreshing(): void {
@@ -72,6 +77,9 @@ export function createSharedWrites(keys: readonly object[] = [], recomputed: rea
     },
     addKey(key: object) {
       allKeys.push(key);
+    },
+    followers() {
+      return recomputed.length > 0 ? null : allKeys;
     },
     settled(value) {
       forgetReads(allKeys);

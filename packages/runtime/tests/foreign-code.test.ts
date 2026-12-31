@@ -6,7 +6,7 @@
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { calleeOf, callHanded, constructedProxy, constructHanded, methodOf, mutatedSince, mutationTarget, mutationTime, observeMutation, observeOptional, touchedByForeign, watchForeign, watchMutationRoots, watchShown } from '../src/mutation';
+import { aroundHanded, calledOptional, calleeOf, callHanded, constructedProxy, constructHanded, handedArguments, methodOf, mutatedSince, mutationTarget, mutationTime, touchedByForeign, watchForeign, watchMutationRoots, watchShown } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -42,7 +42,7 @@ function boundary(body: () => void): void {
 
 /** `lib.keep(value)`: a foreign call handed `value`, which it keeps. */
 function handOver(value: object): void {
-  observeMutation([() => value], [() => {}], [], 2).finish(undefined);
+  aroundHanded(value).finish(undefined);
 }
 
 it('reports a change foreign code makes later to data it kept', () => {
@@ -124,7 +124,7 @@ it('makes what a promise from foreign code resolves to touchable where the progr
   let row!: ReturnType<typeof owner>;
   await runWithApplicationRuntime(runtime, async () => {
     row = owner('row', () => made);
-    const result = observeMutation([], [], [], 2).finish(Promise.resolve(made));
+    const result = aroundHanded().finish(Promise.resolve(made));
     touchedByForeign(await result);
   });
   const before = row.notices;
@@ -249,9 +249,9 @@ it('a proxy the program made, whose target reaches it again, is walked once', ()
   expect(traps).toBeLessThanOrEqual(2);
 });
 
-/** `collection.method(...args)` as compiled where the callee may be foreign code: handed, observed. */
+/** `collection.method(...args)` as compiled where the callee may be foreign code. */
 function handedCall(collection: object, method: string, args: unknown[]): unknown {
-  return callHanded(methodOf(collection, method), args, true, true, () => observeMutation([() => collection, ...args.map((arg) => () => arg)], [() => {}, ...args.map(() => () => {})], [], 2));
+  return callHanded(methodOf(collection, method), args, true, true);
 }
 
 it('hands nothing over through the language\'s own Map method on a map foreign code cannot reach', () => {
@@ -335,16 +335,16 @@ function countedRows() {
   return { rows, inspected };
 }
 
-/** `foreign(...args)` as compiled where the arguments name `root`: `log(rows[5].id)` names `rows`. */
-function foreignCall(foreign: (...args: never[]) => unknown, args: unknown[], root: () => unknown, notify = () => {}): unknown {
-  return callHanded(calleeOf(foreign), args, true, false, () => observeMutation([root], [notify], [], 2));
+/** `foreign(...args)` as compiled. */
+function foreignCall(foreign: (...args: never[]) => unknown, args: unknown[]): unknown {
+  return callHanded(calleeOf(foreign), args, true, false);
 }
 
 it('a call handed a primitive inspects none of the list it came from, then or at later boundaries', () => {
   application(() => {
     // `log(rows[5].id)` registered all of `rows`, so each later click compared 10,000 objects.
     const { rows, inspected } = countedRows();
-    boundary(() => { foreignCall(() => {}, [rows[5]!.id], () => rows); });
+    boundary(() => { foreignCall(() => {}, [rows[5]!.id]); });
     expect(inspected.count).toBe(0);
 
     boundary(() => {});
@@ -356,7 +356,7 @@ it('`new` handed a primitive inspects none of the list it came from', () => {
   application(() => {
     const { rows, inspected } = countedRows();
     class Tracker {}
-    boundary(() => { constructHanded(Tracker, [rows[5]!.id], true, () => observeMutation([() => rows], [() => {}], [], 2)); });
+    boundary(() => { constructHanded(Tracker, [rows[5]!.id], true); });
     boundary(() => {});
     expect(inspected.count).toBe(0);
   });
@@ -364,13 +364,12 @@ it('`new` handed a primitive inspects none of the list it came from', () => {
 
 it('an optional call handed a primitive inspects none of the list it came from', () => {
   application(() => {
-    // `sdk?.log(rows[5].id)`: the program makes the call, and the arguments start the observation.
+    // `sdk?.log(rows[5].id)`: the program makes the call.
     const { rows, inspected } = countedRows();
     const calls: unknown[] = [];
     const sdk = { log: (...args: unknown[]) => { calls.push(...args); } } as { log(...args: unknown[]): void } | undefined;
     boundary(() => {
-      const observed = observeOptional(true, () => observeMutation([() => rows], [() => {}], [], 2));
-      observed.finish(sdk?.log(...observed.args([rows[5]!.id], [0])));
+      calledOptional(sdk?.log(...handedArguments([rows[5]!.id], [0], true)), true);
     });
     boundary(() => {});
     expect(calls).toEqual([5]);
@@ -378,20 +377,94 @@ it('an optional call handed a primitive inspects none of the list it came from',
   });
 });
 
-it('a call on a package\'s value reads that value, and still none of the list', () => {
+it('views of what a package hides hear of its calls once a boundary, and none of the list is read', () => {
   application(() => {
-    // `sdk.log(rows[5].id)`: `sdk` is a hidden read, whose own fields the page may show.
+    // `sdk.log(rows[5].id)`: the page may show what `sdk` counts, in a closure.
     const { rows, inspected } = countedRows();
-    const sdk = { sent: 0, log(_id: number) { this.sent++; } };
+    let sent = 0;
+    const sdk = { log(_id: number) { sent++; } };
     let notices = 0;
+    const stop = watchShown(() => { notices++; });
     boundary(() => {
-      callHanded(methodOf(sdk, 'log'), [rows[5]!.id], [0], false,
-        () => observeMutation([() => rows, () => sdk], [() => {}, () => { notices++; }], [1], 2));
+      for (let call = 0; call < 3; call++) callHanded(methodOf(sdk, 'log', true), [rows[5]!.id], [0], false);
+      expect(notices).toBe(0);
     });
-    boundary(() => {});
     expect(notices).toBe(1);
+    boundary(() => {});
+    stop();
+    expect(notices).toBe(1);
+    expect(sent).toBe(3);
     expect(inspected.count).toBe(0);
   });
+});
+
+it('many calls in one stretch of the app compare once, at its end', () => {
+  application(() => {
+    // 400 shapes colored one by one compared all that was ever handed over 400 times (2026-12-31).
+    const { objects, reads } = countedObjects(20);
+    const paint = (object: { id: number }) => { object.id++; };
+    boundary(() => { for (const object of objects) callHanded(calleeOf(paint, true), [object], [0], false); });
+    const row = owner('row', () => objects);
+    const before = reads();
+    let during = 0;
+    boundary(() => {
+      for (let call = 0; call < 400; call++) callHanded(calleeOf(paint, true), [objects[call % 20]], [0], false);
+      during = reads() - before;
+    });
+    expect(during).toBe(0);
+    // A few looks at each that changed, and none more for each call.
+    expect(reads() - before).toBeLessThanOrEqual(20 * 6);
+    expect(row.notices).toBe(1);
+  });
+});
+
+it('a function put in options that a package has already may be called by it from then on', () => {
+  application(() => {
+    const { objects, reads } = countedObjects(100);
+    const options: { onMove?: () => void } = {};
+    boundary(() => {
+      callHanded(calleeOf(() => {}, true), [objects], [0], false);
+      callHanded(calleeOf(() => {}, true), [options], [0], false);
+    });
+    boundary(() => { mutationTarget(options, 'onMove', () => {}).value = () => {}; });
+    const before = reads();
+    // The package calls it: that code ran, so all that it has is compared.
+    enterCallback(void 0);
+    leaveCallback(undefined);
+    expect(reads() - before).toBeGreaterThanOrEqual(100);
+  });
+});
+
+it('a method of the language that a call could not be traced to reports what it changed', () => {
+  application(() => {
+    const rows = [3, 1, 2];
+    const row = owner('row', () => rows);
+    // `props.rows.sort()`, with nothing that says it is an array.
+    boundary(() => { callHanded(methodOf(rows, 'sort'), [], [], true); });
+    expect(row.notices).toBe(1);
+  });
+});
+
+it('an async call that nobody awaits is looked at once it ended', async () => {
+  const runtime = newRuntime();
+  const state = { count: 0 };
+  let row!: ReturnType<typeof owner>;
+  let end!: () => void;
+  const waits = new Promise<void>((resolve) => { end = resolve; });
+  runWithApplicationRuntime(runtime, () => {
+    row = owner('row', () => state);
+    boundary(() => {
+      callHanded(calleeOf(async (kept: typeof state) => {
+        await waits;
+        kept.count++;
+      }, true), [state], [0], false);
+    });
+  });
+  const before = row.notices;
+  end();
+  for (let turn = 0; turn < 6; turn++) await Promise.resolve();
+  expect(state.count).toBe(1);
+  expect(row.notices).toBeGreaterThan(before);
 });
 
 it('an optional call that is skipped still reports what looking for its method edited', () => {
@@ -402,8 +475,7 @@ it('an optional call that is skipped still reports what looking for its method e
     const sdk = { get log(): undefined | ((id: number) => void) { state.count++; return undefined; } };
     const before = row.notices;
     boundary(() => {
-      const observed = observeOptional(true, () => observeMutation([() => state], [() => {}], [], 2));
-      observed.finish(sdk.log?.(...(observed.args([1], [0]) as Iterable<number> as [number])));
+      calledOptional(sdk.log?.(...(handedArguments([1], [0], true) as Iterable<number> as [number])), true);
     });
     expect(row.notices).toBeGreaterThan(before);
   });
@@ -412,7 +484,7 @@ it('an optional call that is skipped still reports what looking for its method e
 it('a call handed one row leaves the others out of later boundaries', () => {
   application(() => {
     const { rows, inspected } = countedRows();
-    boundary(() => { foreignCall(() => {}, [rows[5]], () => rows); });
+    boundary(() => { foreignCall(() => {}, [rows[5]]); });
     inspected.count = 0;
 
     boundary(() => {});
@@ -420,19 +492,16 @@ it('a call handed one row leaves the others out of later boundaries', () => {
   });
 });
 
-it('a call handed a primitive reports, as it returns, its edit of data kept from an earlier call', () => {
+it('a call handed a primitive reports its edit of data kept from an earlier call', () => {
   application(() => {
     const state = { count: 0 };
     const row = owner('row', () => state);
     let kept: { count: number } | null = null;
-    boundary(() => { foreignCall((value: { count: number }) => { kept = value; }, [state], () => state); });
+    boundary(() => { foreignCall((value: { count: number }) => { kept = value; }, [state]); });
     const before = row.notices;
 
-    boundary(() => {
-      foreignCall((by: number) => { kept!.count += by; }, [1], () => state);
-      // Before the boundary ends, as the snapshot of the call's reads reported it.
-      expect(row.notices).toBeGreaterThan(before);
-    });
+    boundary(() => { foreignCall((by: number) => { kept!.count += by; }, [1]); });
+    expect(row.notices).toBeGreaterThan(before);
   });
 });
 
@@ -448,31 +517,13 @@ it('an async call handed a primitive reports, when it settles, its edit of data 
       settled = foreignCall(async () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
         state.count++;
-      }, [1], () => state) as Promise<unknown>;
+      }, [1]) as Promise<unknown>;
     });
     before = row.notices;
   });
   await settled;
   await Promise.resolve();
   expect(row.notices).toBeGreaterThan(before);
-});
-
-it('a foreign call made while reading for another keeps each call\'s own registration', () => {
-  application(() => {
-    // `rows` is read through a getter that makes a foreign call handed an object. The outer call
-    // is handed an object too, so it is observed by its reads.
-    const inner = { count: 0 };
-    const outer = { count: 0 };
-    const row = owner('row', () => inner);
-    const root = () => {
-      foreignCall(() => {}, [inner], () => inner);
-      return outer;
-    };
-    boundary(() => { foreignCall(() => {}, [outer], root); });
-    const before = row.notices;
-    boundary(() => { inner.count++; });
-    expect(row.notices).toBeGreaterThan(before);
-  });
 });
 
 /**
@@ -562,7 +613,7 @@ it('the later comparison is spread out: no turn reads more than a small part', a
   expect(most).toBeLessThanOrEqual(250);
 });
 
-it('a call handed a primitive compares the least there is: the list it came from, or what packages hold', () => {
+it('a call handed a primitive compares neither the list it came from nor what packages hold', () => {
   const { objects, reads } = countedObjects(1000);
   watchForeign(() => [objects]);
   application(() => {
@@ -570,13 +621,10 @@ it('a call handed a primitive compares the least there is: the list it came from
     const { rows, inspected } = countedRows();
     boundary(() => {
       const [heldBefore, rowsBefore] = [reads(), inspected.count];
-      // `format(row.date)`: one row is far less than a thousand objects.
-      callHanded(calleeOf(format, true), [1], [], false, () => observeMutation([() => rows[5]], [() => {}], [], 2));
-      expect(reads() - heldBefore).toBeLessThanOrEqual(64);
-      // `format(rows[5].date)`: the list is more, and not looked through to its end. All of it is
-      // three reads a row: one to follow it, and one to compare it before and after.
-      callHanded(calleeOf(format, true), [1], [], false, () => observeMutation([() => rows], [() => {}], [], 2));
-      expect(inspected.count - rowsBefore).toBeLessThan(rows.length * 2);
+      // `format(rows[5].date)`: neither the list, nor what the package holds, before the boundary.
+      callHanded(calleeOf(format, true), [rows[5]!.id], [0], false);
+      expect(reads() - heldBefore).toBe(0);
+      expect(inspected.count - rowsBefore).toBe(0);
     });
   });
 });
@@ -714,7 +762,7 @@ it('detects mutations across consecutive boundaries and getters while caching pl
     // Mutate via a foreign call on a previously verified plain object.
     const before2 = row.notices;
     boundary(() => {
-      foreignCall((target: { active: boolean }) => { target.active = false; }, [items[7]], () => items);
+      foreignCall((target: { active: boolean }) => { target.active = false; }, [items[7]]);
     });
     expect(row.notices).toBeGreaterThan(before2);
 
@@ -868,12 +916,12 @@ class Scene {
 
 /** `new Constructor(...)` of a package, as compiled code makes it. */
 function construct<T>(constructor: new (...args: never[]) => T, ...args: unknown[]): T {
-  return constructHanded(constructor, args, [], () => observeMutation([], [], [], 2)) as T;
+  return constructHanded(constructor, args, []) as T;
 }
 
 /** `object.method(...args)` where `object` is a package's, and shown or kept by the app. */
 function packageCall(object: object, method: string, ...args: unknown[]): unknown {
-  return callHanded(methodOf(object, method, true), args, true, true, () => observeMutation([() => object], [() => {}], [], 2));
+  return callHanded(methodOf(object, method, true), args, true, true);
 }
 
 it('a call of a library\'s large object reads a bounded part of it', () => {

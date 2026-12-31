@@ -374,7 +374,10 @@ evaluation: parent attributes evaluate before child expressions.
 | `model.ts` | `ModulePlan`, `ComponentPlan`, `Template`, memo groups, writes and text/attribute/property/event site contracts |
 | `index.ts` | Plans component setup and returned markup, retains each site's binding inputs and invokes state/write/memo feature planning; selects writable takeover candidates and distinguishes direct replay writes from nested callback writes |
 | `evaluation.ts` | What evaluating an expression again would do: what it reads, whether it writes state, and whether it does more than give its value. For the program that evaluates a component's sites together (`core/emit/text.ts`, `wiki5/text.md`) |
-| `foreign-reads.ts` | Which property reads may run a getter of an object code outside the program made, through props and arguments, for `evaluation.ts` |
+| `foreign-reads.ts` | Which property reads may run a getter of an object code outside the program made, through props and arguments, for `evaluation.ts`. |
+| `made-by-library.ts` | Which names hold an object that a library made (`state-and-derived.md`, "What a library made") |
+| `kept-inside.ts` | Which functions keep their values to themselves, so that nobody has to be told of an edit of one (`state-and-derived.md`, "What a function keeps to itself") |
+| `derived-from.ts` | Which values a component or module derives something from, so that an edit inside them is followed (`features/state/shared-dom.ts`, `optimize/unread-roots.ts`) |
 | `storage.ts` | Selects the lexical activation retaining a binding: module, function or nested block; var retains its function owner |
 | `template.ts` | Builds the node sequence, static markup and expression sites; keeps repeated attributes in authored order; shares the primitive-result query with the optional binding proof |
 | `jsx.ts` | JSX whitespace, attribute aliases, namespaces and conservative template-parsing eligibility |
@@ -445,6 +448,7 @@ to none.
 | `names.ts` | Allocates generated names against authored names; `of(node, base)` shares distinct roles for one authored node |
 | `quote.ts` | Parses and copies generated statement snippets, filling AST holes; syntax that cannot parse at module scope uses builders directly. A snippet's offsets are zeroed, as a built node's, so source maps leave it unmapped |
 | `copy.ts` | Copies authored syntax with identity-keyed replacements, without changing analyzer nodes |
+| `held-reads.ts` | Wraps the names that a step only puts in a library's object as `heldRead(() => …)`, after every other rewrite of them (`state-and-derived.md`, "What a library made") |
 | `chains.ts` | Keeps an optional chain's short-circuit where a rewrite wraps one of its links ("Optional chains" below) |
 | `chains.test.ts` | Which chains are tested first, and which stay as written |
 | `recovery.ts` | Captures dynamic ownership around existing authored try statements and restores it before catch patterns/bodies and finally; adds no exception wrappers |

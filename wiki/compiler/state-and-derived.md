@@ -727,6 +727,83 @@ if (o.b % 2) d = …` replayed the `if` over a stale `d` when `o.b` changed (fou
 the full generator, seed -785770448; case `derived: a value whose initializer calls
 a method replays from its initializer when a builder input changes`).
 
+### What a library made
+
+A component can hold objects with a life of their own, which code outside the program made: a 3D scene, a map, an
+editor. Before 2026-12-31 an edit of one was an input like any other, and a click lost its own change:
+
+```js
+const world = new lib.World();
+const box = new lib.Box();
+world.add(box);                              // may build `world`, and `box` too: it sets `box.parent`
+<button onClick={() => { box.turn++; }}>     // made both anew, and `box.turn` was 0 again
+```
+
+The rule: **a call's inputs are what it reads and does not itself change, and a library's object is made again only for
+the program's own data, never because another of the library's objects changed.** In parts:
+
+1. What only a call that may build a value reads is no input of the value's initializer (`MemoPlan.initializerInputs`):
+   `world.add(box)` reads `box`, `new lib.World()` does not.
+2. A value that a step was seen to change itself is not that step's input, until a handler assigns it. This holds
+   for any value: a step that ran for its own change would run for each change.
+3. A library's object that a step puts in another one (`new lib.Mesh(paint)`, `world.add(box)`) is an input only by which object
+   it is. The mesh holds the paint itself, so an edit of the paint is there already. If the paint is **made** again,
+   the mesh is too.
+4. What the program holds is as before. `const mesh = new lib.Mesh(color)` is made again as `color` changes, and so is
+   what holds the mesh. A list that a library filled from another list is filled again. `const rows = table.shown()`
+   is asked again after `table.sort()`.
+
+`madeByLibrary` (`core/plan/made-by-library.ts`) says which values these are: `const x = new C()`, never assigned again, where `C` is
+certainly not the program's (`certainlyForeign`). Anything less sure follows the general rule.
+
+Which call changed what is known only as it runs, so the rule is worked out in two places:
+
+- **In one group** the compiler lists, for each step, which of the group's values it reads and of which an edit makes it run again
+  (`planMutual`, `MemoGroupPlan.mutual`). Each value is a bit. The statement that runs notes what it changed, and
+  `madeAgain` (`packages/runtime/src/build-group.ts`) gives the values to make again: when a value is made again, every step that
+  makes it runs again, and so do that step's other values. A group where a step waits for a source is made again as a whole.
+- **Between groups**, and for an object of the module or of another file (`import { paint } from './paint'`, `paints.paint`), the
+  read is emitted as `heldRead(() => …)` (`planHeld`, `core/emit/held-reads.ts`): a dependency that is compared by the object, not by its
+  version.
+
+It holds the same at the top of a file, in a function, and across files. The reference has the rule on its own
+(`tests/reference/library.ts`; `stepReads` in `transform.ts`; `$traced` in `runtime.ts`).
+
+Cases: `state-and-derived.library-objects.test.ts` and `state-and-derived.library-objects-shared.test.ts`. What is emitted:
+`features/derived/library-objects.test.ts`. The steps on their own: `packages/runtime/tests/build-group.test.ts`; the reads:
+`packages/runtime/tests/held-reads.test.ts`. What such an object costs as the library is called is in
+[handlers.md](handlers.md#large-library-objects).
+
+### What a function keeps to itself
+
+Physics, a game, an editor and a chart are often written as one function that sets everything up and gives back a few buttons to
+press:
+
+```js
+function openScene(canvas) {
+  const places = new Float32Array(1200);
+  let count = 0;
+  renderer.setAnimationLoop(() => { places[0] += 1; /* … */ });
+  return { set(wanted) { count = wanted.count; }, close() { renderer.dispose(); } };
+}
+```
+
+What it returns can be called, but gives nothing back. So no page can ever show `places` or `count`, and nobody has to be told of
+them. **Such a function is emitted as it was written**: `count` is no shared state, and `places[0] += 1` is a plain store. An
+interpreted phone takes 35 µs for a store that is told of, and a loop makes thousands for each picture.
+
+`keepsInside` (`core/plan/kept-inside.ts`) decides it for a whole function: it keeps all of its values inside or none. It holds when
+
+- all it returns is nothing, a function that gives nothing back, or an object of such functions;
+- no value of its own is given to code outside it: stored there, thrown, or handed to a function of the program. Numbers and texts
+  are only copies. A library or the browser may have it, since what they change is looked at as they return;
+- each function it returns does something to it, or has no use for what changes in it. A function that only reads, and tells the
+  world (`apply() { document.title = title; }`), is one that an effect calls to have it told again.
+
+A function with markup, a request, an effect, a class, `await` or `eval` in it is never one. Two kinds of edits inside one are still
+told of: a property of a library's object, since the page may have that object from the library too; and what a method of an object in
+a list does (`withoutKept`, `features/handlers/plan.ts`). Tests: `core/plan/kept-inside.test.ts`.
+
 ## Cases to test
 
 Case files for this page: `tests/cases/state-and-derived.test.ts` (general),

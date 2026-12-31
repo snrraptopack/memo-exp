@@ -22,7 +22,8 @@ import { createComputation } from './computation';
 import { createWriteBatch } from './write-batch';
 import { createBuildScope, isBuilding } from './build-scope';
 import { afterRefs, hasPendingRefs } from './ref-queue';
-import { mutatedSince, mutationTime, sameFields, type Fields } from './mutation-clock';
+import { recoveryHooks } from './recovery-hooks';
+import { isOfLibrary, mutatedSince, mutationTime, noteReader, sameFields, type Fields } from './mutation-clock';
 
 export type EffectCallback = () => void | CleanupDisposer | PromiseLike<void | CleanupDisposer>;
 export type EffectCondition = () => unknown;
@@ -34,14 +35,25 @@ export interface EffectTracking {
   readonly fields?: readonly InputFields[] | undefined;
 }
 
-/** In a list of its own: the component's object of props, a new one at each pass of its parent. */
-export type InputFields = Fields | readonly [Fields] | undefined;
+/**
+ * In a list of its own: the component's object of props, a new one at each pass of its parent. A function, which reads the
+ * input: the effect only hands it on (`compiler/src/features/effects/handed.ts`).
+ */
+export type InputFields = Fields | readonly [Fields] | (() => unknown) | undefined;
 
 /** Whether an effect's input is as it was at `time`, when it was `previous`. */
 function sameInput(previous: unknown, next: unknown, time: number, fields: InputFields): boolean {
-  if (fields === undefined) return Object.is(previous, next) && !mutatedSince(next, time);
+  if (fields === undefined || typeof fields === 'function') return Object.is(previous, next) && !mutatedSince(next, time);
   if (!isPropsFields(fields)) return Object.is(previous, next) && !mutatedSince(next, time, fields);
   return sameFields(previous, next, fields[0]) && !mutatedSince(next, time, fields[0]);
+}
+
+/** The library's objects that `value` is: one, or a list or plain object of nothing else. Null where it is anything more. */
+function objectsIn(value: unknown): readonly unknown[] | null {
+  if (isOfLibrary!(value)) return [value];
+  if (value === null || typeof value !== 'object') return null;
+  const objects = Array.isArray(value) ? [...value] : Object.getPrototypeOf(value) === Object.prototype ? Object.values(value) : [];
+  return objects.length > 0 && objects.every(isOfLibrary!) ? objects : null;
 }
 
 function isPropsFields(fields: Fields | readonly [Fields]): fields is readonly [Fields] {
@@ -58,6 +70,9 @@ export function registerEffect(
   let current = callback;
   let inputs = tracking?.inputs;
   let values: readonly unknown[] = [];
+  // Which of them the last run set up something with that lasts, by their place: a library's object, which that holds itself. An
+  // edit inside it is there already, so only another object in its place makes the effect run again (`objectsIn`).
+  let held: Map<number, readonly unknown[]> | null = null;
   let stamp = mutationTime();
   let ran = false;
   let running = false;
@@ -80,7 +95,22 @@ export function registerEffect(
   const changedInputs = (): boolean => {
     const next = inputs?.() ?? [];
     return next.length !== values.length
-      || next.some((value, index) => !sameInput(values[index], value, stamp, tracking?.fields?.[index]));
+      || next.some((value, index) => {
+        const objects = held?.get(index);
+        if (objects === undefined || !Object.is(values[index], value)) return !sameInput(values[index], value, stamp, tracking?.fields?.[index]);
+        const now = objectsIn(value);
+        return now === null || now.length !== objects.length || now.some((object, at) => object !== objects[at]);
+      });
+  };
+  /** Once a run gave its cleanup: which of `values` that holds. */
+  const holdInputs = (): void => {
+    if (isOfLibrary === null) return;
+    tracking?.fields?.forEach((read, index) => {
+      const objects = typeof read === 'function' ? objectsIn(values[index]) : null;
+      if (objects === null) return;
+      (held ??= new Map()).set(index, objects);
+      computation.hold(read as () => unknown);
+    });
   };
   const check = (): void => {
     if (!ran || computation.changed() || changedInputs()) invalidateEntity(id);
@@ -139,7 +169,12 @@ export function registerEffect(
       // Capture inputs at execution, after refs and the rest of setup exist.
       inputs?.();
       const next = batch.listener(current)();
+      // What a library changed of what this run handed to it is this run's own edit, and does not make it run again.
+      recoveryHooks.checkCrossed();
       values = inputs?.() ?? [];
+      held = null;
+      if (typeof next === 'function') holdInputs();
+      if (noteReader !== null) for (const [index, value] of values.entries()) if ((held as Map<number, unknown> | null)?.has(index) !== true) noteReader(value);
       stamp = mutationTime();
       if (tracking !== undefined) computation.end();
       ran = true;

@@ -45,7 +45,7 @@ function insideImperative(module: Module, node: Node, fns: ReadonlySet<Node>): b
 }
 
 /** Functions that only ever run as intrinsic event listeners, `$cleanup` callbacks, or their private helpers. */
-function imperativeFunctions(module: Module, plan: ModulePlan): ReadonlySet<Node> {
+export function imperativeFunctions(module: Module, plan: ModulePlan): ReadonlySet<Node> {
   const roots = new Set<Node>([...eventValues(plan), ...cleanupCallbacks(plan)]);
   const fns = new Set<Node>();
   for (const value of roots) {

@@ -1,7 +1,7 @@
 /** Direct member stores keep native evaluation and report each completed target. */
 import { b, type Expression, type Node, type Statement, type Binding } from 'yuku';
 import { is } from 'yuku/utils';
-import { findAll } from '../../core/syntax';
+import { findAll, type Module } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
 import type { ComponentBitmask, Names } from '../../core/emit/names';
@@ -32,15 +32,15 @@ interface MutationEmitOptions {
   readonly replayScope?: string;
 }
 
-/** A foreign call the runtime makes, or starts observing, with what it hands registered (`handOver`). */
-interface HandedCall {
-  readonly made: (observing: readonly Node[]) => Node;
-  /** The observations of the plans on the call so far, the widest first. */
-  readonly observing: readonly Node[];
-}
-
-/** By the node that replaced the call, which the owners emitted later find in their replacements. */
-const handedCalls = new WeakMap<Node, HandedCall>();
+/**
+ * What replaced a call that hands values to code that is not compiled. Several plans may be on one call, of one owner or of
+ * two: a handler's `sdk.log(row.id)` is the module's for `sdk`, then the component's for `row`. The later finds the earlier's
+ * node in its replacements.
+ *
+ * - `told`: the runtime is told of the call and of all it hands (`callHanded`, `calledOptional`): nothing is left to do.
+ * - `named`: what the call names is handed around it (`aroundHanded`), so a later plan goes around that.
+ */
+const handedCalls = new WeakMap<Node, 'told' | 'named'>();
 
 export function emitMutations(
   plans: readonly MutationPlan[],
@@ -179,34 +179,20 @@ export function emitMutations(
     return notify;
   };
 
-  // Calls the runtime makes once it has registered what they hand (`foreign-crossings.ts`,
-  // `callHanded`): each plan on the same call adds its observation, which the runtime starts after
-  // the call's arguments are evaluated and finishes with its result. A plan seen later is wider,
-  // so its observation goes outside the others, as `finish` wrappers nested. The earlier plan may
-  // be another owner's: a handler's `sdk?.log(row.id)` is the module's for `sdk`, then the
-  // component's for `row`.
-  const handedCallOf = (operation: Node): HandedCall | undefined => {
+  // What a call hands to code that is not compiled, and gets back, crosses as values (`foreign-crossings.ts`):
+  // `remember(current())` hands what `current()` returns. `null` where the runtime is told of all of it. It then compares
+  // once, as the stretch of code that made the call ends, so nothing is observed around the call (`callHanded`).
+  const crossed = (module: Module, operation: Node): { readonly call: Node; readonly back: boolean } | null => {
     const replacement = replacements.get(operation);
-    return replacement === undefined ? undefined : handedCalls.get(replacement);
-  };
-  const handOver = (operation: Node, made: HandedCall['made'] | null, observing: Node): boolean => {
-    const known = handedCallOf(operation) ?? (made === null ? undefined : { made, observing: [] });
-    if (known === undefined) return false;
-    // A new list, since each owner copies the replacements it starts from: two of them may add
-    // their own observation to the same earlier call.
-    const entry: HandedCall = { ...known, observing: [observing, ...known.observing] };
-    const call = entry.made(entry.observing);
-    handedCalls.set(call, entry);
-    replacements.set(operation, call);
-    return true;
-  };
-
-  // The name an optional call's observations go by, declared as a variable where the call suspends
-  // (`foreign-crossings.ts`, `optionalCall`).
-  const holdObservations = (declared: boolean): string => {
-    const held = names.fresh('_observed');
-    if (declared) declarations.push(statement('var $$held;', { held }));
-    return held;
+    const earlier = replacement === undefined ? undefined : handedCalls.get(replacement);
+    if (earlier === 'told') return null;
+    const copied = copy(operation, replacements);
+    if (earlier === 'named') return { call: copied, back: false };
+    const crossing = observedCrossing(module, operation, copied, runtime);
+    if (!crossing.handed) return crossing;
+    handedCalls.set(crossing.call, 'told');
+    replacements.set(operation, crossing.call);
+    return null;
   };
 
   for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
@@ -251,26 +237,14 @@ export function emitMutations(
       continue;
     }
     if (plan.chained === true) {
-      // A call handing its receiver to foreign code: the runtime makes it and starts this
-      // observation, given the receiver, after the arguments (`callHanded`).
       const file = plan.targets[0]!.binding.binding.file;
-      if (handsToForeign(file, plan.operation)) {
-        const made = handedCallOf(plan.operation) !== undefined
-          ? null
-          : observedCrossing(file, plan.operation, copy(plan.operation, replacements), runtime, holdObservations).made;
-        const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
-        const notify = notifierOf(plan.targets[0]!.binding);
-        const held = names.fresh('_held');
-        const start = expression(`($$held) => $$runtime.observeMutation([() => $$held], [$$notify], [${packageValue ? '0' : ''}], 2)`, {
-          runtime, held, notify,
-        });
-        if (handOver(plan.operation, made, start)) continue;
-      }
-      const call = copy(plan.operation, replacements);
+      const hands = handsToForeign(file, plan.operation);
+      const crossing = hands ? crossed(file, plan.operation) : null;
+      if (hands && crossing === null) continue;
+      const call = crossing === null ? copy(plan.operation, replacements) : crossing.call;
       if (!is.CallExpression(call)) continue;
       const callee = call.callee;
       const held = names.fresh('_receiver');
-      const notify = notifierOf(plan.targets[0]!.binding);
       let receiver: Node;
       if (is.MemberExpression(callee)) {
         receiver = callee.object;
@@ -288,26 +262,53 @@ export function emitMutations(
       // variable instead. It is read before anything can suspend: the call takes it as `this`
       // ahead of its arguments, and the observation keeps its own copy.
       const suspends = findAll(plan.operation, 'AwaitExpression').length > 0 || findAll(plan.operation, 'YieldExpression').length > 0;
-      // Foreign code's value keeps state a snapshot may not see, and a call whose callee may be
-      // foreign code hands it the receiver (`foreign-values.ts`).
+      // A call whose callee may be foreign code hands it the receiver, and foreign code's value keeps
+      // state a snapshot may not see (`foreign-values.ts`).
       const packageValue = holdsForeignValue(plan.targets[0]!.binding.binding);
-      const hands = handsToForeign(plan.targets[0]!.binding.binding.file, plan.operation);
       const observe = (observed: string) => hands
-        ? expression(`$$runtime.observeMutation([() => $$observed], [$$notify], [${packageValue ? '0' : ''}], 2)`, { runtime, observed, notify })
-        : packageValue
-        ? expression('$$runtime.observeMutation([() => $$observed], [$$notify], [0])', { runtime, observed, notify })
-        : expression('$$runtime.observeMutation([() => $$observed], [$$notify])', { runtime, observed, notify });
+        ? expression('$$runtime.aroundHanded($$observed)', { runtime, observed })
+        : expression(`$$runtime.observeMutation([() => $$observed], [$$notify]${packageValue ? ', [0]' : ''})`, {
+          runtime, observed, notify: notifierOf(plan.targets[0]!.binding),
+        });
+      let around: Expression;
       if (suspends) {
         const observed = names.fresh('_held');
         declarations.push(statement('var $$held;', { held }));
-        replacements.set(plan.operation, expression('($$held = $$receiver, (($$observed) => $$observe)($$held).finish($$call))', {
+        around = expression('($$held = $$receiver, (($$observed) => $$observe)($$held).finish($$call))', {
           held, observed, observe: observe(observed), call, receiver,
-        }));
+        });
       } else {
-        replacements.set(plan.operation, expression('(($$held) => $$observe.finish($$call))($$receiver)', {
+        around = expression('(($$held) => $$observe.finish($$call))($$receiver)', {
           held, observe: observe(held), call, receiver,
-        }));
+        });
       }
+      const replacement = crossing?.back === true ? expression('$$runtime.fromForeign($$around)', { runtime, around }) : around;
+      if (hands) handedCalls.set(replacement, 'named');
+      replacements.set(plan.operation, replacement);
+      continue;
+    }
+    const module = plan.targets[0]?.binding.binding.file;
+    const crossing = plan.kind === 'call' && plan.compiled !== true && module !== undefined ? crossed(module, plan.operation) : undefined;
+    if (crossing === null) continue;
+    if (crossing !== undefined && handsToForeign(module!, plan.operation)) {
+      // The runtime cannot make this call, nor see what it hands: all that it names is handed around it.
+      const named = new Set(plan.targets.map((target) => target.binding.binding));
+      const site = module!.scopeOf(plan.operation);
+      for (const name of [...foreignNamesIn(module!, plan.operation), ...handedNames(module!, plan.operation)]) {
+        // Never one that a local shadows there.
+        if (site.lookup(name.name) === name) named.add(name);
+      }
+      const values = plan.targets.flatMap(({ binding }) => valuesOf(binding, options));
+      for (const name of named) {
+        if (!plan.targets.some((target) => target.binding.binding === name)) values.push(expression('$$name', { name: name.name }));
+      }
+      const handing = b.CallExpression({
+        callee: expression('$$runtime.aroundHanded', { runtime }), arguments: values, optional: false,
+      });
+      const around = expression('$$handing.finish($$call)', { handing, call: crossing.call });
+      const replacement = crossing.back ? expression('$$runtime.fromForeign($$around)', { runtime, around }) : around;
+      handedCalls.set(replacement, 'named');
+      replacements.set(plan.operation, replacement);
       continue;
     }
     const notifications = [];
@@ -317,13 +318,8 @@ export function emitMutations(
     for (const { binding, member } of plan.targets) {
       if (plan.kind === 'call') {
         const notify = notifierOf(binding);
-        const payload = options.values?.get(binding);
-        const values = payload === undefined
-          ? options.importedValues?.get(binding.binding) ?? [expression('$$binding', { binding: binding.binding.name })]
-          : [payload];
-
         const foreign = holdsForeignValue(binding.binding);
-        for (const value of values) {
+        for (const value of valuesOf(binding, options)) {
           if (foreign) packageReads.push(numberLiteral(reads.length));
           notifications.push(expression('$$notify', { notify }));
           reads.push(expression('() => $$value', { value }));
@@ -355,31 +351,21 @@ export function emitMutations(
         }));
       }
     }
-    // Foreign code (`foreign-values.ts`). A name the call contains that may hold a foreign value
-    // is read as a hidden read, as a target holding one is: its state may sit in a closure no
-    // snapshot sees (`box` in `items.map((x) => x + box.value)`). A call whose callee may be
-    // foreign code also hands it what the call names: those objects become touchable (`2`).
+    // A name the call contains that may hold a foreign value (`foreign-values.ts`) is read as a
+    // hidden read, as a target holding one is: its state may sit in a closure no snapshot sees
+    // (`box` in `items.map((x) => x + box.value)`).
     // A name is read only where it resolves to the same binding: never one a local shadows.
-    const module = plan.targets[0]?.binding.binding.file;
-    let foreign: 2 | undefined;
-    if (plan.kind === 'call' && module !== undefined && !plan.compiled) {
+    if (crossing !== undefined) {
       const named = new Set(plan.targets.map((target) => target.binding.binding));
-      const site = module.scopeOf(plan.operation);
-      const read = (name: Binding, hidden: boolean) => {
-        if (named.has(name) || site.lookup(name.name) !== name) return;
+      const site = module!.scopeOf(plan.operation);
+      for (const name of foreignNamesIn(module!, plan.operation)) {
+        // A foreign function only called keeps no state its own value shows.
+        if (named.has(name) || site.lookup(name.name) !== name || onlyCalled(module!, plan.operation, name)) continue;
         named.add(name);
         const node = stateNodeOf(name);
-        if (hidden) packageReads.push(numberLiteral(reads.length));
+        packageReads.push(numberLiteral(reads.length));
         notifications.push(expression('$$notify', { notify: node === undefined ? importedNotifier() : notifierOf(node) }));
         reads.push(expression('() => $$value', { value: expression('$$name', { name: name.name }) }));
-      };
-      for (const name of foreignNamesIn(module, plan.operation)) {
-        // A foreign function only called keeps no state its own value shows.
-        if (!onlyCalled(module, plan.operation, name)) read(name, true);
-      }
-      if (handsToForeign(module, plan.operation)) {
-        foreign = 2;
-        for (const name of handedNames(module, plan.operation)) read(name, false);
       }
     }
     if (plan.kind === 'call' && plan.compiled === true) {
@@ -399,21 +385,11 @@ export function emitMutations(
       continue;
     }
     if (plan.kind === 'call') {
-      // What the call hands to foreign code, and what it gets back, cross as values
-      // (`foreign-crossings.ts`): `remember(current())` hands what `current()` returns.
-      const crossing = module === undefined || handedCallOf(plan.operation) !== undefined
-        ? { call: copy(plan.operation, replacements), back: false, made: null }
-        : observedCrossing(module, plan.operation, copy(plan.operation, replacements), runtime, holdObservations);
       // Nobody keeps a clock for these names, and each stays the same value until the call ends. So the values do,
       // without a function to read each again: an app that draws makes thousands of such calls in one go.
       const aliasesOnly = packageReads.length === 0 && reads.length === plan.targets.length
         && plan.targets.every(({ binding }) => isPlainAlias(binding, options, importedNotify !== undefined && notifierOf(binding) === importedNotify));
-      const observe = foreign !== undefined
-        ? expression('$$runtime.observeMutation($$reads, $$notifications, $$packageReads, $$foreign)', {
-          runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
-          packageReads: b.ArrayExpression({ elements: packageReads }), foreign: numberLiteral(foreign),
-        })
-        : aliasesOnly
+      const observe = aliasesOnly
         ? expression('$$runtime.observeAliases($$values)', {
           runtime, values: b.ArrayExpression({ elements: plan.targets.map(({ binding }) => expression('$$name', { name: binding.binding.name })) }),
         })
@@ -425,15 +401,21 @@ export function emitMutations(
           runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
           packageReads: b.ArrayExpression({ elements: packageReads }),
         });
-      if (handOver(plan.operation, crossing.made, expression('() => $$observe', { observe }))) continue;
-      const operation = crossing.call;
+      const operation = crossing?.call ?? copy(plan.operation, replacements);
       const observed = expression('$$observe.finish($$operation)', { observe, operation });
-      replacements.set(plan.operation, crossing.back
+      replacements.set(plan.operation, crossing?.back === true
         ? expression('$$runtime.fromForeign($$observed)', { runtime, observed })
         : observed);
     }
   }
   return { replacements, declarations, notifiers: notifiers as ReadonlyMap<BindingNode, string> };
+}
+
+/** What `binding` holds, as code outside its own markup reads it. */
+function valuesOf(binding: BindingNode, options: MutationEmitOptions): Expression[] {
+  const payload = options.values?.get(binding);
+  if (payload !== undefined) return [payload];
+  return [...options.importedValues?.get(binding.binding) ?? [expression('$$binding', { binding: binding.binding.name })]];
 }
 
 /** Whether a call can be handed `binding` as it is: a name for some data, which keeps its value and has no clock of its own. */

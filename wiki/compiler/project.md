@@ -541,7 +541,8 @@ the package, a project-only `#x`), compiles the package once with the compiler s
 compile is never published, adds the framework packages the compiled output imports as peers, and
 generates the `package.json` with `exports` pointing at the source and the marker. Declarations
 come from the package's own `tsc` (`project/packages/declarations.ts`). The framework's JSX types
-are `src/jsx-types.ts` (`@auwla/compiler/jsx`), TypeScript source: a declaration file in the
+are `src/jsx-types.ts` (`@auwla/compiler/jsx`), with `src/web-types.ts` for what browsers have and TypeScript's
+`lib.dom` does not name yet, both TypeScript source: a declaration file in the
 staging folder imports them by their `node_modules` path, so `tsc` reads them as a library's
 instead of emitting them outside `rootDir`. Until 2026-11-18 it looked for the old compiler's
 `dist/jsx-types.d.ts`, which went with it, and `native-package.test.ts` caught it. Being source,

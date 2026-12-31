@@ -9,10 +9,11 @@ import {
   getExtensionStore,
   onEntityDispose,
   peekExtensionStore,
+  type ApplicationRuntime,
   type Entity,
 } from './kernel';
-import { unreported, untracked } from './computation';
-import { askFields, fieldsAsked, type Fields } from './mutation-clock';
+import { followedKeys, unreported, untracked } from './computation';
+import { askFields, fieldsAsked, noteReader, type Fields } from './mutation-clock';
 
 /**
  * Where a walk found an object: the container and the key it is stored under. `ENTRY` marks a
@@ -28,6 +29,8 @@ export interface Root {
   readonly direct?: () => void;
   /** The fields that are read of its value, where the compiler knows them all (`compiler/src/optimize/read-fields.ts`). */
   readonly fields?: Fields;
+  /** Of a component's value that only its callbacks read: the key they read it by. Nobody goes by the value until a computation does. */
+  readonly key?: object;
 }
 
 /**
@@ -83,6 +86,74 @@ class SharedSlot implements Slot {
 interface SharedState {
   readonly list: WeakRef<readonly Root[]>;
   readonly slots: SharedSlot[];
+  /**
+   * Whether anything reads the state again after a change: a view, an effect, or a value derived from it. A function that
+   * makes a scene and starts its loop has state too, for its callbacks, and nobody else ever reads that. Its roots are
+   * not indexed, and what a library made is not compared for them (`library-objects.ts`, `unseen`).
+   */
+  followed: boolean;
+}
+
+/** What makes a list of roots, where it says who reads them (`shared-writes.ts`). */
+interface RootOwner {
+  /** The keys that its state is read by, or null where values are derived from it, which are asked for only later. */
+  followers?(): readonly object[] | null;
+}
+
+/** What nobody has followed yet, by the keys it is read by: a whole shared state, or the root of one value (`Root.key`). */
+const unfollowed = new WeakMap<object, SharedState | Slot>();
+
+/** A computation settled that read `key`. */
+function follow(key: object): void {
+  const state = unfollowed.get(key);
+  if (state === undefined) return;
+  unfollowed.delete(key);
+  if (!('slots' in state)) {
+    // Not `index`: the computation is about to subscribe to the key, and has not yet.
+    addToIndex(state);
+    return;
+  }
+  if (state.followed) return;
+  state.followed = true;
+  state.slots.forEach(index);
+}
+
+/**
+ * Index a new root. One that is read through a key waits until something reads it (`follow`): an edit of it has nobody to
+ * tell, and walking it would count as showing it.
+ */
+function index(slot: Slot): void {
+  const key = slot.root?.key;
+  if (noteReader !== null && key !== undefined && !followedKeys.has(key)) unfollowed.set(key, slot);
+  else addToIndex(slot);
+}
+
+/** Have `slot` walked before the next lookup: the page goes by what its root gives. */
+function addToIndex(slot: Slot): void {
+  const { root } = slot;
+  if (root === null) return;
+  slot.store.unwalked.add(slot);
+  noteRoot(root);
+}
+
+/** The page goes by what `root` gives (`mutation-clock.ts`, `noteReader`), unless nothing has read it yet. */
+function noteRoot(root: Root): void {
+  if (noteReader !== null && (root.key === undefined || !unfollowed.has(root.key))) noteReader(readRoot(root));
+}
+
+/**
+ * A library made something that is compared only where someone goes by it: say what is gone by already. A root that is
+ * mounted by now counts as read, even one with a key: until now, nothing noted who read it.
+ */
+export function noteMountedRoots(runtimes: readonly ApplicationRuntime[]): void {
+  followedKeys.follow = follow;
+  for (const runtime of runtimes) {
+    const components = runtime.state.extensions.get('aw:mutation-roots') as RootStore | undefined;
+    for (const slots of components?.entities.values() ?? []) {
+      for (const { root } of slots) if (root !== null) noteRoot(root);
+    }
+  }
+  for (const state of sharedStates) state.list.deref()?.forEach(noteRoot);
 }
 
 /** Module and factory roots. One index per process: every application runtime reads them. */
@@ -111,15 +182,20 @@ export function registerSharedMutationRoots(owner: object, bindings: readonly Ro
   listOfOwner.set(owner, bindings);
   let state = stateOfList.get(bindings);
   if (state === undefined) {
-    state = { list: new WeakRef(bindings), slots: [] };
+    state = { list: new WeakRef(bindings), slots: [], followed: true };
     stateOfList.set(bindings, state);
     sharedStates.add(state);
     (forgetShared ??= new FinalizationRegistry(dropShared)).register(bindings, state);
+    const keys = noteReader === null ? null : (owner as RootOwner).followers?.();
+    if (keys != null && !keys.some(followedKeys.has)) {
+      state.followed = false;
+      for (const key of keys) unfollowed.set(key, state);
+    }
   }
   while (state.slots.length < bindings.length) {
     const slot = new SharedSlot(state, state.slots.length);
     state.slots.push(slot);
-    sharedIndex.unwalked.add(slot);
+    if (state.followed) index(slot);
   }
 }
 
@@ -198,7 +274,7 @@ export function watchMutationRoots(entity: Entity, bindings: readonly Root[]): v
   release(store, entity.id);
   const slots = bindings.map((root): Slot => ({ root, store, buckets: null }));
   store.entities.set(entity.id, slots);
-  for (const slot of slots) store.unwalked.add(slot);
+  slots.forEach(index);
   if (!fieldsAsked && bindings.some((root) => root.fields !== undefined)) askFields();
 }
 
@@ -211,6 +287,7 @@ export function checkMutationRoots(entity: Entity): void {
       continue;
     }
     const root = slot.root;
+    noteRoot(root);
     const known = reaches.get(root);
     if (known === undefined) {
       // Opaque edits forget the reach before notifying this component.
@@ -238,10 +315,12 @@ export function checkMutationRoots(entity: Entity): void {
 
 /** Shared readers return native bindings; checking identity does not walk their data. */
 export function checkSharedMutationRoots(bindings: readonly Root[]): void {
-  const slots = stateOfList.get(bindings)?.slots;
-  if (slots === undefined) return;
+  const state = stateOfList.get(bindings);
+  if (state === undefined || !state.followed) return;
+  const { slots } = state;
   for (let place = 0; place < slots.length; place++) {
     const root = bindings[place]!;
+    noteRoot(root);
     const known = reaches.get(root);
     if (known !== undefined && !Object.is(known.value, readRoot(root))) {
       // A reassignment can be the final action in a turn, such as clearing a

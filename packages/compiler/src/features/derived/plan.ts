@@ -3,7 +3,7 @@ import type { Node, Statement, VariableDeclaration, VariableDeclarator } from 'y
 import { is } from 'yuku/utils';
 import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { variableDeclaration, type InputQueries } from '../../core/graph/inputs';
-import type { Module } from '../../core/resolve';
+import { importedDefinition, runnerOf, type Module } from '../../core/resolve';
 import type { FieldPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
 import { isImmutableStaticData, moduleStaticData, type StaticDataInfo } from '../../core/plan/static-data';
@@ -12,6 +12,8 @@ import type { PlainFunctionValues } from '../../core/plan/plain-functions';
 import { literalFields } from './literal-fields';
 import { effectFree } from '../../optimize/effects';
 import { fixedDeclaration } from './fixed';
+import { memberDefinition } from '../../core/plan/foreign-reads';
+import { countsAsObject, madeByLibrary } from '../../core/plan/made-by-library';
 
 export function planMemos(
   graph: SemanticGraph, queries: InputQueries, components: ReadonlySet<Node | null>, plain: PlainFunctionValues,
@@ -114,8 +116,12 @@ export function planMemos(
       continue;
     }
     const inputs = new Set<BindingNode>();
+    // What only a call that may build it reads is no input of the initializer: `world.add(box)` reads `box`, and
+    // `new World()` does not.
+    const initializerInputs = new Set<BindingNode>();
     const roots: Node[] = [declarator.id, ...builders];
     if (declarator.init !== null) roots.unshift(declarator.init);
+    const ofInitializer = new Set(roots);
     const intrinsic = roots.some((root) => queries.inputsOf(module, root).reads.some((read) => {
       const binding = read.binding ?? read.reference.binding;
       const dependency = binding === null ? undefined : graph.bindings.get(binding);
@@ -130,6 +136,7 @@ export function planMemos(
         if (dependency === undefined || targets.includes(dependency)) continue;
         if (dependency.binding.declarations.some((name) => name.start >= root.start && name.end <= root.end)) continue;
         inputs.add(dependency);
+        if (ofInitializer.has(root)) initializerInputs.add(dependency);
       }
     }
     // Anything else that builds it starts again from its initial value each time.
@@ -155,7 +162,7 @@ export function planMemos(
       declaration: module.parentOf(declarator) as VariableDeclaration,
       declarator,
       nested: nestedVarStatement(first.binding) !== null,
-      targets, inputs: [...inputs],
+      targets, inputs: [...inputs], initializerInputs: [...initializerInputs],
       builders: [...builders].sort((left, right) => left.start - right.start),
       builderTargets: new Map([...builderTargets].map(([node, outputs]) => [node, [...outputs]])),
       possibleBuilders: new Map([...possibleBuilders].map(([node, outputs]) => [node, [...outputs]])),
@@ -166,7 +173,7 @@ export function planMemos(
     list.push(memo);
     owners.set(owner, list);
   }
-  return new Map([...owners].map(([owner, memos]) => [owner, groupMemos(memos, queries, staticData)]));
+  return new Map([...owners].map(([owner, memos]) => [owner, groupMemos(memos, queries, staticData, graph)]));
 }
 
 /**
@@ -194,8 +201,94 @@ interface Group {
   steps: Set<Statement | VariableDeclarator>;
 }
 
+/** Whether what `step` builds in `target` is a library's object. An initializer makes the value, so of that it is asked as it is. */
+function buildsObject(target: BindingNode, step: Node): boolean {
+  return is.VariableDeclarator(step) ? madeByLibrary(target) : countsAsObject(target, step);
+}
+
+/**
+ * What each step of a group reads of the group's own values (`MemoGroupPlan.mutual`). Only a call that may build something
+ * needs it: whether it did is known as it runs. Null where no step reads another value of the group, or where all that
+ * reads one is a single statement, whose flags tell the same (`features/derived/dom.ts`).
+ *
+ * An edit of a value makes the step that reads it run again, with two exceptions:
+ * - the step changes that value itself (`world.add(box)`). It would run for its own change, and a handler's `box.turn++`
+ *   would make both anew, and be lost;
+ * - the value is a library's object, and so is all that the step builds (`new Mesh(paint)`). The mesh holds the paint
+ *   itself, so the edit is there already. A scene's objects are made once, however much a loop moves them.
+ */
+function planMutual(
+  group: Group, owners: ReadonlyMap<BindingNode, Group>, outputs: ReadonlyMap<Node, ReadonlySet<BindingNode>>,
+  possibleOutputs: ReadonlyMap<Node, ReadonlySet<BindingNode>>, queries: InputQueries, graph: SemanticGraph,
+): MemoGroupPlan['mutual'] | null {
+  if (group.computations.length === 1 && group.computations[0]!.targets.length === 1) return null;
+  const module = group.computations[0]!.targets[0]!.binding.file;
+  const mutual = new Map<Node, { reads: BindingNode[]; edits: BindingNode[] }>();
+  let reading = 0;
+  let exempt = false;
+  for (const step of group.steps) {
+    const reads = new Set<BindingNode>();
+    for (const read of queries.inputsOf(module, step).reads) {
+      const binding = read.binding ?? read.reference.binding;
+      const node = binding === null ? undefined : graph.bindings.get(binding);
+      if (node !== undefined && owners.get(node) === group) reads.add(node);
+    }
+    const built = outputs.get(step) ?? new Set();
+    const possible = possibleOutputs.get(step) ?? new Set();
+    const amongLibrary = [...built].every((target) => buildsObject(target, step));
+    const edits = [...reads].filter((read) => {
+      const held = amongLibrary && countsAsObject(read, step);
+      exempt ||= held;
+      return !held;
+    });
+    if ([...reads].some((read) => !built.has(read) || possible.has(read))) reading++;
+    mutual.set(step, { reads: [...reads], edits });
+  }
+  const statements = [...group.steps].filter((step) => !is.VariableDeclarator(step)).length;
+  if (reading === 0 || reading === 1 && statements === 1 && !exempt) return null;
+  return mutual;
+}
+
+/**
+ * The second exception of `planMutual`, for an object that is not one of the group's own: `new Mesh(paint)`, where `paint`
+ * is another file's, or declared where nothing makes it again. Null where the group has none.
+ */
+function planHeld(
+  group: Group, owners: ReadonlyMap<BindingNode, Group>, outputs: ReadonlyMap<Node, ReadonlySet<BindingNode>>,
+  queries: InputQueries, graph: SemanticGraph,
+): MemoGroupPlan['held'] | null {
+  const module = group.computations[0]!.targets[0]!.binding.file;
+  const held = new Set<BindingNode>();
+  const full = new Set<BindingNode>();
+  const names = new Map<Node, BindingNode>();
+  for (const step of group.steps) {
+    const amongLibrary = [...outputs.get(step) ?? []].every((target) => buildsObject(target, step));
+    for (const { binding, reference } of queries.inputsOf(module, step).reads) {
+      const member = reference.file.parentOf(reference.node);
+      const exported = is.MemberExpression(member) && member.object === reference.node ? memberDefinition(reference.file, member) : null;
+      const read = exported ?? binding ?? reference.binding;
+      const node = read === null ? undefined : graph.bindings.get(importedDefinition(read) ?? read);
+      if (node === undefined || owners.get(node) === group) continue;
+
+      // A name inside a function that the step calls is read by others too.
+      const direct = reference.file === module && reference.node.start >= step.start && reference.node.end <= step.end
+        && runnerOf(module, reference.node) === runnerOf(module, step);
+      if (amongLibrary && direct && countsAsObject(node, step)) {
+        held.add(node);
+        names.set(exported === null ? reference.node : member!, node);
+      } else {
+        full.add(node);
+      }
+    }
+  }
+  if (names.size === 0) return null;
+  return { inputs: new Set([...held].filter((node) => !full.has(node))), reads: new Set(names.keys()) };
+}
+
 /** A shared statement is indivisible: reset its outputs and replay it once. */
-function groupMemos(memos: readonly MemoPlan[], queries: InputQueries, staticData: ReadonlyMap<import('yuku').Binding, StaticDataInfo>): MemoGroupPlan[] {
+function groupMemos(
+  memos: readonly MemoPlan[], queries: InputQueries, staticData: ReadonlyMap<import('yuku').Binding, StaticDataInfo>, graph: SemanticGraph,
+): MemoGroupPlan[] {
   const groups: Group[] = [];
   for (const memo of memos) {
     const declared = memo.nested ? [] : [memo.declarator];
@@ -249,7 +342,11 @@ function groupMemos(memos: readonly MemoPlan[], queries: InputQueries, staticDat
         possibleOutputs.set(step, possible);
       }
     }
+    const mutual = possibleOutputs.size === 0 ? null : planMutual(group, owners, outputs, possibleOutputs, queries, graph);
+    const held = planHeld(group, owners, outputs, queries, graph);
     return {
+      ...(mutual === null ? {} : { mutual }),
+      ...(held === null ? {} : { held }),
       dynamic: [...inputs].some((input) => storageOwner(input) !== storageOwner(group.computations[0]!.targets[0]!))
         || [...group.steps].some((step) => queries.inputsOf(group.computations[0]!.targets[0]!.binding.file, step).opaque),
       computations: group.computations,

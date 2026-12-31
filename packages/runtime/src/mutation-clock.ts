@@ -4,6 +4,7 @@
  * Kept separate from `mutation.ts` so components, effects, row caches, and text views
  * can read timestamps without pulling in the mutation-barrier / foreign-observation machinery.
  */
+import { endsWalk } from './handles';
 import { advanceWriteEpoch } from './write-epoch';
 
 const arrayIsArray = Array.isArray;
@@ -166,7 +167,10 @@ export function mutationTimeOf(time: number | null): void {
  */
 export function mutatedSince(value: unknown, time: number, fields?: Fields): boolean {
   if (fields !== undefined) fieldsAsked = true;
-  if (time === clock || !isObject(value)) return false;
+  if (!isObject(value)) return false;
+  // Asked before the time is: nothing would have noted an edit of it.
+  if (firstLook?.(value) === true) return true;
+  if (time === clock) return false;
   return fields === undefined
     ? editedBelow(value, time, new Set(), false)
     : editedInFields(value, time, fields, new Set());
@@ -192,7 +196,13 @@ function editedInFields(value: unknown, time: number, fields: Fields, seen: Set<
 
 /** An unreadable subtree rules out advancing a cached row's timestamp. */
 export function rowNeedsEvaluation(value: unknown, time: number): boolean {
-  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), true);
+  if (!isObject(value)) return false;
+  return firstLook?.(value) === true || time !== clock && editedBelow(value, time, new Set(), true);
+}
+
+/** `mutatedSince` for a caller that only passes `value` on, and shows nothing by it. */
+export function editedSince(value: unknown, time: number): boolean {
+  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), false);
 }
 
 /** Passed to `rowList.map`/`from` for pure non-closed row reuse so `row-list.ts` never statically imports `mutation.ts`. */
@@ -210,7 +220,7 @@ function editedBelow(value: object, time: number, seen: Set<object>, uncertain: 
 }
 
 /**
- * Whether what `container` holds is in the part of a library's large object that nothing follows (`mutation.ts`,
+ * Whether what `container` holds is in the part of a library's large object that nothing follows (`library-objects.ts`,
  * `isBeyond`): no edit of it was ever noted. Null until there is such an object.
  */
 let beyond: ((container: object, value: object) => boolean) | null = null;
@@ -219,10 +229,33 @@ export function leaveOut(test: (container: object, value: object) => boolean): v
   beyond = test;
 }
 
+/**
+ * A view, an effect or another reader goes by `value` from now on, and by all that it reaches, and has to hear of a change
+ * there. Only a library's objects need this said (`library-objects.ts`, `show`): nothing compares one that nobody goes by. Null
+ * until there is such an object, and most programs never have one.
+ */
+export let noteReader: ((value: unknown) => void) | null = null;
+
+/** Whether nobody went by `value` until now, so that nothing can tell if it changed. It is gone by from here on. */
+let firstLook: ((value: object) => boolean) | null = null;
+
+/** Whether a library made `value`: an object with a life of its own, and not a list. */
+export let isOfLibrary: ((value: unknown) => boolean) | null = null;
+
+/** `library-objects.ts` has the first object that is compared only where someone goes by it. */
+export function askReaders(
+  note: (value: unknown) => void, first: (value: object) => boolean, ofLibrary: (value: unknown) => boolean,
+): void {
+  noteReader = note;
+  firstLook = first;
+  isOfLibrary = ofLibrary;
+}
+
 function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
   if (seen.has(value)) return false;
   seen.add(value);
   if ((editedAt.get(value) ?? 0) > time) return true;
+  if (endsWalk(value)) return false;
   const below = (item: unknown) => isObject(item) && beyond?.(value, item) !== true && editedBelow(item, time, seen, uncertain);
   if (value instanceof Map) {
     let found = false;

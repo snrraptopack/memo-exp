@@ -228,6 +228,8 @@ export interface LifecycleCallPlan {
   readonly kind: '$effect' | '$cleanup';
   readonly owner: FunctionNode | null;
   readonly inputs: readonly Expression[];
+  /** Of `inputs`, those that an effect which may give a cleanup only hands on (`features/effects/handed.ts`). */
+  readonly handed?: ReadonlySet<Expression>;
 }
 
 export interface EffectGroupPlan {
@@ -372,6 +374,8 @@ export interface ComponentPlan {
   /** True when setup, memos, and sites run no authored code and need no `BuildScope`. */
   readonly quietScope?: boolean;
   readonly mutationRoots: readonly BindingNode[];
+  /** Optional (`optimize/unread-roots.ts`): the roots that only a callback reads, through the key they are published under. */
+  readonly publishedRoots?: ReadonlySet<BindingNode>;
   /** Optional (`optimize/read-fields.ts`): the props of which only these fields are read, and what takes such a prop as it is. */
   readonly readFields?: ReadonlyMap<BindingNode, ReadFields>;
 }
@@ -403,6 +407,18 @@ export interface MemoGroupPlan {
    * are not observed. Everything else about them, including their flags, stays planned.
    */
   readonly idleBuilders?: ReadonlySet<Node>;
+  /**
+   * Per step, the group's own values it reads, and those of them of which an edit makes it run again, unless it turns out
+   * to change the value itself (`features/derived/plan.ts`, `planMutual`). Given where the runtime has to work out which
+   * values an edit makes anew (`runtime/src/build-group.ts`).
+   */
+  readonly mutual?: ReadonlyMap<Node, { readonly reads: readonly BindingNode[]; readonly edits: readonly BindingNode[] }>;
+  /**
+   * A library's objects from outside the group that its steps only make other such objects with (`planHeld`). They are
+   * inputs by which object they are, not by what is edited inside them. `inputs` are those of the group's inputs that no
+   * step reads in another way, and `reads` the names in the source.
+   */
+  readonly held?: { readonly inputs: ReadonlySet<BindingNode>; readonly reads: ReadonlySet<Node> };
 }
 
 /** A body statement that builds no value, run again when what it read changes (`features/derived/watched.ts`). */
@@ -428,7 +444,10 @@ export interface MemoPlan {
   readonly nested: boolean;
   readonly targets: readonly BindingNode[];
   readonly inputs: readonly BindingNode[];
-  /** Source requests replay for their request inputs, independently of payload builders. */
+  /**
+   * What the initializer itself reads, with the statements that definitely build the value: not what only a call that may
+   * build it reads. For a source, its request's inputs alone: those of its payload's builders start no new request.
+   */
   readonly initializerInputs?: readonly BindingNode[];
   readonly builders: readonly (Statement | VariableDeclarator)[];
   readonly builderTargets: ReadonlyMap<Node, readonly BindingNode[]>;

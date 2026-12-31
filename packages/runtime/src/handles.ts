@@ -33,6 +33,17 @@ interface PageClasses {
   readonly DOMStringMap?: abstract new () => object;
 }
 
+/**
+ * `isHandle` for a walk that asks it of each object it comes to (`mutation-clock.ts`): most are plain objects and lists, and
+ * the page's own objects are neither. A native page's `<canvas>` holds its listeners and its drawing context in fields, and
+ * through those a walk came to the camera and the scene that a view edits at each picture: the canvas counted as edited, and
+ * the effect that opened the view opened it again, for ever (2026-12-31).
+ */
+export function endsWalk(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === Array.prototype ? marked.has(value) : isHandle(value);
+}
+
 export function isHandle(value: object): boolean {
   if (marked.has(value)) return true;
   // Read each time: a test installs a document after this module loads.

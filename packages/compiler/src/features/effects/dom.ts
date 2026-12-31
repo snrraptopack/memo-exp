@@ -11,7 +11,7 @@ export function emitLifecycleCalls(plan: ModulePlan, names: Names, runtime: stri
   const replacements = new Map<Node, Node>();
   const moduleOwner = stringLiteral(`aw:effects:${plan.module.path}`);
   const readAt = fieldsReadAt(plan, names);
-  for (const { call, kind, inputs, owner } of plan.effects.calls) {
+  for (const { call, kind, inputs, owner, handed } of plan.effects.calls) {
     const parent = owner === null ? moduleOwner : expression('$$id', { id: names.of(owner, '_id') });
     const args = b.ArrayExpression({ elements: call.arguments });
     if (kind === '$cleanup') {
@@ -26,7 +26,9 @@ export function emitLifecycleCalls(plan: ModulePlan, names: Names, runtime: stri
       register, site: stringLiteral(`${plan.module.path}:${call.start}`), args, parent,
       inputs: b.ArrayExpression({ elements: [...inputs] }),
     });
-    const fields = inputs.map((input) => inputFields(readAt(input)));
+    const fields = inputs.map((input) => {
+      return handed?.has(input) === true && !names.server ? expression('() => $$input', { input }) : inputFields(readAt(input));
+    });
     if (is.CallExpression(effect) && fields.some((entry) => entry !== null)) {
       effect.arguments.push(b.ArrayExpression({ elements: fields.map((entry) => entry ?? expression('void 0')) }));
     }

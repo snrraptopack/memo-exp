@@ -12,6 +12,11 @@ and runs their cleanup.
 - `plan.ts` recognizes unshadowed lifecycle calls by binding and finds the native
   statements that activate them, including visible helper calls. Component returns
   remain in their selector; only non-returning registration statements are wrapped.
+- `handed.ts` finds what an effect only hands on: `scene` in `$effect(() => openView(canvas, scene))`. An effect that
+  gives a cleanup has set up something that lasts and holds the scene itself. If a library made the scene, an edit inside
+  it doesn't run the effect again, which would open the view anew at each picture of an animation. Whether it gave a cleanup and who made the
+  object is known only as it runs, so `plan.ts` marks such inputs (`handed`) and `runtime/src/effect.ts` decides (`holdInputs`).
+  Tests: `handed.test.ts`.
 - `dom.ts` emits lifecycle calls and activation watches. All arguments, including
   extra arguments and spreads, evaluate in authored order. No exception wrapper
   is emitted.
@@ -48,6 +53,11 @@ and runs their cleanup.
 - An effect's reads are found like a derived value's: whatever it reads in its body,
   directly or through derived values and helpers it calls. Reads inside callbacks it
   creates are not its reads: they run later (`connection.onMessage(() => unread++)`).
+- Of a package imported whole it goes by the names it reads (`THREE.MathUtils`), not by all the package exports, and by no class
+  that it only makes objects of (`new THREE.Mesh()`): `inputAt` in `plan.ts`. Test:
+  `features/derived/library-objects.test.ts`.
+- What code that nobody compiled changed of what the effect handed it is found as the effect ends, before the effect notes what its
+  inputs were (`checkCrossed`, [handlers.md](handlers.md#a-call-is-only-noted)). It is the effect's own edit, and doesn't run it again.
 - Of a prop it follows the fields its component reads: an effect with `chat.messages.length` in a
   component that also shows `chat.title` does not run for `chat.draft = '…'` (`optimize.md`, "Read fields").
 - An update of a binding (`x++`, `x += 1`) is a write, not a read: it does not make

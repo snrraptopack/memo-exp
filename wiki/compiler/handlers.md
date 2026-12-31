@@ -34,6 +34,7 @@ Finds every place that changes state and makes the UI update after it.
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
 | `await.test.ts` | Native immediate-suspension checks, return await, operands/receivers, awaited call arguments and suspended factory ownership |
 | `packages/runtime/src/mutation.ts` | Member target preserving native key conversion, getter/setter receiver and successful-store notification |
+| `packages/runtime/src/library-objects.ts` | Which of a library's objects are compared around a call, and how far ("Large library objects" below). `mutation.ts` sets it up at the first call that is known to be foreign (`useLibrary`), so an app without one leaves the file out |
 | `packages/runtime/src/mutation-roots.ts` | The roots of components and of shared state, and the index from an object to the roots that hold it. A file of its own, as an app that only assigns its state needs no more of the two |
 | `packages/runtime/src/mutation-clock.ts` | When an object, or a field of it, was last edited: what a component, an effect and a kept row ask (`mutatedSince`, `sameFields`), without the rest of `mutation.ts` |
 | `packages/runtime/tests/mutation.test.ts` | Descriptor snapshots, cyclic/native data, partial-call recovery and key order |
@@ -709,9 +710,10 @@ observation saw nothing and `{store.getState().count}` never moved (`examples/st
 "npm zustand" cases). The old compiler showed it because it re-checked opaque readers every frame.
 
 The compiler marks the names that hold a foreign value (`foreign-values.ts`, `holdsForeignValue`;
-below, "State foreign code keeps"). An observed call passes those reads' indices
-(`observeMutation(reads, notify, [0])`) as hidden reads. When the call ends, every view that reads
-such a value reads it again (`runtime`, `noteShownChange`): a site whose inputs hold a foreign value
+below, "State foreign code keeps"). After a call that ran such code, every view that reads such a value
+reads it again, once, as the handler ends (`runtime`, `shownMayDiffer`, `noteShownChange`). A call of the
+program's own that is observed passes those reads' indices (`observeMutation(reads, notify, [0])`) as
+hidden reads, for the same. A site whose inputs hold a foreign value
 runs on each update of its owner, and that owner registers to update after such a call
 (`core/emit/sites.ts`, `watchShown`). The value is not reported as changed, so a derivation of it
 keeps what it computed. That is what the reference does, and what JavaScript does: setup code does
@@ -749,8 +751,8 @@ go.
   changed object holds now is followed again. Boundaries: a listener's end (batched or not), a callback's end, before an
   `await` and after it resumes, and the recovery microtask after one that threw. After a resume the
   app's code runs a stretch no listener closes, so the recovery microtask the resume queues makes
-  its check. A foreign call compares the most recent objects before it runs, so a child stored since
-  is touchable first, and leaves a check due for what the call does. A check asked for inside a computation stays due rather than being dropped
+  its check. A foreign call compares nothing itself: it leaves a check due (["A call is only
+  noted"](#a-call-is-only-noted)). A check asked for inside a computation stays due rather than being dropped
   (2026-12-05, the timer cases in `handlers.foreign-values.test.ts`). An edit through a
   barrier keeps a touchable object's snapshot current and makes what it stores touchable
   (`editTouchable`), and so does an observed call reporting an edit of one (`observeMutation`):
@@ -804,7 +806,8 @@ go.
   `WeakMap` or `WeakSet` method on a collection that is not touchable (and not a proxy the program
   made), or a page read that runs no script (`getBoundingClientRect`, `getAttribute`, `matches`,
   `closest`, `querySelector`, `contains`, `getComputedStyle` and a few more) on the page's own
-  object: no foreign code runs, so the call is observed as a plain one. Each such call used to
+  object: no foreign code runs. The collection's method looks at the one entry it is about before and
+  after (`callCollection`), so it costs the same whatever the collection holds. Each such call used to
   compare every touchable object first and register what it stored or returned; the devtools'
   recorder, putting every note of a documentation page into maps and measuring each part, took
   13 seconds to start a recording (2026-12-06, `foreign-code.test.ts`). A touchable collection
@@ -821,31 +824,20 @@ go.
   2026-12-05). So the runtime makes such a call (`callHanded`, `constructHanded`, `tagHanded`) from
   what the program's code found, in its order: the callee, or the method read from its receiver
   (`methodOf`), then every argument evaluated into an array (a spread iterated there, as the call
-  would), then the call's observations started, the handed values registered, the call made with
-  the `Reflect.apply` and `Reflect.construct` the runtime kept when it loaded, never what `Reflect`
-  holds by then, and the observations finished. Each plan on the same call adds its observation
-  (`mutations.ts`, `handOver`). Such an observation registers nothing itself (`handing`), since its
-  reads are names: until 2026-12-24 `log(rows[5].id)`, handed a number, registered all of `rows`,
-  and every later boundary compared the whole list. Handed only primitives, foreign code can edit
-  only what it was handed before, so the observation takes no snapshot of its reads either, but of
-  one holding a foreign value (`lib` in `lib.log(rows[5].id)`): it compares the registry when the
-  call returns, and when a promise it returned settles (`checkRegistry`). Where the runtime could
-  not tell that foreign code ran, that is only what crossed most recently, unless it is little: the
-  callee is most likely the program's own. Where it did run and the registry is large, the
-  observation compares whichever is less, its reads or the registry: `format(row.date)` reaches one
-  row, and an app may hold a thousand objects of its packages. It keeps every snapshot inside a
-  computation, where the registry is not compared. A receiver is registered unless foreign code
+  would), then the handed values registered, and the call made with the `Reflect.apply` and
+  `Reflect.construct` the runtime kept when it loaded, never what `Reflect` holds by then. Handed only a
+  number, as in `log(rows[5].id)`, foreign code can edit only what it was handed before: `rows` is not
+  registered. A receiver is registered unless foreign code
   certainly made it (`certainlyForeign`): `(own ? box : lib).attach()` may be called on `box`,
   which no name registers any more. A name filled in later is foreign code's when every value it is
   given is, or is a placeholder (`let sdk = null; … sdk = lib`), decided in the program's own module
   that defines it. One that may also be given the program's object, or whatever a parameter holds,
   is not. On `sdk.log(rows[5].id)` with a module's `sdk`, the module's plan and the component's meet
-  on one call, and the later one adds its observation to the call already handed over. An optional call stays the program's own, since its chain may
-  skip it, and its observations start from its arguments (`observeOptional`, `optionalCall`):
-  `o.finish(sdk?.log(...o.args([rows[5].id], [0])))`. It is told whether the program names the
-  callee as foreign code, and then notes that such code ran, as `callHanded` does. That needs a receiver that is registered
-  already. `box.tick?.()` and a call containing markup are observed from outside instead, by an
-  observation that registers what its reads hold. Where the chain goes on after an observed call
+  on one call, and the later one finds it handed over already (`handedCalls`, `mutations.ts`). An optional call stays the
+  program's own, since its chain may skip it. It registers its arguments itself, and says when it is over
+  (`mayBeSkipped`): `calledOptional(sdk?.log(...handedArguments([rows[5].id], [0], true)), true)`, with `true` where the
+  program names the callee as foreign code. That needs a receiver that is registered already. For `box.tick?.()`, `super.save(row)`
+  and a call containing markup, what the call names is registered around it: `aroundHanded(box, row).finish(…)`. Where the chain goes on after such a call
   (`sdk?.track(x).catch(f)`, `list?.push(x).toFixed()`), its optional link is tested first, so
   the wrapper cannot end the skip (`core.md`, "Optional chains").
   Tests: `foreign-code.test.ts`, `mutations.test.ts`, `handlers.foreign-values.test.ts`. Where the
@@ -867,8 +859,8 @@ go.
   that of any call given a foreign value but the program's own functions, a member read of a
   foreign value (a getter's result), a read of an unhosted global, an `await`ed foreign value, what
   `for … of` takes from a foreign iterable, what a destructuring of one binds (`touchedAfter`), what
-  a `catch` receives from a `try` in which foreign code may run. A call an observation takes over
-  is made there (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
+  a `catch` receives from a `try` in which foreign code may run. A call that may edit state
+  is made where such edits are planned (`observedCrossing`, `mutations.ts`). The host's own objects are never values to
   register (`window`, `document.body`): handing `window['sdk'](item)` once registered the global
   object as the receiver, and every boundary then compared the whole page. Temporary inline data
   containers (`{ timeZone: tz, hour: 'numeric' }`, `[a, b]`) and fresh host constructions
@@ -938,18 +930,97 @@ derived value it left out of date (`features/stale/`). Cases:
 `tests/cases/handlers.foreign-values.test.ts`, `tests/generator/foreign.test.ts` (random programs
 with a foreign library, against the reference), `runtime/tests/foreign-code.test.ts`.
 
+### A call is only noted
+
+A call of a library, or of any function that nobody compiled, compares nothing. It notes what it was handed and that such code
+ran (`callHanded`, `called`). **One look follows, as the stretch of the app's own code ends** (`checkTouchable`): what a click's
+handler, a timer or a callback did is looked at once, whether it made one call or ten thousand.
+
+Until 2026-12-31 each call was compared by itself: all that it named, before it and after it. Coloring 400 shapes one by one
+compared the whole scene 400 times, and each new kind of library needed an exception to that. It served nobody:
+
+| Who could see a change before the handler ends | Why it need not be compared at the call |
+| --- | --- |
+| The handler's own code | It reads its variables and objects as they are. That is JavaScript, and needs no help. |
+| A derived value (`const total = …`) | It is a plain variable. It is made again as the component updates, after the handler. |
+| A view | It is drawn after the handler too. |
+| An effect's own code, which reads a module's derived value after its call | Such a value is made anew when it is read there. So it asks first: `shared-writes.ts`, `stale`. |
+
+So an effect is the one place that needs an answer sooner. There, only what crossed since the last answer is compared
+(`crossed`, `checkCrossed`): when a module's value is read, and as the effect ends, before it notes what its inputs were. What a
+library edits in an effect is thereby the effect's own edit, and doesn't run it again.
+
+- **While a view or an effect is computed, a call asks for no look and no view to be read again** (`called`, `tracking`). A render
+  that calls `store.getState()` would be made again, and call it again, without end.
+- **What an async call does later** is looked at as its promise settles (`afterAsync`), whether or not anybody awaits it.
+- **A known object costs one lookup** when it is handed over again (`makeTouchable`). What it holds by then is found by the look at
+  the end (`followTouchable`).
+- **A function in an object that is handed over** is looked for once for each object (`lookedThrough`): from then on foreign code
+  may call into the program at any time.
+
+| With no compiled-ahead JavaScript, as on a phone | Compared at each call | Now |
+| --- | --- | --- |
+| 10,000 calls of a library in one click | 1,104 ms | 118 ms |
+| A library sorts 10,000 rows of the page | 248 ms | 30 ms |
+| A library changes one of 10,000 rows | 228 ms | 94 ms |
+| A step of a three.js scene that the page shows a part of | 9.9 ms | 0.5 ms |
+
+What still compares around a call (`observeMutation`): code that is not a library's, and that the compiler could not follow, in a
+program with no foreign code at all; and the steps that build a derived value (`features/derived/dom.ts`).
+
+Tests: `foreign-code.test.ts` ("many calls in one stretch of the app compare once, at its end", and the ones after it),
+`mutations.test.ts`, and every case with a library in it, against the reference.
+
 ### Large library objects
 
 An object of a library's own class can reach a great deal: a MapLibre map holds its style, its tiles
-and their vertices. All of it was registered, snapshotted and compared before and after each call of
+and their vertices. At first all of it was registered, snapshotted and compared before and after each call of
 the library, and an app with a map in a component hung for over 30 seconds as it opened (2026-12-30).
 `plain` was the only way out, with the map in a file of its own.
 
-So the runtime follows such an object only so far (`mutation.ts`, `Extent`, `followInstance`):
+A limit for each object, which was the first answer, did not help a three.js scene: it is dozens of objects, each
+small, and one frame compared 3.3 million values for a page that showed none of them (2026-12-31). So there are two rules,
+and the first one counts most.
+
+#### Only what the page goes by
+
+A change that nobody can see needs no comparing. A library's object that **no view shows, and no effect, derived value, prop
+or shared state that is read holds** is `unseen` (`library-objects.ts`): it has no snapshot, is in no check, and every walk stops
+at it. There is no list of libraries and nothing to mark in an app.
+
+- **Who goes by a value says so as it reads it** (`noteReader`, `mutation-clock.ts`): the bindings of a component that its
+  markup, derived values and statements read, props, the inputs of an effect, shared state that something reads. From then on
+  the object, and what the page reaches through it, is compared (`show`). It never goes back to `unseen`.
+- **The compiler leaves out what is never read** (`optimize/unread-roots.ts`): an object of a component that only handlers and
+  effects' own work use is no mutation root. One that a callback or an effect reads has a root with a `key`, which counts from the
+  moment that something computed reads that key (`followedKeys`, `computation.ts`; `unfollowed`, `mutation-roots.ts`).
+- **Reads that go by nothing inside**: `heldRead`, what a computation makes itself (`builds`), and `renderer.compile(world)`.
+- An effect that uses one name of a package goes by that name, not by the package (`THREE.MathUtils`; `features/effects/plan.ts`,
+  `inputAt`), and by no class that it only makes objects of. With the package as the input, each run compared all it exports.
+- **The program's own data is always followed**, also where only a hidden object of the library holds it: `world.spin()` that
+  changes a row the page shows updates the page.
+
+What must be true: whatever the page shows of an object, it read, and the read went through one of the places above. An
+object that reaches the page through another of the library's (`shown = world.children`) is found from there.
+
+Tests: `packages/runtime/tests/unseen-objects.test.ts`, `optimize/unread-roots.test.ts`, and the cases of
+[What a library made](state-and-derived.md#what-a-library-made).
+
+| One step of | Values compared before | Now |
+| --- | --- | --- |
+| a three.js scene in a file of its own | 77,331 | 5 |
+| the scene in the effect | 77,331 | 5 |
+| the scene in the component | 3,356,357 (2.2 s) | 5 (0.3 ms) |
+| the scene in the component, with one of its numbers shown | 3,356,357 (2.3 s) | 4,488 (1 to 3 ms) |
+| a map with 12 markers | 87,925 (26 ms) | 2,436 (4 ms) |
+
+#### As far as there is room
+
+An object that the page does go by can still reach a great deal, so the runtime follows it only so far (`Extent`, `followInstance`):
 
 - **Which**: an instance of a class (`isInstance`: not a plain object, a list, `Map`, `Set`, `Date` or bytes)
   that foreign code made, and what is found new inside one. A result of a call that ran foreign code is
-  that code's (`observeMutation`, `finish`).
+  that code's (`called`).
 - **How far**: the nearest objects first, up to `MOST_VALUES` (500) fields, entries and bytes for one
   object with all that it holds. A marker that is put on a map shares the map's room. A list that grows
   past the limit is left out from there on, and the object that holds it counts as changed (`outgrew`).

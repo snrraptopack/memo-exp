@@ -19,7 +19,7 @@ function emitted(before: string, call: string, modules: Record<string, string> =
 }
 
 /** Wrapped only where values cross to or from foreign code, in a program that has some. */
-const crossing = /touchedByForeign|callHanded|observeOptional|watchForeign/;
+const crossing = /touchedByForeign|callHanded|calledOptional|aroundHanded|watchForeign/;
 
 it('counts a package the program takes in with no static import of it', () => {
   // `unknown` cannot be traced, so what it is handed crosses wherever the program has foreign code.
@@ -63,9 +63,9 @@ it('takes a loaded or forwarded package\'s value for certainly foreign, so a cal
     `let sdk = null; export async function load() { sdk = await import('lib'); }`,
     `let sdk = null; export async function load() { sdk = (await import('lib')).default; }`,
   ]) {
-    expect(emitted(before, call)).toContain('observeOptional');
+    expect(emitted(before, call)).toContain('calledOptional');
   }
-  expect(emitted(`import { sdk } from './kit';`, call, { './kit.ts': `export { sdk } from 'lib';` })).toContain('observeOptional');
+  expect(emitted(`import { sdk } from './kit';`, call, { './kit.ts': `export { sdk } from 'lib';` })).toContain('calledOptional');
   // A name worked out as it runs may be the program's own module.
-  expect(emitted(`let sdk = null; export async function load(name) { sdk = await import(name); }`, call)).not.toContain('observeOptional');
+  expect(emitted(`let sdk = null; export async function load(name) { sdk = await import(name); }`, call)).not.toContain('calledOptional');
 });

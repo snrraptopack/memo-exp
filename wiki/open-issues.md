@@ -80,7 +80,8 @@ Compiler bugs and cases live on their `compiler/` page, under "Cases to test".
 ## To discuss with the user first (2026-11-04)
 
 - **Unknown calls keep their deep before/after snapshot** (`observeMutation`,
-  decision of 2026-10-19). Its code is about 1.5 kB minified (560 B gzip); the rest of
+  decision of 2026-10-19). Since 2026-12-31 only in a program with no library in it: a call that may run a library's code is
+  looked at once, as the handler ends (`compiler/handlers.md`, "A call is only noted"). The same could be done here. Its code is about 1.5 kB minified (560 B gzip); the rest of
   `mutation.ts` is the alias index, which any compiled edit needs. Its real cost is
   speed: about 70 ms per call on 10k rows. Always reporting instead breaks effects:
   with handler calls always reported, 3 of 18 effect cases failed, and doing it during

@@ -15,6 +15,7 @@ import { retainedListIndex } from './retained-list-index';
 import { routeRegions } from './route-regions';
 import { rowLists } from './row-lists';
 import { textFusion } from './text-fusion';
+import { unreadRoots } from './unread-roots';
 
 export interface Optimization {
   readonly name: string;
@@ -26,8 +27,8 @@ export interface Optimization {
 // it must never edit the authored syntax or another pass's input in place.
 // Row lists need the method lowering's row-reuse proof.
 const passes: readonly Optimization[] = [
-  calledFunctions, handlerReads, inertLocals, primitiveValues, retainedListIndex, methodCalls, helperCalls, rowLists, keyedComparisons,
-  closedLists, ownedObjects, routeRegions, textFusion, readFields,
+  calledFunctions, handlerReads, inertLocals, unreadRoots, primitiveValues, retainedListIndex, methodCalls, helperCalls, rowLists,
+  keyedComparisons, closedLists, ownedObjects, routeRegions, textFusion, readFields,
 ];
 
 /** `enabled`: all passes, none, or all but the named ones (`CompileModulesOptions.optimize`). */

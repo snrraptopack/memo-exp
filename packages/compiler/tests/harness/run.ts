@@ -57,6 +57,11 @@ export function behaves(name: string, testCase: Case): void {
       await runOnReference(name, testCase);
       return;
     }
+    // To see what compiled code does while the reference is being changed.
+    if (process.env.COMPILED_ONLY === '1') {
+      await runOnCompiler(name, testCase, comparisonCompilers()[0]!);
+      return;
+    }
     const { reference, compiled } = await observeBoth(name, testCase);
     expect(compiled).toEqual(reference);
     checkDelivery(testCase, reference);

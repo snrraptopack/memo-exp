@@ -222,6 +222,21 @@ after. If the value changed, a per-statement flag makes `_update` replay it; if
 not, it never runs again (`state-and-derived.md`, "Timers and other setup side
 effects").
 
+A call that may build several values, or reads one value of its group and may build another, needs more than a flag:
+
+```js
+// The library's `world` is bit 1 and `box` is bit 2. Per step: what it reads, whose edits matter to it, what it
+// makes, and what it was seen to change, which is filled in as `world.add(box)` runs.
+const _steps = [[0, 0, 1, 0], [0, 0, 2, 0], [3, 0, 0, 0]];
+let _again = _runtime.madeAgain(_steps, 0, made);   // in `_update`: a bit for each value to make again
+if (_again & 1) world = new lib.World();
+if (_again & 2) box = new lib.Box();
+if (_again & _steps[2][3]) world.add(box);
+```
+
+`packages/runtime/src/build-group.ts` follows the bits through the steps. The rule is in
+[state-and-derived.md](state-and-derived.md#what-a-library-made). Any other input that changed makes the whole group again, as before.
+
 ### 4. Unknown calls are never re-run because the component updated
 
 A computation re-runs only when one of its inputs changed. `const id =

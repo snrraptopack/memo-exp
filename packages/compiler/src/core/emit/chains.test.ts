@@ -27,8 +27,8 @@ it('leaves a chain that ends at the call, or that nothing wraps, as written', ()
   expect(emitted('rows[0].tags.pop()?.name.length')).not.toContain('_chainHead');
 });
 
-it('starts a foreign call\'s observation from its arguments inside a longer chain too', () => {
+it('registers a foreign call\'s arguments in the call inside a longer chain too', () => {
   const output = emitted('sdk?.track(rows[0].id).catch(() => {})', `import sdk from 'sdk';`);
   expect(output).toMatch(/\(_chainHead = sdk\) == null \? void 0 : /);
-  expect(output).toMatch(/_chainHead\.track\(\.\.\._observed\w*\.args\(\[rows\[0\]\.id\], \[0\]\)\)/);
+  expect(output).toContain('_MD.calledOptional(_chainHead.track(..._MD.handedArguments([rows[0].id], [0], true)), true)');
 });

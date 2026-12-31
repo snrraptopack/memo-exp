@@ -10,6 +10,7 @@ import {
   getEntity,
   mutatedSince,
   mutationTime,
+  noteReader,
   ownCleanup,
   readPreparationScope,
   registerEntity,
@@ -152,6 +153,7 @@ function suspendedProgram(site: string): RenderProgram {
 
         computation.end();
         previous = next;
+        if (noteReader !== null) next.forEach(noteReader);
         stamp = mutationTime();
 
         return changed;

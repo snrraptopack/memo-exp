@@ -6,6 +6,7 @@ import type { BindingNode, SemanticGraph } from '../../core/graph';
 import { runnerOf, type ResolvedModule } from '../../core/resolve';
 import type { MutationPlan, WritePlan } from '../../core/plan/model';
 import { unwrap } from '../../core/plan/jsx';
+import { holdsNumbers, holdsOwnContainer, isKeptInside, isOnlyPrimitive, keepsPackagesInside } from '../../core/plan/kept-inside';
 import { containsJsx } from '../../core/plan/template';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { frameworkPackage, isValueImport } from '../../core/resolve/exports';
@@ -180,7 +181,7 @@ function aliasBindings(graph: SemanticGraph, entry: ResolvedModule, tracked: Rea
   for (const binding of module.bindings) {
     const node = graph.bindings.get(binding);
     if (node === undefined || tracked.has(node) || node.writes.length === 0 || node.kind === 'Prop') continue;
-    if (isValueImport(binding) || isFreshLocal(binding)) continue;
+    if (isValueImport(binding) || isFreshLocal(binding) || isOnlyPrimitive(binding)) continue;
 
     const name = binding.declarations[0];
     const root = name === undefined ? null : patternRoot(module, name);
@@ -278,8 +279,8 @@ export function planImportedMutations(
   const grouped = new Map<Node | null, MutationPlan[]>();
   const planned = [
     ...planMutations(bindings),
-    ...planMutations(aliasBindings(graph, entry, tracked)),
-    ...planCallRootedEdits(graph, entry, owners),
+    ...withoutKept(planMutations(aliasBindings(graph, entry, tracked))),
+    ...withoutKept(planCallRootedEdits(graph, entry, owners)),
   ];
 
   for (const mutation of planned) {
@@ -300,6 +301,26 @@ export function planImportedMutations(
     grouped.set(owner, plans);
   }
   return grouped;
+}
+
+/**
+ * The edits that somebody may have to be told of. What a function keeps to itself (`core/plan/kept-inside.ts`) no reader has:
+ * `places[3] = 1` and `places.fill(0)` stay as written, and `meshes[3].position.fromArray(places)` is called without a look
+ * at `meshes` and all that is in it before and after: what a package may have changed of the program's own is looked at by
+ * the call itself (`callHanded`). Two edits are still told of. A property of a package's object, since the page may have the
+ * same object from the package; and what a method of an object in a list does, since that object may be somebody else's.
+ */
+function withoutKept(plans: readonly MutationPlan[]): readonly MutationPlan[] {
+  return plans.flatMap((plan) => {
+    const targets = plan.targets.filter(({ binding, member }) => {
+      // Handed on, `spot.fromArray(places)`. A list is still told of: an object in it may be somebody else's.
+      if (!is.MemberExpression(member)) return !(holdsNumbers(binding.binding) && isKeptInside(binding.binding)) && !keepsPackagesInside(binding.binding);
+      const ofContainer = is.Identifier(unwrap(member.object)) && holdsOwnContainer(binding.binding);
+      if (ofContainer && isKeptInside(binding.binding)) return false;
+      return plan.kind !== 'call' || !keepsPackagesInside(binding.binding);
+    });
+    return targets.length === 0 ? [] : [targets.length === plan.targets.length ? plan : { ...plan, targets }];
+  });
 }
 
 function frameworkCall(module: ResolvedModule['module'], call: Extract<Node, { type: 'CallExpression' }>): boolean {

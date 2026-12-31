@@ -244,20 +244,52 @@ function outsideDeadZone<T>(read: () => T[]): T[] {
  * memo gets this from its computation, but a module's first run happens while the file loads,
  * before `$moduleMemo` exists to hold it.
  */
-export function $traced<T>(compute: () => T): (() => T) & { reads(): unknown[] } {
+export function $traced<T>(compute: () => T): (() => T) & Inputs {
   let reads: ReadonlySet<ReadValue> = new Set();
+  /** The objects its last run changed itself. */
+  let changed: ReadonlySet<unknown> = new Set();
 
   const traced = () => {
     const outer = computation;
-    const trace: Computation = { reads: new Set(), writes: new Set() };
+    const trace: Computation = { reads: new Set(), writes: new Set(), values: new Map() };
     computation = trace;
     const value = compute();
     computation = outer;
     reads = trace.reads;
+    changed = new Set([...trace.values!].flatMap(([read, before]) => {
+      const after = read.peek();
+      // `instanceof` last: a revoked proxy throws at it, and a copy of one does not.
+      return isObject(after) && !deepEqual(before, deepCopy(after)) && !(after instanceof Waiting) ? [after] : [];
+    }));
     return value;
   };
 
-  return Object.assign(traced, { reads: () => readValues(reads) });
+  const inputs = (elements: unknown[], held: unknown[] = []) => {
+    return [...elements, ...readValues(reads)].map((value) => changed.has(value) || held.includes(value) ? whichObject(value) : value);
+  };
+  return Object.assign(traced, { inputs });
+}
+
+interface Inputs {
+  /**
+   * `elements`, which the file shows the code to read, and what its last run did read. Two kinds are there only by which
+   * object they are, as in a component (`transform.ts`, `stepReads`): what the run changed itself, and what is in `held`.
+   */
+  inputs(elements: unknown[], held?: unknown[]): unknown[];
+}
+
+const objectNumbers = new WeakMap<object, number>();
+let nextObject = 0;
+
+/** A number for each object, the same whatever is edited in it. Anything else, and a value still loading, is itself. */
+function whichObject(value: unknown): unknown {
+  if (!isObject(value) || value instanceof Waiting) return value;
+  if (!hasInMap.call(objectNumbers, value)) setWeakEdits.call(objectNumbers, value, nextObject++);
+  return `object ${getWeak.call(objectNumbers, value)}`;
+}
+
+function isObject(value: unknown): value is object {
+  return value !== null && (typeof value === 'object' || typeof value === 'function');
 }
 
 /** `$snapshot(x)`, lowered (`transform.ts`, `prepareSnapshots`): `x` read once, recording no read. */
@@ -371,6 +403,8 @@ interface EffectSlot {
   callback: () => unknown;
   hasRun: boolean;
   reads: Set<ReadValue>;
+  /** Its last run gave a cleanup. */
+  lasts?: boolean;
 }
 
 let effectInvocation = false;
@@ -646,7 +680,26 @@ export class Instance {
         if (!target.writtenLater) dependencies.delete(target);
       }
     }
+    // Evaluating the initializer read these as well (`originsOf`).
+    this.onlyOrigins = new Set();
+    this.onlyObjects = new Set();
+    outsideDeadZone(() => slot.readInputs?.() ?? []);
+    for (const held of this.onlyOrigins) dependencies.delete(held);
+    if (this.onlyObjects.size > 0) {
+      for (const read of dependencies) if (this.onlyObjects.has(read.peek())) dependencies.delete(read);
+    }
+    this.onlyOrigins = undefined;
+    this.onlyObjects = undefined;
     return dependencies;
+  }
+
+  /** Collects the module's objects that are inputs only by which object they are, while `dependenciesOf` asks. */
+  private onlyObjects: Set<unknown> | undefined;
+
+  /** A module's object made by a library, as an input: only which object it is. */
+  objectOf(value: unknown): unknown {
+    if (isObject(value)) this.onlyObjects?.add(value);
+    return whichObject(value);
   }
 
   /** Guard an actual body invocation, never the act of registering a callback. */
@@ -709,8 +762,32 @@ export class Instance {
   }
 
   /** Whether statement `index` was seen to change the value at `position`. */
-  confirmed(index: number, position: number): boolean {
+  confirmed(index: number | string, position: number): boolean {
     return this.confirmations.has(`${index}:${position}`);
+  }
+
+  /** Whether statement `index` builds the value at `position`, which a later write has not taken over. */
+  builds(index: number | string, position: number, slot: number): boolean {
+    return this.confirmed(index, position) && (this.slots.get(slot) as MemoSlot | undefined)?.writtenLater !== true;
+  }
+
+  private originsAsked: Set<number> | undefined;
+  /** Collects the slots that are inputs only by their origins, while `dependenciesOf` asks. */
+  private onlyOrigins: Set<ReadValue> | undefined;
+
+  /** What the value of a memo is made from, for a step that needs it again only if it is made again. */
+  originsOf(index: number): unknown[] {
+    const outermost = this.originsAsked === undefined;
+    const asked = this.originsAsked ??= new Set();
+    if (asked.has(index)) return [];
+    asked.add(index);
+    const slot = this.slots.get(index) as MemoSlot | undefined;
+    if (outermost && slot !== undefined) this.onlyOrigins?.add(slot);
+    try {
+      return slot?.readInputs?.() ?? [];
+    } finally {
+      if (outermost) this.originsAsked = undefined;
+    }
   }
 
   /**
@@ -749,11 +826,16 @@ export class Instance {
    * two statements that both write one list (`record(…)`) run each other forever. The compiled
    * code gets the same from its computation, which drops its own writes (`runtime`, `end`).
    */
-  private recordReads(index: number, readInputs: () => unknown[], before: readonly unknown[], trace: Computation): void {
-    const after = deepCopy(readInputs()) as unknown[];
-    const kept = after.flatMap((value, position) => deepEqual(before[position], value) ? [position] : []);
+  private recordReads(
+    index: number, readInputs: () => unknown[], before: readonly unknown[], trace: Computation, held: readonly MemoSlot[],
+  ): void {
+    const inputs = readInputs();
+    const after = deepCopy(inputs) as unknown[];
+    const kept = after.flatMap((value, position) => {
+      return deepEqual(before[position], value) && !held.some((slot) => slot.peek() === inputs[position]) ? [position] : [];
+    });
     const reads = [...trace.reads].filter((read) => {
-      if (trace.writes.has(read as MemoSlot)) return false;
+      if (trace.writes.has(read as MemoSlot) || held.includes(read as MemoSlot)) return false;
       return !trace.values!.has(read) || deepEqual(trace.values!.get(read), deepCopy(read.peek()));
     });
     this.statementReads.set(index, { readInputs, kept, reads, snapshot: this.statementInputs(readInputs, kept, reads) });
@@ -790,7 +872,7 @@ export class Instance {
    */
   statement(
     index: number, readInputs: () => unknown[], run: () => void, builds: MemoSlot[] = [],
-    mayBuild: readonly (readonly [MemoSlot, number, number])[] = [],
+    mayBuild: readonly (readonly [MemoSlot, number, number])[] = [], held: readonly MemoSlot[] = [],
   ): void {
     const key = `statement:${index}`;
     const targets = [...builds, ...(this.computations.get(index)?.writes ?? [])];
@@ -834,7 +916,7 @@ export class Instance {
       return;
     }
     this.computations.set(index, trace);
-    this.recordReads(index, readInputs, inputsBefore, trace);
+    this.recordReads(index, readInputs, inputsBefore, trace, held);
     if (trace.writes.size > 1) {
       for (const target of trace.writes) {
         if (target.readInputs === undefined || target.writtenLater) continue;
@@ -899,7 +981,7 @@ export class Instance {
         continue;
       }
       // Inputs are read after refs mount, at the same time as the callback.
-      const values = [...slot.readInputs(), ...readValues(slot.reads)];
+      const values = this.effectValues(slot);
       if ($waiting(values)) continue;
       const inputs = deepCopy(values);
       if (slot.hasRun && deepEqual(slot.inputs, inputs)) continue;
@@ -914,12 +996,38 @@ export class Instance {
         return !(read instanceof MemoSlot) || !trace.writes.has(read);
       }));
       settleTeardown(result, acceptCleanup);
+      slot.lasts = typeof result === 'function';
       // The effect already saw its own synchronous writes. They update the UI,
       // but do not immediately re-trigger this effect.
-      slot.inputs = deepCopy([...slot.readInputs(), ...readValues(slot.reads)]);
+      slot.inputs = deepCopy(this.effectValues(slot));
       ran = true;
     }
     return ran;
+  }
+
+  /** The library's objects that an effect hands on, while its inputs are read. Undefined for one that gave no cleanup. */
+  private handedOn: Set<unknown> | undefined;
+
+  /** What an effect goes by. */
+  private effectValues(slot: EffectSlot): unknown[] {
+    this.handedOn = slot.lasts === true ? new Set() : undefined;
+    const inputs = slot.readInputs();
+    const reads = readValues(slot.reads).map((value) => this.handedOn?.has(value) === true ? whichObject(value) : value);
+    this.handedOn = undefined;
+    return [...inputs, ...reads];
+  }
+
+  /**
+   * A library's object, or a list of them, that an effect only hands on. Once the effect set up something that lasts, that
+   * holds the object, and an edit inside it is there already.
+   */
+  handed(value: unknown): unknown {
+    if (this.handedOn === undefined || !isObject(value) || value instanceof Waiting) return value;
+    this.handedOn.add(value);
+    const proto: unknown = Object.getPrototypeOf(value);
+    // One text: another list each time would count as another value.
+    const entries = Array.isArray(value) || proto === Object.prototype ? Object.values(value) : [];
+    return [value, ...entries].map((entry) => String(whichObject(entry))).join();
   }
 
   /** Source-dependent effects belong to the active subtree, but cannot run off-screen. */
@@ -1254,7 +1362,7 @@ export function $moduleMemo(
   };
 }
 
-type TracedStep = (() => unknown) & { reads(): unknown[] };
+type TracedStep = (() => unknown) & Inputs;
 
 /**
  * Module statements that build a value (`ModuleMemos.planBuilders`). Each step runs where it was
@@ -1263,6 +1371,7 @@ type TracedStep = (() => unknown) & { reads(): unknown[] };
  */
 export function $moduleBuilder(reset: () => void, wait: (waiting: Waiting) => void) {
   const steps: TracedStep[] = [];
+  const holds = new Map<TracedStep, () => unknown[]>();
   let firstWaiting: Waiting | undefined;
   let memo: ModuleMemo | undefined;
 
@@ -1274,13 +1383,15 @@ export function $moduleBuilder(reset: () => void, wait: (waiting: Waiting) => vo
   };
 
   return {
-    step(compute: TracedStep): void {
+    /** `held` gives the library's objects that the step puts into others of them. */
+    step(compute: TracedStep, held?: () => unknown[]): void {
       steps.push(compute);
+      if (held !== undefined) holds.set(compute, held);
       firstWaiting = run(compute) ?? firstWaiting;
     },
     finish(readInputs: () => unknown[]): void {
       memo = (runningModuleEffects ?? unclaimedModuleEffects).addMemo(
-        () => [...readInputs(), ...steps.flatMap((step) => step.reads())],
+        () => [...readInputs(), ...steps.flatMap((step) => step.inputs([], holds.get(step)?.()))],
         () => {
           reset();
           let waiting: Waiting | undefined;

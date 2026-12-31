@@ -36,7 +36,7 @@ import { walk } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, isNamespaceImport, type Module, outerParent, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
-import { forwardedSpecifiers, importOf, namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
+import { forwardedSpecifiers, importOf, namespaceExport, namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
 import { isRouteModuleLoad } from '../../core/resolve/route-loads';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
@@ -271,6 +271,12 @@ export function certainlyForeign(module: Module, expression: Node): boolean {
   return onlyForeign(module, expression, new Set());
 }
 
+/** The variable that `paints.red` reads, where `paints` is a whole file of the program (`import * as paints from './paints'`). */
+export function memberDefinition(module: Module, member: Extract<Node, { type: 'MemberExpression' }>): Binding | null {
+  const exported = namespaceMember(module, member);
+  return exported === null ? null : namespaceExport(exported.module, exported.name);
+}
+
 /** `certainlyForeign`, with the names being decided: one given itself (`sdk = sdk`) adds no value. */
 function onlyForeign(module: Module, expression: Node, deciding: Set<Binding>): boolean {
   const value = unwrapExpression(expression);
@@ -286,6 +292,9 @@ function onlyForeign(module: Module, expression: Node, deciding: Set<Binding>): 
   if (is.ImportExpression(value)) return is.Literal(value.source) && loadedModule(module, value) === 'foreign';
   if (is.MemberExpression(value)) {
     if (onlyForeign(module, value.object, deciding)) return true;
+    // `paints.red`, of another file of the program: what that file gives the name.
+    const exported = memberDefinition(module, value);
+    if (exported !== null) return holdsOnlyForeign(exported, deciding);
     // `window.analytics`: a global, unless the module writes it.
     return foreignGlobalMember(module, value) && !value.computed && is.Identifier(value.property)
       && globalWrites(module, value.property.name) === null;

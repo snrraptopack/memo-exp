@@ -21,6 +21,15 @@ export interface DeferredSetup {
   readonly flags: readonly string[];
 }
 
+/** The generated names of a group whose values are made anew one by one, and the bit of each value. */
+interface PartialGroup {
+  readonly steps: string;
+  readonly again: string;
+  readonly bits: ReadonlyMap<BindingNode, number>;
+  /** The component's mask word that has these very bits, or null where they are the group's own. */
+  readonly word: string | null;
+}
+
 export function emitMemos(
   plan: Pick<ComponentPlan, 'setup' | 'memos' | 'watched' | 'primitive'>, versions: ReadonlyMap<BindingNode, string>, names: Names,
   mountReplacements: ReadonlyMap<Node, Node>, replayReplacements: ReadonlyMap<Node, Node>,
@@ -62,6 +71,60 @@ export function emitMemos(
   const sharedBuilders = new Map<Node, Statement>();
   const snapshotInitializers = new Set<Node>();
 
+  // Groups of which an update makes only some values anew (`MemoGroupPlan.mutual`): each value is a bit, and the runtime
+  // follows them through the steps (`runtime/src/build-group.ts`).
+  const partial = new Map<MemoGroupPlan, PartialGroup>();
+  for (const group of plan.memos) {
+    const targets = group.computations.flatMap((memo) => memo.targets);
+    const plain = group.computations.every((memo) => {
+      return !memo.nested && !memo.targets.some((target) => target.kind === 'Source')
+        && !(is.CallExpression(memo.declarator.init) && snapshotCalls(memo.targets[0]!.binding.file).includes(memo.declarator.init));
+    });
+    // A step that waits is tried again on its own terms: such a group is made anew as a whole.
+    if (group.mutual === undefined || !plain || targets.length > 30
+      || group.steps.some((step) => pendingSteps.has(step) || deferredAround(step) !== undefined)) continue;
+
+    const slots = targets.map((target) => bitmask?.slots.get(target));
+    const shared = slots.every((slot) => slot !== undefined && slot.word === slots[0]!.word);
+    partial.set(group, {
+      steps: names.fresh('_steps'),
+      again: names.fresh('_again'),
+      bits: new Map(targets.map((target, index) => [target, shared ? slots[index]!.bit : 1 << index])),
+      word: shared ? bitmask!.words[slots[0]!.word]!.mask : null,
+    });
+  }
+  const bitsOf = (group: PartialGroup, targets: Iterable<BindingNode>): number => {
+    return [...targets].reduce((bits, target) => bits | (group.bits.get(target) ?? 0), 0);
+  };
+
+  /**
+   * The values of its own that a group reads, and compares by their versions (`MemoGroupPlan.mutual`). One that only a
+   * function reads there (`moods.map((mood) => days.filter(…))`) is not known here, and stays an input of the run.
+   */
+  const comparedHere = (group: MemoGroupPlan): readonly BindingNode[] => {
+    const targets = group.computations.flatMap((memo) => memo.targets);
+    if (targets.length === 1) return targets;
+    return partial.has(group) ? [...new Set([...group.mutual!.values()].flatMap(({ reads }) => reads))] : [];
+  };
+  /** `createComputation(…)` for a group. */
+  const createCollector = (group: MemoGroupPlan): Expression => {
+    const create = notify === undefined
+      ? expression('$$runtime.createComputation()', { runtime })
+      : expression(`$$runtime.createComputation($$batch.mark${notify.entity === undefined ? '' : ', $$entity'})`, { runtime, ...notify });
+    const keys = comparedHere(group).flatMap((target) => trackKeys.get(target) ?? []);
+    return keys.length === 0 ? create : expression('$$create.builds($$keys)', {
+      create, keys: b.ArrayExpression({ elements: keys.map((key) => b.Identifier({ name: key })) }),
+    });
+  };
+  /** Compares which object a held input is, where another input's version is compared. */
+  const heldChange = (group: MemoGroupPlan, input: BindingNode): Expression => {
+    const seen = names.fresh('_heldFrom');
+    const value = () => copy(values.get(input) ?? b.Identifier({ name: input.binding.name })) as Expression;
+    snapshots.push(statement('let $$seen = $$value;', { seen, value: value() }));
+    settle(group, statement('$$seen = $$value;', { seen, value: value() }));
+    return expression('$$seen !== $$value', { seen, value: value() });
+  };
+
   const trackInitializer = (
     group: MemoGroupPlan,
     step: Extract<Node, { type: 'VariableDeclarator' }>,
@@ -71,18 +134,19 @@ export function emitMemos(
     }
 
     const computation = names.fresh('_initializerComputation');
-    const create = notify === undefined
-      ? 'const $$computation = $$runtime.createComputation();'
-      : `const $$computation = $$runtime.createComputation($$batch.mark${notify.entity === undefined ? '' : ', $$entity'});`;
-
-    setup.push(statement(create, { computation, runtime, ...notify }));
+    setup.push(statement('const $$computation = $$create;', { computation, create: createCollector(group) }));
 
     const conditions: Expression[] = [expression('$$computation.changed()', { computation })];
     const memo = group.computations.find((memo) => memo.declarator === step);
 
     // Track the initializer's own inputs separately from the group's. A source
     // completion changes its output version, but does not create another request.
-    const initInputs = memo?.initializerInputs ?? memo?.inputs ?? [];
+    const within = partial.get(group);
+    const ownInputs = (memo?.initializerInputs ?? memo?.inputs ?? []).filter((input) => within?.bits.has(input) !== true);
+    for (const input of ownInputs) {
+      if (group.held?.inputs.has(input) === true && versions.has(input)) conditions.push(heldChange(group, input));
+    }
+    const initInputs = ownInputs.filter((input) => group.held?.inputs.has(input) !== true);
     if (bitmask !== undefined) {
       const maskTest = bitmaskTest(bitmask, initInputs);
       if (maskTest !== null) {
@@ -131,6 +195,17 @@ export function emitMemos(
       }
     }
 
+    const within = partial.get(group);
+    if (within !== undefined) {
+      const steps = group.steps.map((step) => {
+        const { reads, edits } = group.mutual!.get(step)!;
+        const possible = group.possibleOutputs.get(step) ?? [];
+        const makes = group.outputs.get(step)!.filter((target) => !possible.includes(target));
+        return `[${bitsOf(within, reads)}, ${bitsOf(within, edits)}, ${bitsOf(within, makes)}, 0]`;
+      });
+      setup.push(statement(`const $$steps = [${steps.join(', ')}];`, { steps: within.steps }));
+    }
+
     for (const [step, targets] of group.possibleOutputs) {
       const used = names.fresh('_builderUsed');
       possibleFlags.set(step, used);
@@ -144,7 +219,9 @@ export function emitMemos(
           setup.push(statement('let $$enabled = false;', { enabled }));
         }
         const also = observedChanges.get(step)?.get(target);
-        const tail = also === undefined ? '' : ' $$also;';
+        const seen = within === undefined ? ''
+          : ` ${within.steps}[${group.steps.indexOf(step as MemoGroupPlan['steps'][number])}][3] |= ${within.bits.get(target)!};`;
+        const tail = seen + (also === undefined ? '' : ' $$also;');
         return expression(enabled === undefined
           ? `() => { $$used = true;${tail} }`
           : `() => { $$used = true; $$enabled = true;${tail} }`, {
@@ -193,6 +270,74 @@ export function emitMemos(
     return disjoin(parts);
   };
 
+  /** Whether this update makes `target` of `group` anew, or may. */
+  const remade = (group: MemoGroupPlan, target: BindingNode): Expression => {
+    const whole = b.Identifier({ name: dirty.get(group)! });
+    const within = partial.get(group);
+    return within === undefined ? whole
+      : expression(`($$whole || $$again & ${within.bits.get(target) ?? 0})`, { whole, again: within.again });
+  };
+  /** Which values of a partial group a handler has assigned, or null where none can be. */
+  const takenBits = (group: PartialGroup): Expression | null => {
+    const parts = [...group.bits].flatMap(([target, bit]) => {
+      const flag = takeovers.flags.get(target);
+      return flag === undefined ? [] : [expression(`($$flag ? ${bit} : 0)`, { flag: copy(flag) })];
+    });
+    return parts.length === 0 ? null : parts.reduce((left, right) => b.BinaryExpression({ operator: '|', left, right }));
+  };
+  /** `let _again = madeAgain(_steps, edited)`: the values that the edits since the last update make anew. */
+  const editedAgain = (group: MemoGroupPlan, within: PartialGroup): Statement => {
+    const read = new Set([...group.mutual!.values()].flatMap(({ edits }) => edits));
+    if (read.size === 0) return statement('let $$again = 0;', { again: within.again });
+    const edited = within.word !== null
+      ? expression(`$$mask & ${bitsOf(within, read)}`, { mask: within.word })
+      : [...read].map((target) => {
+        const bit = within.bits.get(target)!;
+        const slot = bitmask?.slots.get(target);
+        if (slot !== undefined) return expression(`($$mask & ${slot.bit} ? ${bit} : 0)`, { mask: bitmask!.words[slot.word]!.mask });
+
+        const seen = names.fresh('_fromEdited');
+        const version = versions.get(target)!;
+        snapshots.push(statement('let $$seen = $$version;', { seen, version }));
+        settle(group, statement('$$seen = $$version;', { seen, version }));
+        return expression(`($$seen !== $$version ? ${bit} : 0)`, { seen, version });
+      }).reduce<Expression>((left, right) => b.BinaryExpression({ operator: '|', left, right }), numberLiteral(0));
+    const taken = takenBits(within);
+    return taken === null
+      ? statement('let $$again = $$runtime.madeAgain($$steps, $$edited);', { again: within.again, runtime, steps: within.steps, edited })
+      : statement('let $$again = $$runtime.madeAgain($$steps, $$edited, 0, $$taken);', {
+        again: within.again, runtime, steps: within.steps, edited, taken,
+      });
+  };
+  /**
+   * Once it is known whether something outside the group changed: the values made anew then. An initializer is run for
+   * its own inputs, and with each step that was seen to build its value.
+   */
+  const wholeAgain = (group: MemoGroupPlan, within: PartialGroup): Statement => {
+    const starts = group.computations.map((memo) => {
+      const bits = bitsOf(within, memo.targets);
+      const collector = initialTracking.get(memo.declarator);
+      if (collector === undefined) return numberLiteral(bits);
+
+      const reasons: Expression[] = [collector.changed];
+      for (const step of [memo.declarator, ...memo.possibleBuilders.keys()]) {
+        const used = possibleFlags.get(step);
+        if (used !== undefined) reasons.push(b.Identifier({ name: used }));
+      }
+      // Its group comes first where the steps of both alternate, so its versions do not tell yet.
+      for (const dependency of group.upstream) {
+        if (memo.initializerInputs?.includes(dependency.binding) === true && !canElidePropagation) {
+          reasons.push(remade(plan.memos[dependency.group]!, dependency.binding));
+        }
+      }
+      return expression(`($$reasons ? ${bits} : 0)`, { reasons: disjoin(reasons) });
+    }).reduce<Expression>((left, right) => b.BinaryExpression({ operator: '|', left, right }), b.Identifier({ name: within.again }));
+    const taken = takenBits(within);
+    return statement(`if ($$whole) $$again = $$runtime.madeAgain($$steps, 0, $$starts${taken === null ? '' : ', $$taken'});`, {
+      whole: dirty.get(group)!, again: within.again, runtime, steps: within.steps, starts, ...(taken === null ? {} : { taken }),
+    });
+  };
+
   const sharedFrom = new Map<string, string>();
   const groupConditions = new Map<MemoGroupPlan, Expression>();
   const groupVersionTerms = new Map<MemoGroupPlan, readonly string[]>();
@@ -220,14 +365,20 @@ export function emitMemos(
       conditions.push(expression('$$computation.changed()', { computation }));
       onlyVersionComparisons = false;
     }
+    const editedInputs = group.inputs.filter((input) => group.held?.inputs.has(input) !== true);
+    for (const input of group.inputs) {
+      if (editedInputs.includes(input) || !versions.has(input)) continue;
+      conditions.push(heldChange(group, input));
+      onlyVersionComparisons = false;
+    }
     if (bitmask !== undefined) {
-      const maskTest = bitmaskTest(bitmask, group.inputs);
+      const maskTest = bitmaskTest(bitmask, editedInputs);
       if (maskTest !== null) {
         conditions.push(expression(maskTest));
         versionTerms.push(`mask:${maskTest}`);
       }
     } else {
-      for (const input of group.inputs) {
+      for (const input of editedInputs) {
         const version = versions.get(input);
         if (version === undefined) continue;
         let seen: string;
@@ -251,7 +402,7 @@ export function emitMemos(
       }
     }
     const allGroupTargets = new Set(group.computations.flatMap((memo) => memo.targets));
-    for (const memo of group.computations) {
+    for (const memo of partial.has(group) ? [] : group.computations) {
       for (const target of memo.targets) {
         const taken = takeovers.flags.get(target);
         const enabled = observed.get(target);
@@ -453,14 +604,15 @@ export function emitMemos(
         changed: dirty.get(group)!,
         condition: groupConditions.get(group)!,
       }));
+      const within = partial.get(group);
+      if (within !== undefined) checks.push(editedAgain(group, within));
     }
     const propagation: { readonly statement: Statement; readonly backEdge: boolean }[] = [];
     for (let groupIndex = 0; groupIndex < plan.memos.length; groupIndex++) {
       const group = plan.memos[groupIndex]!;
       for (const dependency of group.upstream) {
         const changed = dirty.get(group)!;
-        const upstream = dirty.get(plan.memos[dependency.group]!)!;
-        const guard = conjoin([b.Identifier({ name: upstream }), active([dependency.binding])]);
+        const guard = conjoin([remade(plan.memos[dependency.group]!, dependency.binding), active([dependency.binding])]);
         propagation.push({
           backEdge: dependency.group >= groupIndex,
           statement: statement(`if (!$$changed && $$guard) {
@@ -484,7 +636,7 @@ export function emitMemos(
             })];
             const depends = collectors.map((collector) => expression('$$computation.dependsOn($$key)', { computation: collector, key }))
               .reduce((left, right) => b.LogicalExpression({ operator: '||', left, right }));
-            const guard = conjoin([b.Identifier({ name: dirty.get(upstreamGroup)! }), active([target]), depends]);
+            const guard = conjoin([remade(upstreamGroup, target), active([target]), depends]);
             propagation.push({
               backEdge: upstreamIndex >= groupIndex,
               statement: statement(`if (!$$changed && $$guard) {
@@ -515,6 +667,14 @@ export function emitMemos(
         }
       }
     }
+    for (const [group, within] of partial) checks.push(wholeAgain(group, within));
+  }
+  for (const group of partial.keys()) {
+    const computation = tracking.get(group);
+    // The step that settles it may not be among those that ran.
+    if (computation !== undefined) {
+      finish.push(statement('if ($$whole) { $$computation.begin(false); $$computation.end(true); }', { whole: dirty.get(group)!, computation }));
+    }
   }
 
   const planned = new Set(plan.memos.flatMap((group) => group.computations.map((memo) => memo.declarator)));
@@ -531,12 +691,8 @@ export function emitMemos(
     }
   }
   // Collectors are declared before any initializer uses them.
-  for (const computation of tracking.values()) {
-    setup.push(statement(notify === undefined
-      ? 'const $$computation = $$runtime.createComputation();'
-      : `const $$computation = $$runtime.createComputation($$batch.mark${notify.entity === undefined ? '' : ', $$entity'});`, {
-      computation, runtime, ...notify,
-    }));
+  for (const [group, computation] of tracking) {
+    setup.push(statement('const $$computation = $$create;', { computation, create: createCollector(group) }));
   }
   // Body statements that build nothing run again when what they read changes (`watched.ts`).
   // Each records the versions of its inputs once it has run, so its own writes are not changes,
@@ -718,6 +874,14 @@ export function emitMemos(
       ? groupConditions.get(step.group)!
       : b.Identifier({ name: dirty.get(step.group)! });
     let test = conjoin([dirtyOrCondition, eligible]);
+    const within = partial.get(step.group);
+    if (within !== undefined) {
+      const made = numberLiteral(bitsOf(within, definite));
+      const changes = expression(`$$steps[${step.group.steps.indexOf(original as MemoGroupPlan['steps'][number])}][3]`, { steps: within.steps });
+      const makes = possible.length === 0 ? made
+        : definite.length === 0 ? changes : b.BinaryExpression({ operator: '|', left: made, right: changes });
+      test = expression('$$again & ($$makes)', { again: within.again, makes });
+    }
     // A step after a return computes nothing until control first reaches it.
     const around = deferredAround(original);
     if (around !== undefined) {
@@ -793,6 +957,8 @@ export function emitMemos(
         changed: dirty.get(entry.group)!,
         condition: groupConditions.get(entry.group)!,
       }));
+      const within = partial.get(entry.group);
+      if (within !== undefined) replayedStatements.push(editedAgain(entry.group, within), wholeAgain(entry.group, within));
       previous = null;
     }
     if (entry.mergeKey !== null && previous !== null && previous.mergeKey === entry.mergeKey

@@ -31,7 +31,7 @@ import {
 import { convertsItself, identityOf, type Identity } from './list-index';
 import { readListLength } from './list-values';
 import type { TemplateNode } from './markup';
-import { mutatedSince, mutationTime, mutationTimeOf } from './mutation-clock';
+import { mutatedSince, mutationTime, mutationTimeOf, noteReader } from './mutation-clock';
 import { isPageContent, type PageContent } from './page-content';
 import { toPresentationError } from './presentation-error';
 import type { CapturedRender } from './render-capture';
@@ -709,6 +709,7 @@ class UnmadeEntry extends TextNode implements TextEntry, Entity, RenderOwner {
     const { page, flat } = this;
     this.clock = page.clock;
     this.round = page.round;
+    noteReader?.(this.props);
     this.looked = mutationTime();
     this.opened = 0;
     this.heard = 0;
@@ -1200,6 +1201,7 @@ class SuspendEntry implements TextEntry {
     const next = (this.values[2] as () => readonly unknown[])();
     const { inputs, looked } = this;
     this.inputs = next;
+    if (noteReader !== null) next.forEach(noteReader);
     this.looked = mutationTime();
     return next.length !== inputs.length
       || next.some((value, index) => !Object.is(value, inputs[index]) || mutatedSince(value, looked));

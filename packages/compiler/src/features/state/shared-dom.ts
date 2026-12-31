@@ -4,6 +4,8 @@ import { is } from 'yuku/utils';
 import { findAll, memberKey, type Module } from '../../core/syntax';
 import type { BindingNode } from '../../core/graph';
 import type { ModulePlan, SharedOwnerPlan, SharedReadPlan } from '../../core/plan/model';
+import { derivedFrom } from '../../core/plan/derived-from';
+import { wrapHeldReads } from '../../core/emit/held-reads';
 import { importedDefinition, namespaceModule, runnerOf } from '../../core/resolve';
 import { relativeModule } from '../../core/resolve/imports';
 import { anonymousDefault } from '../../core/resolve/exports';
@@ -197,11 +199,12 @@ export function emitSharedState(
         // A namespace is an exotic native object. Observe its version without
         // copying it, changing a method's receiver, or eagerly reading exports
         // that might still be in the temporal dead zone of a module cycle.
+        // With a snapshot it is compared around a call, which reads nothing for whoever makes the call.
         const snapshot = names.fresh('_snapshot');
         declarations.push(statement(`function $$observer($$snapshot) {
           if ($$key !== void 0) {
-            $$runtime.trackRead($$current, void 0, $$key);
-            if ($$snapshot && $$ready) return $$binding;
+            if (!$$snapshot) $$runtime.trackRead($$current, void 0, $$key);
+            else if ($$ready) return $$binding;
           }
         }`, { observer: read.observer, runtime, current, key, ready, snapshot, binding: binding.binding.name }));
         declarations.push(statement('export { $$observer };', { observer: read.observer }));
@@ -297,6 +300,7 @@ export function emitSharedState(
     const namespace = namespaceModule(binding);
     if (namespace !== null) {
       const observers = new Set<string>();
+      const observerOf = new Map<Binding, string>();
 
       for (const name of namespace.exportedNames()) {
         const definition = namespace.resolveExport(name)?.binding;
@@ -304,7 +308,9 @@ export function emitSharedState(
         if (read?.observer === undefined) {
           continue;
         }
-        observers.add(importShared(read, read.observer, '_importedObserve'));
+        const observer = importShared(read, read.observer, '_importedObserve');
+        observers.add(observer);
+        observerOf.set(definition!, observer);
       }
 
       for (const capture of plan.capturedNamespaces?.get(namespace) ?? []) {
@@ -354,7 +360,14 @@ export function emitSharedState(
             continue;
           }
 
-          const calls = [...observers].map((observer) => expression('$$observer()', { observer }));
+          // `store.cart` reads that one name. A method called on the namespace may read any other of its names (`this`).
+          const name = is.MemberExpression(parent) && parent.object === reference.node && !callsMember(plan.module.module, parent)
+            ? memberKey(parent) : null;
+          const only = name === null ? null : namespace.resolveExport(name)?.binding ?? null;
+          const read = only === null ? [...observers] : [observerOf.get(only) ?? []].flat();
+          if (read.length === 0) continue;
+
+          const calls = read.map((observer) => expression('$$observer()', { observer }));
           const value = copy(reference.node) as Extract<Node, { type: 'Identifier' }>;
           value.type = 'Identifier';
           replacements.set(reference.node, b.SequenceExpression({
@@ -386,6 +399,8 @@ export function emitSharedState(
       replacements.set(reference.node, expression('$$reader()', { reader }));
     }
   }
+  const groups = [...plan.components.values(), ...plan.sharedOwners].flatMap((owner) => owner.memos);
+  wrapHeldReads(replacements, groups, runtime);
   return { replacements, imports, owners, importedValues, usesNamespaceReceiver };
 }
 
@@ -600,6 +615,7 @@ function leavingRewritten(
 /** A binding joins the mutation roots right after its declaration, unless it stays primitive. */
 function watchBindingsDeclaredBy(owner: SharedOwnerEmit, node: Statement): Statement[] {
   const watches: Statement[] = [];
+  const read = derivedFrom(owner.plan.memos);
   for (const binding of owner.plan.state) {
     if (owner.plan.primitive?.has(binding) === true) continue;
 
@@ -615,8 +631,11 @@ function watchBindingsDeclaredBy(owner: SharedOwnerEmit, node: Statement): State
       continue;
     }
 
-    watches.push(statement('$$runtime.watchSharedRoots($$batch, [{ read: () => $$binding, notify: $$notify }]);', {
+    // State of which nothing is derived is asked for by its keys as a whole (`shared-writes.ts`, `followers`).
+    const key = owner.plan.memos.length === 0 || read.has(binding) ? undefined : owner.keys.get(binding);
+    watches.push(statement(`$$runtime.watchSharedRoots($$batch, [{ read: () => $$binding, notify: $$notify${key === undefined ? '' : ', key: $$key'} }]);`, {
       runtime: owner.runtime, batch: owner.batch, binding: binding.binding.name, notify: owner.notifiers.get(binding)!,
+      ...(key === undefined ? {} : { key }),
     }));
   }
   return watches;

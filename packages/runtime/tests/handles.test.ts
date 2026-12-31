@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { createApplicationRuntime, getActiveApplicationRuntime, registerEntity, unregisterSubtree } from '../src/kernel';
 import { HANDLE, isHandle, markHandle } from '../src/handles';
-import { mutationTarget, observeMutation, watchMutationRoots } from '../src/mutation';
+import { mutatedSince, mutationTarget, mutationTime, observeMutation, watchMutationRoots } from '../src/mutation';
 let registered = false;
 beforeAll(() => {
   if (!GlobalRegistrator.isRegistered) {
@@ -93,6 +93,31 @@ it('still reports an edit of the data next to them', () => {
   let notified = 0;
   observeMutation([() => settings], [() => { notified++; }]).finish(settings.names.push('b'));
   expect(notified).toBe(1);
+});
+
+it('has an element unedited while what draws on it moves', () => {
+  // A native page's canvas keeps its listeners and its context in fields, a browser's shows none. The camera that turns at
+  // each picture was found through them, so the effect that opened the view on that canvas opened it at each picture.
+  class NativeCanvas {
+    readonly nodeType = 1;
+    readonly nodeName = 'CANVAS';
+    readonly listeners = new Map<string, object>();
+    width = 300;
+    addEventListener(name: string, listener: object): void {
+      this.listeners.set(name, listener);
+    }
+  }
+  const camera = { x: 0 };
+  const canvas = new NativeCanvas();
+  canvas.addEventListener('pointerdown', { moves: camera });
+  const view = { canvas, list: [markHandle({ camera })] };
+
+  const opened = mutationTime();
+  mutationTarget(camera, 'x', () => {}).value = 1;
+  expect([mutatedSince(camera, opened), mutatedSince(canvas, opened), mutatedSince(view, opened)]).toEqual([true, false, false]);
+  // A store in the canvas itself is an edit of it still.
+  mutationTarget(canvas, 'width', () => {}).value = 600;
+  expect([mutatedSince(canvas, opened), mutatedSince(view, opened)]).toEqual([true, true]);
 });
 
 it('hands the devtools the runtime\'s site notes as handles', async () => {

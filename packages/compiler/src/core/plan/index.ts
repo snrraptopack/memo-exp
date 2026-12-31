@@ -42,6 +42,7 @@ import { SourceQueries } from '../../features/sources/classify';
 import { hasSourceFlow, planSourceFlow, planSourceSites } from '../../features/sources/flow-plan';
 import { validateSourceActions } from '../../features/sources/actions';
 import { inForeignProgram, markForeignProgram } from '../../features/handlers/foreign-values';
+import { beginKeeping } from './kept-inside';
 
 export type { ComponentPlan, ModulePlan, Site, Template, TemplateNode } from './model';
 
@@ -68,6 +69,7 @@ export function preparePlanFacts(
     (module) => server || graph.resolved.serverOnly(module),
     graph.resolved.runtimePath,
   );
+  beginKeeping(graph, components);
   const foreignProgram = graph.resolved.modules.some((entry) => inForeignProgram(entry.module));
   const plain = plainFunctionValues(graph, components, queries);
   const requestOwned = planRequestOwned(graph, queries);
@@ -180,8 +182,15 @@ function planModule(
     // each entry wraps the node once more when emitted.
     const trackedReads: { node: Node; binding: BindingNode }[] = [];
     const tracked = new Set<Node>();
+    // A step that an edit of the value does not make run again (`MemoGroupPlan.mutual`) has nothing to track of it either:
+    // `world` in `for (…) { world.add(new Mesh()); }`.
+    const heldByStep = (node: Node, binding: BindingNode): boolean => computations.some((group) => {
+      return [...group.mutual ?? []].some(([step, { reads, edits }]) => {
+        return node.start >= step.start && node.end <= step.end && reads.includes(binding) && !edits.includes(binding);
+      });
+    }) && runnerOf(module, node) === fn;
     const track = (node: Node, binding: BindingNode): void => {
-      if (tracked.has(node)) return;
+      if (tracked.has(node) || heldByStep(node, binding)) return;
       tracked.add(node);
       trackedReads.push({ node, binding });
     };

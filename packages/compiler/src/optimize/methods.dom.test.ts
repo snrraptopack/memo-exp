@@ -28,7 +28,8 @@ function compile(source: string, optimize: boolean): string {
  * `wiki3/plan.md` step 1), any other by a snapshot. A lowered call is observed by neither.
  */
 function observes(code: string): boolean {
-  return /observe(Mutation|Compiled|Aliases)\(/.test(code);
+  // A call that may run foreign code is made by the runtime, which compares what it was handed later.
+  return /observe(Mutation|Compiled|Aliases)\(|callHanded\(/.test(code);
 }
 
 async function mount(source: string, optimize: boolean) {
@@ -370,7 +371,7 @@ it('reports an inline callback\'s edits where they happen, and observes a callba
   expect(reported('rows.forEach((row) => { total += 1; row.n = 2; });')).toBe(true);
   expect(reported('rows.forEach((row) => { last = row; last.n = 2; });')).toBe(true);
   expect(reported('rows.forEach((row) => { [row.n] = [2]; });')).toBe(true);
-  expect(handlerCalling('rows.forEach(window.visit);')).toContain('observeMutation(');
+  expect(handlerCalling('rows.forEach(window.visit);')).toContain('callHanded(');
 
   const { host, click } = await mount(`
     export function App() {

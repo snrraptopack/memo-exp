@@ -20,7 +20,7 @@ it('observes descriptor and prototype edits without invoking an unused getter', 
   expect(module.log).toEqual([]);
 });
 
-it('observes an imported value passed to an unknown call, but not to a framework call', () => {
+it('hands over an imported value passed to an unknown call, but not to a framework call', () => {
   const output = compileModules({
     './App.tsx': 'export const items = []; export function App() { return <p>{items.length}</p>; }',
     './main.ts': `import { mount } from '@auwla/runtime';
@@ -29,12 +29,12 @@ it('observes an imported value passed to an unknown call, but not to a framework
       mount('root', App);`,
   });
 
-  expect(output['./main.ts']).toMatch(/observeMutation\(\[\(\) => items\]/);
-  expect(output['./main.ts']).not.toMatch(/observeMutation\(\[\(\) => App\]|observeAliases\(\[App\]/);
+  expect(output['./main.ts']).toMatch(/callHanded\(_MD\.calleeOf\(record, true\), \[[\w$]+\(\)\], \[0\], false\)/);
+  expect(output['./main.ts']).toContain(`mount('root', App)`);
 });
 
-// A package's value can keep state no snapshot sees (`package-values.ts`): its observations say so.
-it("marks the reads holding a package's value, here or through an import, and no others", () => {
+// The runtime compares what crossed once, as the handler ends, so nothing is observed around such a call.
+it("observes nothing around a call of a package's value, here or through an import, and only around others", () => {
   const output = compileModules({
     './store.ts': `import { createStore } from 'zustand/vanilla';
       export const store = createStore(() => ({ count: 0 }));
@@ -50,11 +50,9 @@ it("marks the reads holding a package's value, here or through an import, and no
     './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
   });
   const app = output['./App.tsx']!;
-  // A call on a package's value also says it runs foreign code (`, 2`: it hands over what it names).
-  // The runtime makes that call once its arguments are evaluated, and starts the observation there
-  // (`foreign-crossings.ts`, `callHanded`).
-  expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState", true\), .*\(\) => _MD\.observeMutation\(\[\(\) => store\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
-  expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState", true\), .*\(\) => _MD\.observeMutation\(\[\(\) => alias\], \[[\w$]+\], \[0\](?:, [12])?\)\)/);
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(store, "setState", true\), /);
+  expect(app).toMatch(/callHanded\(_MD\.methodOf\(alias, "setState", true\), /);
+  expect(app).not.toContain('observeMutation');
   expect(app).toMatch(/observeAliases\(\[plain\]\)\.finish\(plain\.add/);
 });
 
@@ -74,7 +72,7 @@ it('hands a call the names nobody has a clock for as they are, unless one become
   expect(output).toMatch(/observeMutation\(\[\(\) => pen, \(\) => color\], .*\)\.finish\(pen\.mark\(color\)\)/);
 });
 
-it('starts an optional call\'s observation from its arguments, unless its receiver needs registering', () => {
+it('registers an optional call\'s arguments in the call, and what it names around it where its receiver needs that', () => {
   const emitted = (call: string) => compileModules({
     './App.tsx': `import sdk from 'sdk';
       import { box } from './box';
@@ -86,14 +84,13 @@ it('starts an optional call\'s observation from its arguments, unless its receiv
   }, { entries: ['./App.tsx'] })['./App.tsx']!;
 
   for (const call of ['sdk?.log(rows[0].id);', 'sdk.log?.(rows[0].id);', '(sdk?.log)(rows[0].id);', 'window.analytics?.track(rows[0].id);']) {
-    expect(emitted(call)).toMatch(/observeOptional\(true, \(\) => _MD\.observeMutation\(/);
+    expect(emitted(call)).toMatch(/_MD\.calledOptional\(.*\(\.\.\._MD\.handedArguments\(\[rows\[0\]\.id\], \[0\], true\)\), true\)/);
+    expect(emitted(call)).not.toContain('aroundHanded');
   }
-  // An author's own `_observed` is not taken.
-  expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).toMatch(/\.args\(\[rows\[0\]\.id, _observed\]/);
-  expect(emitted('const _observed = 1; sdk?.log(rows[0].id, _observed);')).not.toMatch(/\(\(_observed\) =>/);
-  // The observation around the call is all that registers `box`.
+  // Only what is named around the call registers `box`: a wrapper on it would end the chain.
   for (const call of ['box.tick?.(rows[0].id);', 'box?.tick(rows[0].id);']) {
-    expect(emitted(call)).not.toContain('observeOptional');
+    expect(emitted(call)).toMatch(/_MD\.aroundHanded\((?:rows, box|box, rows)\)\.finish\(box/);
+    expect(emitted(call)).not.toContain('calledOptional');
   }
 });
 
@@ -115,17 +112,17 @@ it('treats a name filled in later as foreign code\'s, unless it may hold the pro
     'let sdk; export function load() { sdk = lib.make(); }',
     'let sdk = false; export function load(ready) { if (ready) sdk = window.analytics; else sdk = null; }',
   ]) {
-    expect(emitted(declared, 'sdk?.log(rows[0].id);')).toContain('observeOptional');
+    expect(emitted(declared, 'sdk?.log(rows[0].id);')).toContain('calledOptional');
   }
   // Decided where the program's own module defines it.
-  expect(emitted('', 'late?.log(rows[0].id);')).toContain('observeOptional');
+  expect(emitted('', 'late?.log(rows[0].id);')).toContain('calledOptional');
   for (const declared of [
     'let sdk = null; export function load(mine) { sdk = mine ? own : lib; }',
     'let sdk = own; export function load() { sdk = lib; }',
     'let sdk = null; export function load(given) { sdk = given; }',
     'let sdk = lib; export function load() { [sdk] = [own]; }',
   ]) {
-    expect(emitted(declared, 'sdk?.log(rows[0].id);')).not.toContain('observeOptional');
+    expect(emitted(declared, 'sdk?.log(rows[0].id);')).not.toContain('calledOptional');
   }
 });
 
@@ -143,7 +140,7 @@ it('makes a call once when a module\'s value and a component\'s are both in it',
   }, { entries: ['./App.tsx'] })['./App.tsx']!;
 
   expect(emitted('sdk.log(rows[0].id);').match(/callHanded/g)).toHaveLength(1);
-  expect(emitted('sdk?.log(rows[0].id);').match(/observeOptional/g)).toHaveLength(1);
+  expect(emitted('sdk?.log(rows[0].id);').match(/calledOptional/g)).toHaveLength(1);
 });
 
 async function compile(body: string, handlers: string) {
@@ -152,6 +149,10 @@ async function compile(body: string, handlers: string) {
       run = () => { ${handlers} };
       return <main><p>{item.count}:{item.other ?? '-'}</p><button onClick={run}>run</button></main>;
     }` }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
+  return open(code);
+}
+
+async function open(code: string) {
   const directory = join(import.meta.dirname, '../../../tests/out/mutation-unit');
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `case-${sequence++}.js`);
@@ -161,6 +162,34 @@ async function compile(body: string, handlers: string) {
   const root = module.App('mutations', null) as HTMLElement;
   return { root, module };
 }
+
+it('gives an effect what is derived from the rows that a library has just changed for it', async () => {
+  const code = compileModules({ './App.tsx': `
+    const lib = new Function('return { bump(row) { row.n++; } }')();
+    const rows = [{ n: 3 }, { n: 1 }];
+    const total = rows.reduce((sum, row) => sum + row.n, 0);
+    export function App() {
+      let n = 0;
+      let done = 0;
+      let seen = '';
+      $effect(() => {
+        if (n === done) return;
+        done = n;
+        lib.bump(rows[0]);
+        const first = total;
+        lib.bump(rows[1]);
+        seen = first + ' ' + total;
+      });
+      return <main><p>{seen}</p><button onClick={() => { n++; }}>go</button></main>;
+    }` }, { runtimePath: '@auwla/runtime/testing' })['./App.tsx']!;
+  const { root } = await open(code);
+  const shown = [];
+  for (let click = 0; click < 2; click++) {
+    root.querySelector('button')!.click();
+    shown.push(root.querySelector('p')!.textContent);
+  }
+  expect(shown).toEqual(['5 6', '7 8']);
+});
 
 it('keeps the receiver of a parenthesized optional method foreign code is handed through', async () => {
   // `(sdk?.methods.send)(…)` calls `send` on `sdk.methods` when the chain does not stop, and when

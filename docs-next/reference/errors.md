@@ -1066,6 +1066,40 @@ serve({ define })
 serve({ define, requestTimeout: 120_000 })
 ```
 
+### AW-W010
+
+**A library's object is made again many times** (browser console, development only).
+
+You made the object from a value of yours, and that value keeps changing, as in
+an animation. Auwla makes the object again each time, so that it always fits the
+value. That takes time, and each new object starts from nothing: a map is back
+at its first place, and a color you gave it later is gone.
+
+Make the object once, and change it.
+
+```ts
+// Not like this: a new paint for each new `level`
+const paint = new MeshStandardMaterial({ opacity: level });
+
+// Like this
+const paint = new MeshStandardMaterial();
+$effect(() => { paint.opacity = level; });
+```
+
+The same happens when you give the library an object of yours and change that
+one. Change it through the library's object.
+
+```ts
+const uniforms = { time: { value: 0 } };
+const water = new ShaderMaterial({ uniforms });
+
+// Not like this
+uniforms.time.value = now;
+
+// Like this
+water.uniforms.time.value = now;
+```
+
 ## Bugs in Auwla
 
 ### AW-B001

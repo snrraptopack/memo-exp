@@ -55,6 +55,7 @@ import { lowerReferenceRoutes } from './routes';
 import { blockThunk, constDeclaration, identifier, member, numberLiteral, runtimeCall, thunk } from './ast';
 import { ClosureCells } from './closures';
 import { enclosingFunction, Reads } from './reads';
+import { LibraryNames } from './library';
 import {
   buildModuleMemos,
   generatedReadBinding,
@@ -150,7 +151,7 @@ function withAmbientDataImports(source: string, path: string): string {
 
 export function toReference(source: string, path: string, runtimeUrl: string): string {
   const module = prepareReferenceModule(source, path);
-  return transformReference(module, runtimeUrl, sourceUses(module));
+  return transformReference(module, runtimeUrl, sourceUses(module), new LibraryNames([module]));
 }
 
 /** Link untouched reference inputs before proving parameter flow across files. */
@@ -189,8 +190,9 @@ export function toReferenceModules(sources: Readonly<Record<string, string>>, ru
   // Every proof finishes before transforming any module. Readiness must never
   // inspect another file after the oracle has rewritten its authored syntax.
   const uses = modules.map(([, module]) => sourceUses(module));
+  const library = new LibraryNames(modules.map(([, module]) => module));
   return Object.fromEntries(modules.map(([path, module], index) => {
-    return [path, transformReference(module, runtimeUrl, uses[index]!)];
+    return [path, transformReference(module, runtimeUrl, uses[index]!, library)];
   }));
 }
 
@@ -228,18 +230,18 @@ function prepareSnapshots(module: Module, path: string): Module {
   return analyze(print(module.program).code, { path });
 }
 
-function transformReference(module: Module, runtimeUrl: string, rawUses: SourceUses): string {
+function transformReference(module: Module, runtimeUrl: string, rawUses: SourceUses, library: LibraryNames): string {
   const readCalls = findAll(module.program, 'CallExpression').filter((call) => isDataCall(module, call, '$read'));
   const boundPromises = new Map(readCalls.flatMap((call) => {
     const declarator = boundPromise(module, call);
     return declarator === null ? [] : [[call, declarator] as const];
   }));
-  buildModuleMemos(module, rawUses);
+  buildModuleMemos(module, rawUses, library);
   const handledSites = new Set<Node>();
   const components = findComponents(module);
   const closures = new ClosureCells(module, new Set(components));
   for (const component of components) {
-    new ComponentRewrite(module, component, rawUses, handledSites).run();
+    new ComponentRewrite(module, component, rawUses, handledSites, library).run();
   }
   rewriteModuleEffects(module);
   prepareModuleReads(module, rawUses, handledSites, new Set(components), closures);
@@ -490,6 +492,7 @@ class ComponentRewrite {
     private readonly component: FunctionNode,
     private readonly rawUses: SourceUses,
     private readonly handledSites: Set<Node>,
+    private readonly library: LibraryNames,
   ) {
     this.body = component.body as BlockStatement;
     this.reads = new Reads(module);
@@ -744,6 +747,13 @@ class ComponentRewrite {
       const args = [numberLiteral(index), inputs, run];
       if (builtSlots.length > 0 || mayBuild.length > 0) args.push(b.ArrayExpression({ elements: builtSlots }));
       if (mayBuild.length > 0) args.push(b.ArrayExpression({ elements: mayBuild }));
+      // `renderer.compile(world)`: the library has the world itself, and its edits are no reason to call it again.
+      const library = plan.builds.size === 0 && plan.mayBuild.every((binding) => this.library.isObjectIn(binding, statement))
+        && is.ExpressionStatement(statement) && is.CallExpression(statement.expression)
+        && this.library.isCallee(this.module, statement.expression.callee);
+      if (mayBuild.length > 0 && library) {
+        args.push(b.ArrayExpression({ elements: plan.mayBuild.map((binding) => identifier(this.slots.get(binding)!.name)) }));
+      }
       const guarded = b.ExpressionStatement({ expression: ctxCall('statement', args) }) as Statement;
 
       const everyRender = [...plan.builds].some((binding) => {
@@ -1181,21 +1191,68 @@ class ComponentRewrite {
       if (plan.mayBuild.includes(binding)) maybe.push({ statement, plan });
     }
 
-    const dependencies = this.reads.inside(roots, binding);
-    for (const target of group) dependencies.delete(target);
-    const elements: Expression[] = this.readable(binding, dependencies, roots);
+    const memoKey = `memo:${this.slots.get(binding)!.index}`;
+    const elements = this.stepReads(binding, {
+      roots, group,
+      others: this.initializerBuilds.get(binding) ?? [],
+      key: b.Literal({ value: memoKey, raw: JSON.stringify(memoKey) }),
+      targets: [...group],
+    });
     for (const { statement, plan } of maybe) {
-      const position = plan.mayBuild.indexOf(binding);
-      const reads = this.readable(binding, this.reads.inside([statement], binding), [statement]);
-      const test = ctxCall('confirmed', [numberLiteral(plan.observeIndex!), numberLiteral(position)]);
+      const key = numberLiteral(plan.observeIndex!);
+      const reads = this.stepReads(binding, {
+        roots: [statement], group: new Set(), others: plan.mayBuild, key, targets: [...plan.builds, ...plan.mayBuild],
+      });
       const choice = b.ConditionalExpression({
-        test,
+        test: ctxCall('confirmed', [key, numberLiteral(plan.mayBuild.indexOf(binding))]),
         consequent: b.ArrayExpression({ elements: reads }),
         alternate: b.ArrayExpression({ elements: [] }),
       });
       elements.push(b.SpreadElement({ argument: choice }) as never);
     }
     return thunk(b.ArrayExpression({ elements }));
+  }
+
+  /**
+   * What one step of a memo reads: its initializer, or a statement that builds it. Two kinds of names it reads are
+   * inputs only by what they are made from (`$ctx.originsOf`), so an edit inside them is no reason to run it again:
+   * - what the step was seen to change itself (`world.add(box)`). Running it for its own change, or for a handler's
+   *   `box.turn++`, would add the box twice, or make both anew and lose the edit;
+   * - a library's object, where all that the step builds are such objects too (`new Mesh(paint)`). The mesh holds the
+   *   paint itself, so an edit of the paint is there already.
+   */
+  private stepReads(binding: Binding, step: {
+    roots: Node[]; group: ReadonlySet<Binding>; others: readonly Binding[]; key: Expression; targets: readonly Binding[];
+  }): Expression[] {
+    const reads = this.reads.inside(step.roots, binding);
+    for (const target of step.group) reads.delete(target);
+    const statement = step.roots.length === 1 && is.Statement(step.roots[0]!) ? step.roots[0]! : null;
+    const amongLibrary = step.targets.every((target) => {
+      return statement === null ? this.library.isMadeBy(target) : this.library.isObjectIn(target, statement);
+    });
+
+    const elements: Expression[] = [];
+    for (const read of [...reads]) {
+      const slot = this.slots.get(read);
+      const held = amongLibrary && this.library.isObjectIn(read, statement);
+      if (held && slot === undefined) {
+        // A module's object, this one's or another's. Its own file makes it again.
+        reads.delete(read);
+        elements.push(...this.readable(binding, new Set([read]), step.roots).map((value) => ctxCall('objectOf', [value])));
+        continue;
+      }
+      if (read === binding || slot?.treatment !== 'memo') continue;
+      const position = step.others.indexOf(read);
+      if (position < 0 && !held) continue;
+      reads.delete(read);
+      const origins = ctxCall('originsOf', [numberLiteral(slot.index)]);
+      elements.push(b.SpreadElement({ argument: held ? origins : b.ConditionalExpression({
+        test: ctxCall('builds', [step.key, numberLiteral(position), numberLiteral(slot.index)]),
+        consequent: origins,
+        alternate: b.ArrayExpression({ elements: this.readable(binding, new Set([read]), step.roots) }),
+      }) }) as never);
+    }
+    return [...this.readable(binding, reads, step.roots), ...elements];
   }
 
   /**
@@ -1212,9 +1269,13 @@ class ComponentRewrite {
 
       const callback = call.arguments[0] as Expression;
       const index = numberLiteral(this.nextSlot++);
-      const elements = [...this.reads.ofCallback(callback)].map((binding) => {
-        return statusInput(binding, this.guardRead(binding), [callback], this.rawUses);
-      });
+      const handed = this.library.handedOnBy(callback);
+      const elements = [
+        ...[...this.reads.ofCallback(callback)].filter((binding) => !handed.includes(binding)).map((binding) => {
+          return statusInput(binding, this.guardRead(binding), [callback], this.rawUses);
+        }),
+        ...handed.map((binding) => ctxCall('handed', [this.guardRead(binding)])),
+      ];
       const inputs = thunk(b.ArrayExpression({ elements }));
       let args = call.arguments as Expression[];
       const argumentRoots = call.arguments as Node[];
@@ -1441,7 +1502,7 @@ function rewriteModuleEffects(module: Module): void {
 // ---------------------------------------------------------------------------
 // Component runtime calls
 
-type CtxMethod = Treatment | 'effect' | 'cleanup' | 'observe' | 'confirmed' | 'mayChange' | 'ran' | 'due' | 'changed' | 'statement' | 'callback'
+type CtxMethod = Treatment | 'effect' | 'cleanup' | 'observe' | 'confirmed' | 'builds' | 'originsOf' | 'objectOf' | 'handed' | 'mayChange' | 'ran' | 'due' | 'changed' | 'statement' | 'callback'
   | 'returning' | 'retainFunction' | 'literalFields';
 
 /** `$ctx.memo(...)`, `$ctx.prop(...)`, `$ctx.observe(...)`, … */

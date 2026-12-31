@@ -11,6 +11,7 @@ import { is } from 'yuku/utils';
 import { type Module, findAll, isNamed } from '../../src/core/syntax';
 import { blockThunk, constDeclaration, identifier, member, runtimeCall, thunk } from './ast';
 import type { ClosureCells } from './closures';
+import type { LibraryNames } from './library';
 import { enclosingFunction, Reads } from './reads';
 
 // Readiness guards are built before component slots exist. Keep their binding
@@ -656,8 +657,8 @@ function unwrapOptionalChain(module: Module, chain: Extract<Node, { type: 'Chain
  * Built before payload reads are rewritten (`prepareModuleReads`), which then
  * rewrites the authored code wherever these memos placed it.
  */
-export function buildModuleMemos(module: Module, rawUses: SourceUses): void {
-  const builder = new ModuleMemos(module, rawUses);
+export function buildModuleMemos(module: Module, rawUses: SourceUses, library: LibraryNames): void {
+  const builder = new ModuleMemos(module, rawUses, library);
   builder.planBuilders(module.program.body);
   for (const statement of module.program.body) builder.visit(statement);
   const body = module.program.body.flatMap((statement) => builder.aroundInModule(statement));
@@ -706,8 +707,18 @@ class ModuleMemos {
   private readonly targets = new Map<Binding, string>();
   private readonly groups: BuilderGroup[] = [];
 
-  constructor(private readonly module: Module, private readonly rawUses: SourceUses) {
+  constructor(private readonly module: Module, private readonly rawUses: SourceUses, private readonly library: LibraryNames) {
     this.reads = new Reads(module);
+  }
+
+  /**
+   * `() => [paint]` for code that builds only a library's objects (`new Mesh(paint)`) and reads such objects: they are
+   * inputs only by which object they are. Null for any other code.
+   */
+  private heldBy(code: Node, targets: Iterable<Binding>): Expression | null {
+    if (![...targets].every((target) => this.library.isMadeBy(target))) return null;
+    const held = [...this.reads.inside([code], undefined)].filter((read) => this.library.isMadeBy(read));
+    return held.length === 0 ? null : thunk(b.ArrayExpression({ elements: held.map((read) => bindingRead(read)) }));
   }
 
   /** Find the groups first: a declaration needs to know whether a later statement builds it. */
@@ -829,8 +840,9 @@ class ModuleMemos {
 
     const inputs = inputsOf(statement, this.readsOf());
     const run = runtimeCall('$when', [thunk(inputs), blockThunk([statement as Statement])]);
+    const held = this.heldBy(statement, this.builtBy(statement));
     this.replaced.set(statement, b.ExpressionStatement({
-      expression: runtimeCall(`${group.name}.step`, [runtimeCall('$traced', [thunk(run)])]),
+      expression: runtimeCall(`${group.name}.step`, [runtimeCall('$traced', [thunk(run)]), ...(held === null ? [] : [held])]),
     }) as Statement);
 
     if (group.statements.at(-1) === statement) {
@@ -944,8 +956,9 @@ class ModuleMemos {
     const init = declarator.init!;
     const compute = `$compute_${binding.name}`;
     this.add(this.before, statement, tracedCompute(compute, waitForExpression(init, this.readsOf(binding))));
+    const held = this.heldBy(init, [binding]);
     declarator.init = runtimeCall(compute, []);
-    this.add(this.after, statement, this.register(binding.name, compute, this.memoInputs(init, binding), binding));
+    this.add(this.after, statement, this.register(binding.name, compute, this.memoInputs(init, binding), binding, held));
   }
 
   private pattern(statement: Node, declaration: VariableDeclaration, declarator: VariableDeclarator): void {
@@ -1008,7 +1021,7 @@ class ModuleMemos {
   }
 
   /** Register recomputation and, for a binding, a target that observes authored writes. */
-  private register(name: string, compute: string, inputs: Expression, binding?: Binding): Statement {
+  private register(name: string, compute: string, inputs: Expression, binding?: Binding, held: Expression | null = null): Statement {
     const update = thunk(b.AssignmentExpression({
       operator: '=',
       left: b.Identifier({ name }),
@@ -1016,8 +1029,8 @@ class ModuleMemos {
     }));
     // What this file shows it reads, plus what the last run did read: an imported helper's
     // reads are in another file, where this one cannot see them.
-    const executed = b.SpreadElement({ argument: runtimeCall(`${compute}.reads`, []) });
-    const allInputs = b.ArrayExpression({ elements: [...(inputs as Extract<Node, { type: 'ArrayExpression' }>).elements, executed] });
+    const heldValues = held === null ? [] : [b.CallExpression({ callee: held, arguments: [], optional: false })];
+    const allInputs = runtimeCall(`${compute}.inputs`, [inputs, ...heldValues]);
     const args = [thunk(allInputs), update, identifier(name)];
     if (!binding) {
       return b.ExpressionStatement({ expression: runtimeCall('$moduleMemo', args) }) as Statement;

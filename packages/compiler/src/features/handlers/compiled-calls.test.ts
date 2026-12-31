@@ -52,7 +52,8 @@ it('keeps observation when the instance, method, or constructor can escape', () 
       './store.ts': source,
       './other.ts': "import { store as other } from './store'; " + extra,
     }, open ? {} : { entries: ['./main.ts', './other.ts'] });
-    return /observe(Mutation|Aliases)\(/.test(out['./main.ts']!);
+    // In a program with foreign code the runtime makes the call, and compares what it was handed later.
+    return /observe(Mutation|Aliases)\(|callHanded\(/.test(out['./main.ts']!);
   };
   expect(observed(model, '', true)).toBe(true);
   for (const extra of [

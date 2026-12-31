@@ -881,7 +881,7 @@ behaves('foreign crossings: an async call handed a primitive edits a row kept ea
   check: counts('1:11:0', '1:11:0', '11:21:0', '21:31:0'),
 });
 
-// The same through an optional chain, whose call the program makes itself (`observeOptional`).
+// The same through an optional chain, whose call the program makes itself (`calledOptional`).
 behaves('foreign crossings: an optional call handed a primitive edits a row kept earlier', {
   source: primitivePage('seen = lib?.add(rows[1].count);'),
   steps: rememberThenGo,

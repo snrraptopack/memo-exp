@@ -11,9 +11,11 @@
  * changed or edited after it is made, written by its initializer's side effects, or read from a
  * ref (the page changes a ref's measurements without telling anyone).
  */
-import { b, type Node, type Statement } from 'yuku';
+import { b, type Binding, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
+import { certainlyForeign } from '../../core/plan/foreign-reads';
 import type { ComponentPlan, MemoGroupPlan, MemoPlan } from '../../core/plan/model';
+import { madeByLibrary } from '../../core/plan/made-by-library';
 import { copy } from '../../core/emit/copy';
 import { expression, statement, stringLiteral } from '../../core/emit/quote';
 
@@ -45,6 +47,37 @@ export function emitStaleChecks(
   return statement('$$runtime.watchStale($$entity, $$component, $$checks);', {
     runtime, entity, component: stringLiteral(component), checks: b.ArrayExpression({ elements: entries }),
   });
+}
+
+/**
+ * `_MD.watchMade(_entity, "./App.tsx#App", [{ name, inputs, read }, …])`: the names that hold an object of a library, made from
+ * data of the program's, so that the runtime can say when one is made again and again (`runtime/src/remade.ts`). Null when the
+ * component has none.
+ */
+export function emitMadeObjects(plan: ComponentPlan, runtime: string, entity: string, component: string): Statement | null {
+  const made = plan.memos.flatMap((group) => group.computations).flatMap((memo) => {
+    const target = memo.targets[0]!;
+    // Only one declared in the component's own body can be named where this stands.
+    if (memo.nested || memo.targets.length !== 1 || !madeByLibrary(target)
+      || target.binding.file.parentOf(memo.declaration) !== plan.fn.body || plan.deferred.has(memo.declaration)) return [];
+    // Neither the library's class nor an edit of another of its objects makes this one again.
+    const inputs = [...new Set(memo.inputs.filter((input) => !madeByLibrary(input) && !isLibrarys(input.binding)).map((input) => input.binding.name))];
+    if (inputs.length === 0) return [];
+    return [expression('({ name: $$name, inputs: $$inputs, read: () => $$binding })', {
+      name: stringLiteral(target.binding.name),
+      inputs: b.ArrayExpression({ elements: inputs.map(stringLiteral) }),
+      binding: target.binding.name,
+    })];
+  });
+  return made.length === 0 ? null : statement('$$runtime.watchMade($$entity, $$component, $$made);', {
+    runtime, entity, component: stringLiteral(component), made: b.ArrayExpression({ elements: made }),
+  });
+}
+
+/** `Mesh` or `THREE`, imported from a library. */
+function isLibrarys(binding: Binding): boolean {
+  const reference = binding.references.find((one) => !one.inTypePosition);
+  return reference !== undefined && certainlyForeign(reference.file, reference.node);
 }
 
 function checkable(plan: ComponentPlan, group: MemoGroupPlan, memo: MemoPlan): boolean {

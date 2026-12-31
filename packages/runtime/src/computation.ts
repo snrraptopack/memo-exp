@@ -10,6 +10,8 @@ export interface Dependency {
   seen: number;
   /** A keyed dependency: only whether `value() === equals` matters (`trackEquals`). */
   readonly keyed?: { readonly value: () => unknown; readonly equals: unknown; readonly version: Version };
+  /** Only which object it is matters, not what is edited inside it (`heldRead`). */
+  readonly held?: true;
 }
 
 /**
@@ -91,6 +93,19 @@ function store(): ComputationStore {
 export { store as computationStore };
 
 const subscribers = new WeakMap<object, Set<Computation>>();
+/** Keys read by a computation that subscribes to nothing, and compares what it read when it is asked again. */
+const readQuietly = new WeakSet<object>();
+/** Keys that are subscribed to by `heldRead` alone. Null until the first. */
+let onlyHeld: WeakSet<object> | null = null;
+
+/** Which state some computation depends on (`mutation-roots.ts`, `SharedState.followed`). */
+export const followedKeys = {
+  /** Told of each key that a computation settles with. Null until a library made something, since only then it matters. */
+  follow: null as ((key: object) => void) | null,
+  has: (key: object): boolean => {
+    return subscribers.has(key) && onlyHeld?.has(key) !== true || readQuietly.has(key) || keyedHook?.has(key) === true;
+  },
+};
 
 type OwnedComputations = Map<string, Set<Computation>>;
 
@@ -297,6 +312,30 @@ export function trackRead<T>(version: Version, value: T, key: object = version):
 }
 
 /**
+ * `read()`, of which only the object itself is an input, not an edit inside it: a library's object that another of its
+ * objects is made with (`new Mesh(paint)`). The mesh holds the paint, so the edit is there already, and made again the
+ * mesh would lose its own. Where the running computation also reads the same state in full, that counts.
+ */
+export function heldRead<T>(read: () => T): T {
+  const { current } = store();
+  if (current === null) return read();
+  const outer = current.dependencies;
+  current.dependencies = null;
+  try {
+    return read();
+  } finally {
+    const found = current.dependencies as Map<object, Dependency> | null;
+    current.dependencies = outer;
+    if (found !== null) {
+      const dependencies = current.dependencies ??= new Map();
+      // An object is compared here as a version is.
+      const which = () => untracked(read) as unknown as number;
+      for (const key of found.keys()) if (!dependencies.has(key)) dependencies.set(key, { read: which, seen: which(), held: true });
+    }
+  }
+}
+
+/**
  * Add `dependency` on `key` to `frame`. One frame holds one dependency per key:
  * a plain read replaces it, a keyed read adds nothing to an existing plain one,
  * and keyed reads of two different values merge into a plain dependency on the
@@ -306,7 +345,7 @@ export function depend(frame: Frame, key: object, dependency: Dependency): void 
   noteReadAfterEdit(frame, key);
   const dependencies = frame.dependencies ??= new Map();
   const existing = dependencies.get(key);
-  if (existing === undefined || dependency.keyed === undefined) {
+  if (existing === undefined || existing.held !== undefined || dependency.keyed === undefined) {
     dependencies.set(key, dependency);
   } else if (existing.keyed !== undefined && !Object.is(existing.keyed.equals, dependency.keyed.equals)) {
     const version = existing.keyed.version;
@@ -380,6 +419,7 @@ class Computation implements Frame {
   private owner: Set<Computation> | undefined;
   private owners: WeakRef<OwnedComputations> | undefined;
   private entityId: string | undefined;
+  private built: readonly object[] | null = null;
 
   constructor(
     private notifier: (() => void) | undefined,
@@ -396,6 +436,28 @@ class Computation implements Frame {
 
   get notify(): (() => void) | undefined {
     return this.notifier;
+  }
+
+  /**
+   * The state that this computation makes, by its keys. What it reads of that on the way is no input: the compiled code
+   * compares the versions of its own values itself, and knows which step changed which (`build-group.ts`).
+   */
+  builds(keys: readonly object[]): this {
+    this.built = keys;
+    return this;
+  }
+
+  /**
+   * Of what `read` reads, which this run has read too, only the object that it gives is an input (`heldRead`). For an
+   * effect, which knows at its end alone what it made of it (`effect.ts`).
+   */
+  hold(read: () => unknown): void {
+    const { dependencies } = this;
+    this.dependencies = null;
+    heldRead(read);
+    const held = this.dependencies as Map<object, Dependency> | null;
+    this.dependencies = dependencies;
+    if (dependencies !== null && held !== null) for (const [key, dependency] of held) if (dependencies.has(key)) dependencies.set(key, dependency);
   }
 
   static beginSite(frame: Computation | null): Computation {
@@ -430,7 +492,7 @@ class Computation implements Frame {
   follow(frame: Computation): void {
     if (frame.dependencies === null) return;
     const own = this.dependencies ??= new Map();
-    for (const [key, dependency] of frame.dependencies) if (!own.has(key)) own.set(key, dependency);
+    for (const [key, dependency] of frame.dependencies) if (own.get(key)?.held !== undefined || !own.has(key)) own.set(key, dependency);
   }
 
   private emptyFrame(): boolean {
@@ -549,9 +611,15 @@ class Computation implements Frame {
         for (const key of this.writes) dependencies.delete(key);
       }
       if (this.edited !== null && !this.keepsOwnWrites) this.settleEdits(dependencies, this.edited);
+      if (this.built !== null) for (const key of this.built) dependencies.delete(key);
       for (const dependency of dependencies.values()) dependency.seen = dependency.read();
+      const { follow } = followedKeys;
+      if (follow !== null) for (const [key, dependency] of dependencies) if (dependency.held === undefined) follow(key);
     }
-    if (this.notifier === undefined) return;
+    if (this.notifier === undefined) {
+      if (dependencies !== null) for (const [key, dependency] of dependencies) if (dependency.held === undefined) readQuietly.add(key);
+      return;
+    }
     // Most of a component's computations read no state of their own, and have nothing to give up either.
     if (this.subscriptions !== null || this.keyedSubscriptions !== null) this.unsubscribe();
     if (dependencies === null || dependencies.size === 0) return;
@@ -563,7 +631,12 @@ class Computation implements Frame {
         continue;
       }
       let listeners = subscribers.get(key);
-      if (listeners === undefined) subscribers.set(key, listeners = new Set());
+      if (listeners === undefined) {
+        subscribers.set(key, listeners = new Set());
+        if (dependency.held !== undefined) (onlyHeld ??= new WeakSet()).add(key);
+      } else if (onlyHeld !== null && dependency.held === undefined) {
+        onlyHeld.delete(key);
+      }
       listeners.add(this);
       subscriptions.push(key);
     }
@@ -621,7 +694,8 @@ class Computation implements Frame {
     // dependency already there covers a keyed one: nothing to add.
     for (const [key, dependency] of this.dependencies) {
       const existing = current.dependencies?.get(key);
-      if (dependency.keyed !== undefined && existing !== undefined && existing.keyed === undefined) continue;
+      if (dependency.held !== undefined && existing !== undefined) continue;
+      if (dependency.keyed !== undefined && existing !== undefined && existing.keyed === undefined && existing.held === undefined) continue;
       depend(current, key, { ...dependency, seen: dependency.read() });
     }
   }

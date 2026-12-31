@@ -21,6 +21,8 @@ import type { BindingNode, SemanticGraph } from '../../core/graph';
 import type { InputQueries } from '../../core/graph/inputs';
 import { declaringRunner, type Module } from '../../core/resolve';
 import { lifecycleKind } from '../../core/resolve/ambient';
+import { certainlyForeign } from '../../core/plan/foreign-reads';
+import { countsAsObject } from '../../core/plan/made-by-library';
 import type { MemoGroupPlan, WatchedStatement } from '../../core/plan/model';
 
 /** Statement kinds that run as one unit in a guard, without changing their scoping. */
@@ -67,12 +69,16 @@ export function planWatched(context: WatchedContext, module: Module, graph: Sema
     const buildsLocal = facts.writes.some((site) => definite(site) && declaringRunner(module, site.binding) === fn)
       || own.some((node) => node.writes.some(({ site }) => definite(site)));
     if (buildsLocal) continue;
+    // `renderer.compile(world)`: the library has the world itself, and its edits are no reason to call it again.
+    const amongLibrary = outputs.length > 0 && outputs.every(({ target }) => countsAsObject(target, statement))
+      && is.ExpressionStatement(statement) && is.CallExpression(statement.expression)
+      && certainlyForeign(module, statement.expression.callee);
     const inputs = new Set<BindingNode>();
     for (const read of facts.reads) {
       const binding = read.binding ?? read.reference.binding;
       const node = binding === null ? undefined : graph.bindings.get(binding);
       // Only a value that can change makes a statement run again.
-      if (node !== undefined && changes(node)) inputs.add(node);
+      if (node !== undefined && changes(node) && !(amongLibrary && countsAsObject(node, statement))) inputs.add(node);
     }
     if (inputs.size === 0 && !facts.opaque) continue;
     watched.push({ statement, inputs: [...inputs], opaque: facts.opaque, possible: outputs.length > 0 });

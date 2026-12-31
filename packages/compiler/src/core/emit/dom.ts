@@ -29,7 +29,7 @@ import { siteWaits } from '../plan/template';
 import { printGuardedList, type PrintedListInfo } from './printed-fill';
 import type { RouteRead, RouteReads } from './route-runs';
 import { emitMemos } from '../../features/derived/dom';
-import { emitStaleChecks } from '../../features/stale';
+import { emitMadeObjects, emitStaleChecks } from '../../features/stale';
 import { emitTakeovers } from '../../features/derived/takeover';
 import { emitRecovery } from './recovery';
 import { emitMutations } from '../../features/handlers/mutations';
@@ -906,9 +906,10 @@ function emitComponent(
         : 'if ($$scope.building()) $$mask |= $$bit; else { $$dirty |= $$bit; $$batch.mark(); }';
       // A source is what gives the value, and its data comes and goes by itself.
       const fields = sources.values.has(binding) ? null : readFieldsName(plan, binding, names);
+      const key = plan.publishedRoots?.has(binding) === true ? trackKeys.get(binding) : undefined;
       return expression(`({ read: () => $$binding, notify: () => { ${notifyBody} }${
-        direct === undefined ? '' : ', direct: $$direct'}${fields === null ? '' : ', fields: $$fields'} })`, {
-        ...(fields === null ? {} : { fields }),
+        direct === undefined ? '' : ', direct: $$direct'}${fields === null ? '' : ', fields: $$fields'}${key === undefined ? '' : ', key: $$key'} })`, {
+        ...(fields === null ? {} : { fields }), ...(key === undefined ? {} : { key }),
         binding: sources.values.get(binding) ?? expression('$$binding', { binding: binding.binding.name }),
         version: versions.get(binding)!,
         dirty: word.dirty,
@@ -924,6 +925,8 @@ function emitComponent(
     }
     const stale = staleKey === undefined ? null : emitStaleChecks(plan, replay.replacements, runtime, entity, staleKey);
     if (stale !== null) body.push(stale);
+    const made = staleKey === undefined ? null : emitMadeObjects(plan, runtime, entity, staleKey);
+    if (made !== null) body.push(made);
     const bitmaskEnter = bitmask === undefined
       ? []
       : bitmask.words.flatMap((word) => [

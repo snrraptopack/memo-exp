@@ -7,7 +7,7 @@
  * string tag (`<Tag>` holding `'h1'`) is a host element set generically.
  */
 import { getExtensionStore, unregisterSubtree } from './kernel';
-import { mutationTime } from './mutation-clock';
+import { mutationTime, noteReader } from './mutation-clock';
 import { aliasRoot, registerRootFactory, rootFactoryStore } from './mount-core';
 import {
   createRenderValue,
@@ -106,8 +106,10 @@ export function createPropsCell(value: unknown, args: readonly unknown[] = [valu
       cell.value = next;
       cell.arguments = args;
       cell.receive?.(next);
+      noteReader?.(args);
     },
   };
+  noteReader?.(args);
   return cell;
 }
 

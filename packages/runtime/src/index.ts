@@ -96,12 +96,13 @@ export {
 } from './write-batch';
 export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, observeOptional, globalData, watchShown, noteShownChange, editArray,
+  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, calledOptional, aroundHanded, globalData, watchShown, noteShownChange, editArray,
 } from './mutation';
 export { watchMutationRoots, checkMutationRoots, watchSharedRoots } from './mutation-roots';
-export { mutatedSince, mutationTime, reuseRow, sameFields, type Fields } from './mutation-clock';
+export { mutatedSince, mutationTime, noteReader, reuseRow, sameFields, type Fields } from './mutation-clock';
 export { editClosedArray } from './closed-array';
 export { watchStale } from './stale';
+export { watchMade } from './remade';
 export {
   headValue,
   selectHeadMenuItem,
@@ -116,12 +117,13 @@ export {
 } from './head';
 export { createRowCache, fromRows, mapRows } from './list-map';
 export { createRowList, uneditedItems, whenQuiet } from './row-list';
-export { createComputation, createSiteComputation, noteOwnOutput, trackRead, tracking, untracked } from './computation';
+export { createComputation, createSiteComputation, heldRead, noteOwnOutput, trackRead, tracking, untracked } from './computation';
 export { trackEquals } from './keyed-track';
 export { observeNamespace, readNamespace } from './namespace-reads';
 export { beginLeaf, endLeaf } from './leaf-computation';
 export { createSharedCell, createSharedWrites, type SharedCell } from './shared-writes';
 export { createTakeover, openComponent, type TakeoverSlot } from './component-helpers';
+export { madeAgain, type BuildStep } from './build-group';
 export { namespaceReceiver, prepareRequestModuleStates, registerWaitingModuleState, requestModuleState } from './module-state';
 export type { BuildScope, BuildFrame } from './build-scope';
 

@@ -74,6 +74,7 @@ async function mountApp(app: string): Promise<HTMLElement> {
   writeFileSync(join(directory, 'App.tsx'), output['./App.tsx']!);
   writeFileSync(join(directory, 'outside.js'), `
     let kept = null;
+    export class Paint { constructor(given) { Object.assign(this, given); } }
     export function keep(value) { kept = value; }
     export function editKept() { kept[0].done = true; }
     export function editLater() { setTimeout(() => { kept[0].done = true; }, 0); }
@@ -114,6 +115,34 @@ it('shows an edit uncompiled code makes, during a call, to data it kept', async 
   expect(host.querySelector('p')!.textContent).toBe('1');
   await checksDone();
   expect(warnings).toHaveLength(0);
+  host.remove();
+});
+
+it('says once that an object of a library is made again and again, and from what', async () => {
+  const host = await mountApp(`
+    import { mount } from '@auwla/runtime';
+    import { Paint } from './outside.js';
+    export function App() {
+      let level = 0;
+      let name = 'sky';
+      const paint = new Paint({ level });
+      const label = new Paint({ name });
+      return <main><button onClick={() => { level++; }}>{level}</button><p>{paint.level}{label.name}</p></main>;
+    }
+    export function start(host) { return mount(host, App); }
+  `);
+  const click = (times: number) => {
+    for (let count = 0; count < times; count++) host.querySelector('button')!.click();
+  };
+
+  click(10);
+  expect(host.querySelector('p')!.textContent).toBe('10sky');
+  expect(warnings).toHaveLength(0);
+  click(30);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toStartWith('auwla: warning: `paint` in App was made again 20 times within 2 seconds (./App.tsx)\n');
+  expect(warnings[0]).toContain('\nWhy: It is made from `level`, which changed each time.');
+  expect(warnings[0]).toEndWith('[AW-W010] docs-next/reference/errors.md#aw-w010');
   host.remove();
 });
 

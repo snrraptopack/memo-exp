@@ -12,11 +12,15 @@
  */
 import type { Node } from 'yuku';
 import { is } from 'yuku/utils';
-import { mayBeForeign } from '../../features/handlers/foreign-values';
+import {
+  callsHostCode, certainlyForeign, hostSteps, inForeignProgram, mayBeForeign, memberDefinition, programFunctionOf,
+} from '../../features/handlers/foreign-values';
 import type { SemanticGraph } from '../graph';
 import { functionIn } from '../resolve/functions';
 import { findAll, type Module } from '../syntax';
 import { intrinsicTag, unwrap } from './jsx';
+
+export { callsHostCode, certainlyForeign, hostSteps, inForeignProgram, mayBeForeign, memberDefinition, programFunctionOf };
 
 const given = new WeakMap<SemanticGraph, ReadonlySet<Node>>();
 

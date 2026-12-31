@@ -230,7 +230,8 @@ function report(component: string, check: StaleCheck, held: unknown, fresh: unkn
   }
 }
 
-function splitComponent(component: string): [string, string] {
+/** `./src/App.auwla#App`: the file, and the name in it. */
+export function splitComponent(component: string): [string, string] {
   const hash = component.lastIndexOf('#');
   return hash < 0 ? [component, 'a component'] : [component.slice(0, hash), component.slice(hash + 1)];
 }
