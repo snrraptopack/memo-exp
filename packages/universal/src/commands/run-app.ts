@@ -65,9 +65,10 @@ export async function startServer(
   command: 'start' | 'dev' = 'start',
 ): Promise<StartedServer> {
   const port = options.port ?? DEFAULT_SERVER_PORT;
-  // `auwla dev` may take the next port when this one is in use, where the phone does not look.
-  if (command === 'dev' && await isInUse(port)) {
-    throw new Error(`auwla: port ${port} is in use, perhaps by this app's server in another terminal. Stop that one, or give another port: \`--port <number>\`.`);
+  // Whoever listens there would answer below in place of this app's server, and the app would open on another app's. `auwla dev` may
+  // also take the next port, where the phone does not look.
+  if (await isInUse(port)) {
+    throw new Error(`auwla: port ${port} is in use, by another app's server or by this one's in another terminal. Stop that one, or give another port: \`--port <number>\`.`);
   }
   const child = spawn(process.execPath, [options.commandLine, command, ...options.configArguments, '--port', String(port)], {
     cwd: options.root,
@@ -85,7 +86,7 @@ export async function startServer(
   const started = Date.now();
   while (true) {
     if (exited) {
-      throw new Error(`auwla: the app's server stopped as it started. If it said port ${port} is in use, give another: \`--port <number>\`.`);
+      throw new Error('auwla: the app\'s server stopped as it started; it says why above.');
     }
     try {
       await fetch(`${local}/`);
