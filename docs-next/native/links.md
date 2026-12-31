@@ -232,7 +232,7 @@ function Remove() {
 | Android | Yes: from messages, mails, other apps, and websites in Chrome |
 | An address typed into the browser | No. The person asked for the browser |
 | Desktop window (`npx auwla desktop`) | No. Links open the browser |
-| iPhone | Not yet, as there is no iPhone app yet |
+| iPhone | Not yet: the link opens the browser |
 
 ---
 

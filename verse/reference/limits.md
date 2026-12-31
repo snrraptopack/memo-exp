@@ -11,7 +11,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 
 | Missing | Where | What to do instead |
 | --- | --- | --- |
-| An app for iPhone | iPhone | publish the web app |
+| An app for the App Store | iPhone | publish the web app; [`auwla ios`](../running/iphone.md) opens the app in a simulator |
 | An app that others can install | desktop | `auwla desktop` runs it on your own PC |
 | An `import()` whose path is worked out as the app runs, `import(path)` | both | write the path out: `import('./later')` |
 
@@ -132,9 +132,9 @@ The small ones first.
   one. Show it without at first, so that a slow picture never holds up the news.
 - **A notification's button to a website.** Let it open a screen of ours that is never seen, which takes the notification away and opens
   the browser. Android forbids that only to a receiver or a service.
-- **iPhone.** A first app is in `packages/universal/ios/`: pages, pictures, the network, cookies and text fields work in the
-  simulator on GitHub's Mac. What Android has and it lacks is in `compared.ts` there. Then it needs an `auwla ios` command. Trying it
-  on an iPhone itself needs a Mac and an Apple account.
+- **iPhone.** `auwla ios` makes an app's own project (`src/ios/`) from the one in `packages/universal/ios/`, and GitHub's Mac opens
+  it in the simulator. What Android has and it lacks is in `compared.ts` there. A `--release` has to archive the project and sign it. Trying
+  it on an iPhone itself needs a Mac and an Apple account.
 - **Styles that code adds.** Lynx takes styles from the bundle. A small set of rules could be matched by the page itself and written as
   each element's own style. Look first at how many packages have no CSS file to import.
 - **`getComputedStyle()` for more.** The build knows every rule and what it says (`src/css/`), and the page which classes an element has

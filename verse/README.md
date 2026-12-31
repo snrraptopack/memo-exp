@@ -56,6 +56,7 @@ of its own.
 | --- | --- |
 | [On the desktop](./running/desktop.md) | the window, its title and its menus |
 | [On your Android phone](./running/android.md) | setting up your PC, once; seeing each change as you save it |
+| [On an iPhone](./running/iphone.md) | the simulator of a Mac, and why the iPhone asks |
 | [On an Android phone on your PC](./running/emulator.md) | Google's emulator, without Android Studio |
 | [In Lynx Explorer](./running/lynx-explorer.md) | a quick look on a phone, with nothing installed on the PC |
 | [Publish for Android](./running/publishing.md) | signing, the APK, Google Play |

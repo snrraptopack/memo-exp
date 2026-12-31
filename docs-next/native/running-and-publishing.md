@@ -1,6 +1,6 @@
 # Running & Publishing
 
-The fastest way to build a universal Auwla app is **web first**: develop and iterate in the browser with `npx auwla dev`, check responsive layouts with touch simulation, and then run a single command to launch on desktop or Android.
+The fastest way to build a universal Auwla app is **web first**: develop and iterate in the browser with `npx auwla dev`, check responsive layouts with touch simulation, and then run a single command to launch on desktop, Android or an iPhone simulator.
 
 ---
 
@@ -109,6 +109,57 @@ $android = (Get-ChildItem "$sdk\cmdline-tools" -Recurse -Filter "android.*" | Wh
 ```
 
 Then run `npx auwla android` or `npx auwla android --watch` (unplug any physical phone first so ADB targets the emulator). Note that `--release` builds omit x86 emulator libraries and target real phones.
+
+---
+
+## In an iPhone simulator (`npx auwla ios`)
+
+`npx auwla ios` builds your app as an iPhone app and opens it in the simulator: an iPhone in a window on your Mac.
+
+### One-time prerequisites
+
+- **A Mac.** Apple's build tools run on nothing else. On Windows and Linux the command writes the Xcode project to `.auwla/ios/` and stops there.
+- **Xcode**, free from the App Store. Open it once after installing it, and choose **iOS** when it asks which platforms to install.
+
+The simulator needs no Apple account.
+
+### Build and launch
+
+```bash
+npx auwla ios
+```
+
+Auwla builds the app, writes an Xcode project of its own for it in `.auwla/ios/`, builds that, and opens the app. The first run downloads Lynx, which takes several minutes. All your projects share that copy, so it happens once.
+
+If your app has a server, the command starts it on your Mac on port `3001` and keeps running until you press `Ctrl+C`. `--port <number>` uses another port, and `--server https://staging.yourapp.com` uses a server that runs somewhere else.
+
+A simulator that is already open is used as it is. Otherwise the command starts one with the newest iOS that is installed.
+
+### Say why the app asks
+
+An iPhone asks the person before an app may know where they are, use the camera or use Face ID, and shows a sentence of yours in the question. Write it in `native.config.ts`:
+
+```ts
+import { defineNative } from '@auwla/universal/config';
+
+export default defineNative({
+  name: 'My App',
+  id: 'com.yourcompany.myapp',
+  reasons: {
+    location: 'To show the bikes near you.',
+    files: 'To take a picture for your profile.',
+    unlock: 'To see that it is you.',
+  },
+});
+```
+
+`files` is for the camera (`takePhoto`), and `unlock` for Face ID. You need only those that your app uses: the command prints each question, and names the ones that have no sentence of yours. Those get a general one, which is fine in the simulator. The App Store sends back an app whose sentence doesn't say what the access is for. For notifications an iPhone asks in its own words, so `reasons.notification` isn't shown there.
+
+### What an iPhone app doesn't have yet
+
+- **A release for the App Store.** No command makes one yet. The project in `.auwla/ios/` opens in Xcode, and `ios: { team: 'A1B2C3D4E5' }` in `native.config.ts` puts your Apple Team ID in it for signing, but this hasn't been tried on a real iPhone.
+- **Live reload.** There is no `--watch`. Run the command again after a change.
+- **[News from your server](./push.md)**, **[links that open the app](./links.md)**, **[plugins](./plugins.md)**, the location while the screen is off, and WebGL. The command names those that your app uses and has to do without, and your code can ask in the same way as in a browser that lacks them.
 
 ---
 

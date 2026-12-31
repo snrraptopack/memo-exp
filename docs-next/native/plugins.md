@@ -1203,4 +1203,4 @@ Methods you can call:
 
 - **Draw a native view inside a page**, such as Google's map. A plugin can open a screen of its own with `startActivity`. MapLibre, a map library in JavaScript, does not work in the page either: it needs a `Worker`.
 - **Send bytes.** Text, numbers and lists cross, a picture or a recording doesn't. A small one can go as a base64 text.
-- **Run on an iPhone.** Auwla makes no iPhone apps to publish yet. Your web app runs there, where `isHere` is `false`.
+- **Run on an iPhone.** [`npx auwla ios`](./running-and-publishing.md#in-an-iphone-simulator-npx-auwla-ios) leaves plugins out and names them, and `isHere` is `false` there, as in a browser.

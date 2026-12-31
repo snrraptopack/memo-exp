@@ -102,7 +102,8 @@ export interface NativeConfig {
    *
    *     reasons: { location: 'To show the bikes near you.' }
    *
-   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question, and has two of its own:
+   * Android shows it to someone who said no and is asked again. An iPhone shows it with every question but the one for
+   * notifications, and has two of its own:
    * `files` for the camera (`takePhoto`), and `unlock` for Face ID. A plugin's is by the plugin's name:
    * `{ contacts: 'To find your friends.' }`.
    */

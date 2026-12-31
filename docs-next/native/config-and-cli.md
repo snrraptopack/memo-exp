@@ -29,6 +29,8 @@ export default defineNative({
   reasons: {
     location: 'To show nearby places.',
     notification: 'To alert you when new messages arrive.',
+    files: 'To take a picture for your profile.',
+    unlock: 'To see that it is you.',
   },
   android: {
     versionCode: 1000000,
@@ -49,9 +51,10 @@ export default defineNative({
 | `keepData` | `boolean \| { version: number }` | `true` | Persist last read server data and keep up to 5 visited pages alive for instant back navigation and offline startup. The data survives an update of the app; raise `version` when its [shape changes](./routing-and-data.md#when-you-update-your-app) |
 | `leaveOut` | `readonly string[]` | auto-detected | Native API names to strip even if referenced by a dependency (`clipboard`, `share`, `vibrate`, `location`, `location-hidden`, `notification`, `permissions`, `files`, `unlock`, `locales`, `random`, `download`, `pictures`, `letters`, `contacts`, `wakelock`, `battery`) |
 | `plugins` | `readonly string[]` | `[]` | npm packages that may bring [native code of their own](./plugins.md). Plugins in your app's own folder need no line |
-| `reasons` | `{ location?: string; notification?: string; [plugin: string]: string }` | none | User-facing rationale shown before re-asking a previously denied permission. For a [plugin](./plugins.md#when-the-person-says-no), under its name |
+| `reasons` | `{ location?: string; notification?: string; files?: string; unlock?: string; [plugin: string]: string }` | none | Why the app asks, in a sentence the person reads. Android shows it before asking again someone who said no. An iPhone shows it [with the question](./running-and-publishing.md#say-why-the-app-asks): `files` for the camera and `unlock` for Face ID are only for an iPhone, and `notification` only for Android. For a [plugin](./plugins.md#when-the-person-says-no), under its name |
 | `android.permissions` | `readonly string[]` | `[]` | Android permissions your [plugins](./plugins.md#permissions) may have that people are asked for, such as `['READ_CONTACTS']`, and `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](./device-apis.md#while-the-screen-is-off). The build stops at one that is missing here |
 | `android.versionCode` | `number` | derived from `version` | Integer version code for Google Play (`1.4.0` → `1004000`) |
+| `ios.team` | `string` | none | The Team ID of your Apple developer account, such as `'A1B2C3D4E5'`, with which Xcode signs the app for a real iPhone. The simulator needs none |
 
 > **Security:** Never place API keys, database secrets, or signing passwords in `native.config.ts`. Everything in this file is compiled into the client app bundle. See [Security](../security.md).
 
@@ -67,6 +70,7 @@ All commands run `auwla build` first and automatically start your app's local se
 | `npx auwla android` | Build the Android APK, install it on a USB phone or emulator, and launch it |
 | `npx auwla android --watch` | Install once, then push live updates to the phone on every file save |
 | `npx auwla android --release` | Build signed release `dist/<name>-release.apk` and `dist/<name>.aab` |
+| `npx auwla ios` | On a Mac: build the iPhone app and [open it in the simulator](./running-and-publishing.md#in-an-iphone-simulator-npx-auwla-ios) |
 | `npx auwla phone` | Serve the native bundle over Wi-Fi with a QR code for Lynx Explorer |
 | `npx auwla push-keys` | Print a pair of keys for [sending news from your server](./push.md). It builds nothing |
 
@@ -76,8 +80,8 @@ All commands run `auwla build` first and automatically start your app's local se
 | --- | --- | --- |
 | `--watch` | `android` | Watch source files and live-update the connected phone/emulator |
 | `--release` | `android` | Build a signed production APK and Play Store AAB |
-| `--server <url>` | `desktop`, `android` | Point the native app at a remote server instead of starting a local one |
-| `--port <number>` | `desktop`, `android`, `phone` | Port for the local server (default `3001`) |
+| `--server <url>` | `desktop`, `android`, `ios` | Point the native app at a remote server instead of starting a local one |
+| `--port <number>` | `desktop`, `android`, `ios`, `phone` | Port for the local server (default `3001`) |
 | `--ip <address>` | `phone` | Network interface IP shown in the QR code when your PC has multiple addresses |
 | `--log-network` | `android`, `phone` | Log every HTTP request and failure to the device log |
 | `--config <path>` | all | Path to `vite.config.ts` if not in the current directory |
@@ -90,9 +94,9 @@ Most of the web platform already works natively. This short table covers the **f
 
 | Area | Current limitation | Workaround |
 | --- | --- | --- |
-| Platforms | No iOS build command yet; desktop window is dev-only (no standalone installer) | Ship the web app for iOS and desktop users today |
+| Platforms | `auwla ios` opens the app in a simulator, with no App Store release yet; desktop window is dev-only (no standalone installer) | Ship the web app for iOS and desktop users today |
 | Dynamic imports | Computed `import(variablePath)` fails to bundle | Use literal paths: `import('./feature')` |
-| Device APIs | No file sharing yet; no [links that open the app](./links.md) and no [news from your server](./push.md) on desktop; desktop stays in light mode | Text/URL `navigator.share` on Android; local `Notification` while running on desktop; in-app theme toggle for desktop |
+| Device APIs | No file sharing yet; no [links that open the app](./links.md) and no [news from your server](./push.md) on desktop | Text/URL `navigator.share` on Android; local `Notification` while running on desktop |
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |
 | CSS effects | No `mix-blend-mode`, `@starting-style`, `border-image`, `perspective`, `::first-letter`, `counter()`, or runtime `document.head.append(style)` | Use `@keyframes`, imported CSS files, explicit `<span>` / `<ol>`, and `backdrop-filter: blur()` on Android |
 | Media | `<video>`, `<audio>`, and `<iframe>` work on Android only (empty on desktop); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |

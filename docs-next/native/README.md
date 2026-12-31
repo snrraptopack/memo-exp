@@ -120,7 +120,7 @@ export function QuickCounter() {
 
 ## One command per target
 
-Every target runs from the same project folder. If your app has an Auwla server, `desktop`, `android`, and `phone` automatically build and start your server for you:
+Every target runs from the same project folder. If your app has an Auwla server, `desktop`, `android`, `ios`, and `phone` automatically build and start your server for you:
 
 | Where you want to run | Command | What happens |
 | --- | --- | --- |
@@ -128,6 +128,7 @@ Every target runs from the same project folder. If your app has an Auwla server,
 | Desktop window | `npx auwla desktop` | Builds and opens the native app in a Lynxtron desktop window |
 | Connected Android phone | `npx auwla android` | Builds the APK, installs it over USB, and launches it |
 | Android with live reload | `npx auwla android --watch` | Installs once, then pushes changes to the phone on every save |
+| iPhone simulator, on a Mac | `npx auwla ios` | Builds the iPhone app with Xcode and opens it in the simulator |
 | Quick phone preview (no SDK) | `npx auwla phone` | Serves the bundle over Wi-Fi with a QR code for Lynx Explorer |
 | Signed Android release | `npx auwla android --release` | Builds signed `<name>-release.apk` and `<name>.aab` for Google Play |
 
@@ -146,7 +147,10 @@ See [Running & publishing](./running-and-publishing.md) for the full setup and r
 | Desktop menu bar via `<head><menu>` | Ignored | Yes | Ignored |
 | Device features (biometric lock, camera, share, haptics, GPS) | Standard web where supported | Clipboard, notifications, file picker | Full support |
 | Publishable to end users | Yes (see [Deploying](../deploying.md)) | Not yet (dev preview window) | Yes (APK & Play Store AAB) |
-| iOS | Web app | — | Not yet (experimental iOS host in progress) |
+
+---
+
+**On an iPhone**, `npx auwla ios` runs the same app in a simulator on a Mac. It can't be published to the App Store yet, and [a few things are missing](./running-and-publishing.md#what-an-iphone-app-doesnt-have-yet), so your web app is what iPhone users get today.
 
 ---
 
@@ -160,7 +164,7 @@ See [Running & publishing](./running-and-publishing.md) for the full setup and r
 - **Instant reopen & offline resilience:** Native apps bundle all pages and assets locally so they open immediately offline, keep up to five recently visited pages alive for instant back navigation, and remember the last server data shown (`keepData: true`).
 - **One server, many clients:** Because phone apps update through the app store while your server updates immediately, keep your [server functions](../server-functions.md) backward-compatible with older app versions.
 
-Only a **small handful of web features** are not yet available on native (such as `<table>`, `Worker`, WebGL on the desktop, `indexedDB`, iOS builds, and installable desktop packages) — see [Current gaps](./config-and-cli.md#current-gaps) for the short list and workarounds.
+Only a **small handful of web features** are not yet available on native (such as `<table>`, `Worker`, WebGL on the desktop, `indexedDB`, App Store releases, and installable desktop packages) — see [Current gaps](./config-and-cli.md#current-gaps) for the short list and workarounds.
 
 ---
 

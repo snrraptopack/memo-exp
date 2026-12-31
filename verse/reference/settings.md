@@ -28,6 +28,7 @@ export default defineNative({
 | `reasons` | Why the app wants what the person has to allow: `{ location: 'To show the bikes near you.' }`. See [What the person allows](../features/permissions.md#say-why). | the phone asks without one |
 | `android.permissions` | What your [plugins](../../docs-next/native/plugins.md#permissions) may ask the person for: `['READ_CONTACTS']`. And `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](../features/location.md#while-the-screen-is-off). | the build stops at one that is not here |
 | `android.versionCode` | The whole number Google Play orders updates by. | made from `version` |
+| `ios.team` | The Team ID of your Apple developer account, such as `'A1B2C3D4E5'`, for a real iPhone. [The simulator](../running/iphone.md) needs none. | Xcode asks |
 
 **Never put a password or an API key here.** The settings end up inside the app, where anyone can
 read them. Keep secrets on your server.

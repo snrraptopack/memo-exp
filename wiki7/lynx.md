@@ -1962,7 +1962,12 @@ A build machine names the key in its environment instead: `AUWLA_KEYSTORE`,
 ## The iPhone app
 
 A first one, in [ios/](../packages/universal/ios), whose [README](../packages/universal/ios/README.md) says what it can do and what
-not yet. It is in Swift, and Lynx comes ready-made as a Swift package of the version Android has. There is no `auwla ios` yet.
+not yet. It is in Swift, and Lynx comes ready-made as a Swift package of the version Android has.
+
+`auwla ios` ([ios.ts](../packages/universal/src/ios/ios.ts)) makes an app's own project from `ios/App/`, in `.auwla/ios/`, with only the
+phone features that the app uses, and has Xcode build it for the simulator. The project file is written by
+[xcode-project.ts](../packages/universal/src/ios/xcode-project.ts), so nobody needs XcodeGen. On anything but a Mac it stops after
+writing the project. The job `command` of [ios.yml](../.github/workflows/ios.yml) runs it on Ride, and on Banter with its server.
 
 Nobody here has a Mac, so GitHub's builds it, opens Ride and Kasa in the simulator, goes through them by the steps in
 [steps/](../packages/universal/ios/steps), and brings back pictures, the app's log and a list of every box on the screen

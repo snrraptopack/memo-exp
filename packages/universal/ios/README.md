@@ -5,8 +5,10 @@ ready-made, as the Swift package its makers publish (`lynx-spm`), of the same ve
 
 It shows a page, makes its requests, keeps its cookies and its saved values, opens its links, and tells it of the phone's
 look, connection and edges. What Android has and this does not yet is in [`compared.ts`](compared.ts), and a test
-([`iphone.test.ts`](../tests/iphone.test.ts)) fails when something new on Android is not in there. There is no `auwla ios`
-command yet.
+([`iphone.test.ts`](../tests/iphone.test.ts)) fails when something new on Android is not in there.
+
+`auwla ios` makes an app's own Xcode project from `App/` ([`src/ios/`](../src/ios/)). What is described here is this repository's
+own test app, for looking at what `App/` does.
 
 | | |
 | --- | --- |
