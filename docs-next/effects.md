@@ -206,6 +206,40 @@ A few more details:
 - `$effect` can go inside an `if` or a helper function. The condition counts as
   something it reads.
 
+### An effect that starts itself again
+
+A callback that comes later can change something the effect reads. The effect then
+runs again, starts the same work again, and gets the same callback again. This one
+tells the server what has been read. While the server can't be reached, it asks
+again at once, many times a second, for as long as the page is open:
+
+```ts
+// Not like this: the failure changes `told`, and the effect reads `told`
+$effect(() => {
+  if (told !== newest) {
+    told = newest;
+    markRead(newest).catch(() => {
+      told = '';
+    });
+  }
+});
+
+// Like this: a failure waits before it changes `told`
+$effect(() => {
+  if (told !== newest) {
+    told = newest;
+    markRead(newest).catch(() => {
+      setTimeout(() => {
+        told = '';
+      }, 10_000);
+    });
+  }
+});
+```
+
+If it doesn't matter that one is missed, leave the `catch` empty: the next message
+calls `markRead` again.
+
 ## Working with a library
 
 A map, a chart or an editor is an object that you make once the page has a place
