@@ -939,6 +939,20 @@ it('knows whether the page is dark by the `color-scheme` its styles give it', as
   expect(schemeOfPage([system!], 'dark')).toBe('dark');
 });
 
+it('has the look a person chose win over the one of the PC, which a class of the page stands for', async () => {
+  const { schemeOfPage } = await import('../../lynx/styles/style-notes');
+  const { cssContext, toLynxCss } = await import('../../src/css/lynx-css.ts');
+  const { withSchemeOfPage } = await import('../../src/css/css-queries.ts');
+  const css = withSchemeOfPage(":root[data-theme='light'] { color-scheme: light } @media (prefers-color-scheme: dark) { :root { color-scheme: dark } }");
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  const [light] = context.notes.attributes.map(({ className }) => className);
+  const [dark] = context.notes.medias!.map(({ className }) => className);
+  expect(schemeOfPage([dark!], 'dark')).toBe('dark');
+  expect(schemeOfPage([light!, dark!], 'dark')).toBe('light');
+});
+
 it('cancels deferred first-look placement when a list leaves the page', async () => {
   const { view } = pageWithView();
   const list = html('ul', '', view);

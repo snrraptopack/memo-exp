@@ -23,7 +23,7 @@
 | keep people signed in | [Signing in](./sign-in.md) | yes | yes | yes |
 | know if there is a network | [Being offline](./offline.md) | yes | yes | yes |
 | know if the app is in front | [Leaving and coming back](./app-lifecycle.md) | yes | yes | yes |
-| follow the dark look | [Dark mode](./dark-mode.md) | yes | stays light | yes |
+| follow the dark look | [Dark mode](./dark-mode.md) | yes | yes | yes |
 
 **Try them on your phone** with [Pocket](../../examples/pocket/README.md), a small app with a button for each: `bun run android` in `examples/pocket`.
 

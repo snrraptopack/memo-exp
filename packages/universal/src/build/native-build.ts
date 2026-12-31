@@ -36,6 +36,7 @@ import type { CssNotes } from '../css/css-notes.ts';
 import { laysTiles } from '../css/css-effects.ts';
 import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
+import { forFingers, withSchemeOfPage } from '../css/css-queries.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { smoothShadows } from '../css/css-shadows.ts';
 import { withLastSteps } from '../css/css-steps.ts';
@@ -620,11 +621,12 @@ export function compiledApp(
   files.set('package.json', `${JSON.stringify({ private: true, sideEffects: ['*.css', `./${LOCALES_MODULE}`, `./${PUBLIC_MODULE}`, ...run] }, null, 2)}\n`);
   const modules = Object.values(client.output).join('\n');
   const families = new Set(fonts.map(({ family }) => family));
-  const plain = plainCss(written.map(({ css }) => withoutFaces(css, families)));
+  // On a phone nothing hovers. Only the desktop has its fonts beside the bundle, and its engine can't be told of the dark look.
+  const isDesktop = fontsGo === 'beside';
+  const plain = plainCss(written.map(({ css }) => withoutFaces(css, families))).map(isDesktop ? withSchemeOfPage : forFingers);
   const scale = scaleOf(plain);
   const moved = easeBetweenSteps(movesTogether(withLastSteps(withoutLayers(plain, scale)), modules), modules);
-  // Only the desktop has its fonts beside the bundle.
-  const together = fontsGo === 'beside' ? smoothShadows(moved) : moved;
+  const together = isDesktop ? smoothShadows(moved) : moved;
   const sheets = written.map(({ path }, index) => [path, together[index]!] as const);
   const axes = axesOf(fonts);
   const context = cssContext(sheets.map(([, css]) => css), [...families], axes, modules, scale);
@@ -654,8 +656,8 @@ export function compiledApp(
     ...usedBrowserParts(code),
     ...(draws ? [DRAWING_STYLES_PART] : []),
     ...(draws && movesShapes(context.notes, modules) ? [SHAPE_MOTION_PART] : []),
-    ...(draws && fontsGo === 'beside' && HAS_WORDS_IN_DRAWINGS.test(code) ? [DRAWN_WORDS_PART] : []),
-    ...(draws && fontsGo === 'beside' && HAS_PICTURES_IN_DRAWINGS.test(code) ? [DRAWN_PICTURES_PART] : []),
+    ...(draws && isDesktop && HAS_WORDS_IN_DRAWINGS.test(code) ? [DRAWN_WORDS_PART] : []),
+    ...(draws && isDesktop && HAS_PICTURES_IN_DRAWINGS.test(code) ? [DRAWN_PICTURES_PART] : []),
     ...(draws && MEASURES_PATHS.test(modules + JSON.stringify(context.notes.drawn ?? [])) ? [PATH_MEASURE_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.

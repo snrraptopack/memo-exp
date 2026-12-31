@@ -64,7 +64,9 @@ async function exerciseLongList(root: NativeNode): Promise<string[]> {
 /** What Lynx is given to draw, before and after it changes, and the sizes of the two drawings. */
 async function exerciseDrawings(root: NativeNode): Promise<string[]> {
   const [icon, sized] = [oneWithClass(root, 'icon'), oneWithClass(root, 'sized')];
-  const drawn = () => String(__GetAttributeByName(icon.element!, 'content'));
+  // Words are given as the outlines of their letters: how many there are is enough here.
+  const drawn = () => String(__GetAttributeByName(icon.element!, 'content'))
+    .replace(/<path d="(M [^"]*Z)" transform="matrix\(1 0 0 1 ([\d ]+)\)"\/>/g, (_, outlines: string, at: string) => `(${outlines.split('M').length - 1} outlines at ${at})`);
   const before = drawn();
   oneWithClass(root, 'drawings').dispatchNative('click');
   await settled();

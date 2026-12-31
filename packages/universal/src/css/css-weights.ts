@@ -9,6 +9,7 @@ import { generate, parse, walk, type CssNode, type Rule, type Selector } from 'c
 import { SHAPE_TAGS } from '../shared/drawings.ts';
 import { DRAWING_TAG, HTML_TAGS, tagClass } from '../shared/html-tags.ts';
 import { HTML_CLASS, SCOPE_CLASS_PREFIX } from '../shared/lynx-names.ts';
+import { hasMark } from './css-queries.ts';
 import { scopeAttribute } from './css-selectors.ts';
 
 /** How often each is written. What stands in a `:where()`, and the class of a component's scope, is written once. */
@@ -77,6 +78,23 @@ export function rulesOf(css: string): CssNode[] {
   return ast.type === 'StyleSheet' ? ast.children.toArray() : [];
 }
 
+/** The most conditions that are classes here which stand around one rule: a `@media` for the page, a `@container` (`css-media.ts`). */
+export function marksIn(files: readonly string[]): number {
+  let [now, most] = [0, 0];
+  for (const css of files) {
+    if (/@(?:media|container)\b/.test(css)) {
+      const count = (by: number) => (node: CssNode): void => {
+        if (node.type === 'Atrule' && hasMark(node)) {
+          now += by;
+          most = Math.max(most, now);
+        }
+      };
+      walk(parse(css, { parseValue: false, parseCustomProperty: false, parseRulePrelude: false }), { visit: 'Atrule', enter: count(1), leave: count(-1) });
+    }
+  }
+  return most;
+}
+
 /** The scale for an app with these styles. */
 export function scaleOf(files: readonly string[]): CssScale {
   let [classes, tags, light, beside] = [0, 0, 0, 0];
@@ -98,12 +116,14 @@ export function scaleOf(files: readonly string[]): CssScale {
     light = Math.max(light, named.light);
   }
   const usesWhere = files.some((css) => /:where\((?!\s*\[data-aw-s)/.test(css)) && light > 0;
-  if (tags === 0 && !usesWhere) {
+  // Any rule may weigh so much more, to keep its place behind one with a condition.
+  const marks = marksIn(files);
+  if (tags === 0 && !usesWhere && marks === 0) {
     return { tag: 1, class: 1, id: USUAL.id };
   }
-  const tag = usesWhere ? light + 1 : 1;
+  const tag = (usesWhere ? light : 0) + marks + 1;
   for (const named of each) {
-    beside = Math.max(beside, named.tags * tag + named.light);
+    beside = Math.max(beside, named.tags * tag + named.light + marks);
   }
   const ofClass = Math.max(USUAL.class, beside + 1);
   return { tag, class: ofClass, id: Math.max(USUAL.id, (classes + 1) * ofClass) };

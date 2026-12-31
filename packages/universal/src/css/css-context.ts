@@ -13,7 +13,7 @@ import { animationsIn, isAnimation, stepsOf } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
 import { HAS_COVER } from './css-transitions.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
-import { notedScale, scaleOf, type CssScale } from './css-weights.ts';
+import { marksIn, notedScale, scaleOf, type CssScale } from './css-weights.ts';
 import { isForDrawing, isForShapesToo } from '../shared/drawings.ts';
 import { mayBeFull } from '../shared/round-corners.ts';
 import { sizeIn } from '../shared/scrolled-styles.ts';
@@ -38,6 +38,8 @@ export interface CssContext {
   readonly paints: ReadonlyMap<string, Paint>;
   /** How much a class and the like weigh, for the tags and the `:where()`s that styles select by. */
   readonly scale: CssScale;
+  /** How many conditions that are classes there may be on a rule, and the most there were in one before (`keepOrder`, `css-media.ts`). */
+  readonly marks: { readonly most: number; before: number };
   /** Whether a style draws an outline at a distance, which is a shadow here (`outlineWithOffsetAsShadow`). */
   readonly rings: boolean;
   /** The font families that the app brings with it (`google-fonts.ts`). */
@@ -204,6 +206,7 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     mixes,
     paints: paintsOf(definitions),
     scale,
+    marks: { most: marksIn(files), before: 0 },
     rings: files.some((css) => css.includes('outline-offset')),
     fonts: new Set(fonts),
     axes,

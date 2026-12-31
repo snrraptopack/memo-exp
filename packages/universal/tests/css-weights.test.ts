@@ -21,7 +21,8 @@ function winner(css: string): string {
       const value = declaration?.type === 'Declaration' && declaration.value.type === 'Value' ? declaration.value.children.first : null;
       const selectors = rule.prelude.type === 'SelectorList' ? rule.prelude.children.toArray() : [];
       const weight = Math.max(...selectors.map((selector) => (
-        selector.type === 'Selector' ? selector.children.toArray().filter(({ type }) => type === 'ClassSelector').length : 0
+        // Lynx counts a tag that is left, too, as less than any class.
+        selector.type === 'Selector' ? selector.children.toArray().reduce((sum, { type }) => sum + (type === 'ClassSelector' ? 1 : type === 'TypeSelector' ? 0.01 : 0), 0) : 0
       )));
       if (weight >= best.weight) {
         best = { weight, value: value?.type === 'Identifier' ? value.name : '' };
@@ -73,6 +74,23 @@ it('has a later layer win, however much the rules of an earlier one name', () =>
   // Within a layer, and among the rules in none, it goes by what they name.
   expect(winner('@layer a,b;@layer a{.x.y.z.w{color:red}}@layer b{.a.b{color:blue}.a{color:red}button{color:red}}')).toBe('blue');
   expect(winner('@layer a{.x.y.z.w{color:red}}.a.b{color:blue}.a{color:red}button{color:red}')).toBe('blue');
+});
+
+it('has a rule in a @media or @container weigh what it does without', () => {
+  const asked = ['@media (prefers-reduced-motion:reduce)', '@container (width>9px)'];
+  for (const at of asked) {
+    // More classes win over fewer, whichever is in it.
+    expect(winner(`.a.b{color:blue}${at}{.a{color:red}}`)).toBe('blue');
+    expect(winner(`.a{color:blue}${at}{button{color:red}}`)).toBe('blue');
+    expect(winner(`nav a{color:blue}${at}{a{color:red}}`)).toBe('blue');
+    expect(winner(`${at}{.a.b{color:blue}}.a{color:red}`)).toBe('blue');
+    // Of two that weigh as much, the later one.
+    expect(winner(`.a{color:red}${at}{.a{color:blue}}`)).toBe('blue');
+    expect(winner(`${at}{.a{color:red}}.b{color:blue}`)).toBe('blue');
+    expect(winner(`${at}{button{color:red}}button{color:blue}`)).toBe('blue');
+    expect(winner(`${at}{@media (orientation:landscape){.a{color:red}}.b{color:blue}}`)).toBe('blue');
+    expect(winner(`@layer x,y;@layer y{.b{color:blue}}@layer x{${at}{.a.b.c{color:red}}}`)).toBe('blue');
+  }
 });
 
 it('writes a class no more often than it takes', () => {

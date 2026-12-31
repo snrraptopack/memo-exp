@@ -82,6 +82,11 @@ the window gets wider.
   ([css-media.ts](../packages/universal/src/css/css-media.ts)), and `@container` one of the box
   ([css-containers.ts](../packages/universal/src/css/css-containers.ts)). Both are read by
   [media-query.ts](../packages/universal/lynx/window/media-query.ts), as `matchMedia` is.
+  - A query adds nothing to what a rule weighs, and a class does. So this one is written once and all others more often, and each
+    rule that comes after one with a query names a class of its own once more (`keepOrder`). Before 2026-12-31 `.pill` in a query won over a
+    plain `.pill.active`.
+  - Who knows what is in [css-queries.ts](../packages/universal/src/css/css-queries.ts). On the desktop the dark look is asked of the page
+    too, as Lynxtron can't tell its engine of it. On a phone, what is for a mouse is left out as the app is built.
 - **`@layer` is an order.** [css-cascade.ts](../packages/universal/src/css/css-cascade.ts) puts the rules of the layers first, over all style sheets
   of the app, and has every rule of a later one name so many classes more that the lightest wins over the heaviest of the earlier. Between two
   rules of one layer nothing changes. A rule with no class gets the one that all of HTML's tags have, `button.aw-html`. Only a rule for the

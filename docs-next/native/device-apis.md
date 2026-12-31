@@ -30,7 +30,7 @@ You write `navigator.share()`, `navigator.clipboard`, `navigator.geolocation`, `
 | [Links that open the app](./links.md) | `links` in `native.config.ts` | — | No | Yes |
 | Online / offline status | `navigator.onLine`, `online` / `offline` | Yes | Yes | Yes |
 | Foreground / background | `document.visibilityState`, `visibilitychange` | Yes | Yes | Yes |
-| Dark mode | `@media (prefers-color-scheme: dark)` | Yes | Light only | Yes |
+| Dark mode | `@media (prefers-color-scheme: dark)` | Yes | Yes | Yes |
 
 ---
 
@@ -282,7 +282,7 @@ Neither needs a permission.
 - **Offline detection:** Read `navigator.onLine` and listen to `window` `'online'` / `'offline'` events inside `$effect` (returning a cleanup callback — see [Effects](../effects.md#cleaning-up)).
 - **Foreground / background:** Listen to `document` `'visibilitychange'` and read `document.visibilityState` (`'visible'` or `'hidden'`) to save drafts or lock sensitive screens.
 - **External links & downloads:** `<a href="https://...">`, `mailto:`, and `tel:` open the OS browser, mail client, or dialer without leaving your app's state. `<a href="..." download="invoice.pdf">` saves to Downloads on Android or opens a Save dialog on desktop (works for server URLs, Blob URLs, and `canvas.toDataURL()`).
-- **Dark mode:** Use standard `@media (prefers-color-scheme: dark)` and `window.matchMedia('(prefers-color-scheme: dark)')`, and set `background: { light: '#ffffff', dark: '#18181b' }` in `native.config.ts` to prevent launch flashes. For user-toggled themes (which also work on desktop, where system dark mode isn't tracked yet), toggle `document.documentElement.dataset.theme` and match `:root[data-theme='dark']` in CSS.
+- **Dark mode:** Use standard `@media (prefers-color-scheme: dark)` and `window.matchMedia('(prefers-color-scheme: dark)')`, and set `background: { light: '#ffffff', dark: '#18181b' }` in `native.config.ts` to prevent launch flashes. Desktop windows read the PC's setting when they open, when the person returns to them, and once a minute. For user-toggled themes, toggle `document.documentElement.dataset.theme` and match `:root[data-theme='dark']` in CSS.
 
 ---
 

@@ -367,12 +367,13 @@ const APPS = {
         picture: 'shown',
       },
       // The phone's network goes and comes back, the app is left and returned to, and the person picks
-      // the dark look. Only the page is told of the look: the desktop's engine stays light.
+      // the dark look, and then the light one again. The engine can't be told of it, so the styles ask the page.
       device: [
         { state: {}, read: { shown: 'online, light, back 0 times, reads tw-GH', look: 2 } },
         { state: { online: false }, read: { shown: 'offline, light, back 0 times, reads tw-GH', look: 2 } },
         { state: { visible: false }, read: { shown: 'online, light, back 0 times, reads tw-GH', look: 2 } },
-        { state: { dark: true }, read: { shown: 'online, dark, back 1 times, reads tw-GH', look: 2 } },
+        { state: { dark: true }, read: { shown: 'online, dark, back 1 times, reads tw-GH', look: 3 } },
+        { state: {}, read: { shown: 'online, light, back 1 times, reads tw-GH', look: 2 } },
       ],
       layouts: [
         {
@@ -472,10 +473,10 @@ const APPS = {
         // At the bottom of the page, though it is written in a list that scrolls.
         dialog: ['closed 0', 'closed 0, 360 x 100 at 540', 'back: true', 'closed 1', 'back: false'],
         glass: ['blur-view', '8px', 'frost'],
-        // Given to Lynx whole, with the shapes of other components, conditions and lists in it.
+        // Given to Lynx whole, with the shapes of other components, conditions and lists in it. The words are "off" and "a < b".
         drawings: [
-          drawing('none', '<path d="M5 12l4 4" stroke-width="2"/><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><text x="2">off</text>'),
-          drawing('#ff0000', '<path d="M5 12l4 4" stroke-width="3"/><g><rect width="4" height="4"/></g><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><circle cy="4" r="1" cx="12"/><text x="2">a &lt; b</text>'),
+          drawing('none', '<path d="M5 12l4 4" stroke-width="2"/><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/>(4 outlines at 2 0)'),
+          drawing('#ff0000', '<path d="M5 12l4 4" stroke-width="3"/><g><rect width="4" height="4"/></g><circle cy="4" r="1" cx="4"/><circle cy="4" r="1" cx="8"/><circle cy="4" r="1" cx="12"/>(5 outlines at 2 0)'),
           '24 x 30',
           // A rule's width, and the attribute's height.
           '50 x 30',

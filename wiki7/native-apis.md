@@ -44,7 +44,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Sign-in cookies | nothing: `Set-Cookie` works |
 | Online or not | `navigator.onLine`, `online`, `offline` |
 | The app in front or behind | `document.visibilityState`, `visibilitychange` |
-| Dark mode, on a phone | `@media (prefers-color-scheme: dark)`, `matchMedia` |
+| Dark mode | `@media (prefers-color-scheme: dark)`, `matchMedia` |
 | The window's size | `@media`, `matchMedia`, `innerWidth`, `resize` |
 | Language | `navigator.language`, `navigator.languages` |
 
@@ -233,8 +233,11 @@ These need no call to the host, so every app has them.
 - **[`window` and `document`](window.md) are real**, so `@auwla/data`'s live connections hear `visibilitychange`
   as in a browser, and reconnect as the app comes back.
 - **`@media`** is read by Lynx's engine, with the option `enableCSSRule` (Lynx 4.0). Android tells the
-  engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so the desktop is
-  always light, and its `matchMedia` says so too.
+  engine of the dark look (`LynxView.updateColorScheme`). Lynxtron has no such call, so a
+  build for the desktop turns those rules into ones for a class of the page
+  ([css-queries.ts](../packages/universal/src/css/css-queries.ts)). The host reads the PC's setting before the
+  page starts, when the window comes to the front, and once a minute
+  ([device.js](../packages/universal/desktop/device.js)).
 - **The page's size** comes from the page itself: its `layoutchange` event (`page.ts`). Lynx applies
   `@media` for a new width only when an element's classes are set again, so the page does that for the
   whole tree when its width changes (`NativeNode.restyle`).

@@ -25,7 +25,6 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | A button of a notification that opens a website takes the notification away | Android | it stays until the person swipes it away; one that opens a page of the app takes it away |
 | Sharing files | both | [texts and links](../features/share.md) work on Android |
 | A plugin that draws in the page, or sends bytes | both | [open a screen of its own](../../docs-next/native/plugins.md#opening-another-app-and-getting-its-answer); send small ones as base64 text |
-| Following the PC's dark look | desktop | let the person [choose it in the app](../features/dark-mode.md#let-the-person-choose) |
 | Time zones other than the device's own and UTC | both | have your server write the time |
 
 ## Tags, styles and motion
@@ -160,8 +159,6 @@ Look at these again with each new version, after the steps in
 [lynx-style-engines.md](../../wiki7/lynx-style-engines.md). All are of the desktop's Lynx (Lynxtron 0.0.34, and 0.0.35 is no different).
 
 - **Films, sound and web pages.** It has no player and no browser inside.
-- **The PC's dark look.** It has no way to tell its engine of it, so `@media (prefers-color-scheme: dark)` never applies. Until it
-  has, the build could turn those rules into a class that the host sets.
 - **Smooth round edges.** It does not smooth the edge where it cuts a picture, or draws corners that differ.
 - **A mask whose own shapes have a mask.** No way of writing it helped. Report it to Lynx, with a small example.
 - **WebGL.** It takes no element of ours, and a page has no call to its host that answers at once, which WebGL needs. The page's side is

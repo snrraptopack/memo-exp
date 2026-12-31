@@ -16,7 +16,8 @@ Write the dark look in your styles, as on the web:
 }
 ```
 
-It changes at once when the person changes their phone's setting. Then give the app both backgrounds in
+It changes at once when the person changes their phone's setting. On a PC it changes when they come back to the
+window, or within a minute if the PC turns dark by itself in the evening. Then give the app both backgrounds in
 `native.config.ts`, or it opens with a white flash in the dark:
 
 ```ts
@@ -25,12 +26,9 @@ background: { light: '#ffffff', dark: '#18181b' },
 
 In code, `matchMedia('(prefers-color-scheme: dark)').matches` gives the same answer.
 
-The desktop window does not follow the PC's setting: `@media (prefers-color-scheme: dark)` never applies
-there. A look of your own, as below, works everywhere.
-
 ## Let the person choose
 
-`@media` follows the phone. For a choice inside the app, keep the colors in variables and change them with a
+`@media` follows the phone or the PC. For a choice inside the app, keep the colors in variables and change them with a
 class on your outermost element:
 
 ```auwla

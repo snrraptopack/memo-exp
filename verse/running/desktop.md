@@ -39,4 +39,3 @@ keep it.
 ## Not yet
 
 - Making an app that others can install. For now the window is for you, while you work.
-- Dark mode: the window stays light.

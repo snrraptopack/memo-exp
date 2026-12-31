@@ -6,6 +6,7 @@
  */
 import { generate, List, walk, type CssNode, type ListItem } from 'css-tree';
 import type { CssNotes } from './css-notes.ts';
+import { lightened } from './css-weights.ts';
 
 export function containersAsClasses(ast: CssNode, notes: CssNotes): void {
   walk(ast, {
@@ -43,7 +44,8 @@ function inBoxWith(className: string, node: CssNode): void {
         return;
       }
       const parts = selector.children.toArray();
-      const mark: CssNode = { type: 'ClassSelector', name: className };
+      // The size adds nothing to what a rule weighs, as in CSS (`css-media.ts`).
+      const mark: CssNode = lightened({ type: 'ClassSelector', name: className });
       const write = (all: readonly CssNode[]) => list.insert(list.createItem({ type: 'Selector', children: new List<CssNode>().fromArray([...all]) }), item);
       write([mark, { type: 'Combinator', name: ' ' }, ...parts]);
       // Or it is one of those that the selector itself names around the element: `.list .card`.

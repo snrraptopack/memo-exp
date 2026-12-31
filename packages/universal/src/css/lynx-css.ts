@@ -61,7 +61,7 @@ import { saysKeyword, writeOutKeywords } from './css-keywords.ts';
 import { noteLifts, notePaints, raiseSticky, steadyLayers } from './css-layers.ts';
 import { movesAsTransform } from './css-moves.ts';
 import { containersAsClasses } from './css-containers.ts';
-import { mediaAsClasses } from './css-media.ts';
+import { keepOrder, mediaAsClasses } from './css-media.ts';
 import { usePlainNames } from './css-names.ts';
 import { mediaOf } from './css-read.ts';
 import { heightRules } from './css-rows.ts';
@@ -159,6 +159,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
 
   movesAsTransform([ast]);
 
+  keepOrder(ast, context);
   noteBreakpoints(ast, notes);
 
   const paddedInsetRings = collectPaddedInsetRingClasses(ast);

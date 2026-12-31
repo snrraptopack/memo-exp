@@ -1064,11 +1064,12 @@ export function selectsAttribute(name: string): boolean {
 
 /**
  * Whether the page is light or dark with these classes, on a phone that is set to `system`. Undefined where no style
- * says so. A rule that asks for a class wins over one that asks for none, and otherwise the later one.
+ * says so. A rule that asks for a class wins over one that asks for none, and otherwise the later one. The class of a `@media`
+ * is none: it weighs nothing (`src/css/css-media.ts`).
  */
 export function schemeOfPage(classes: readonly string[], system: 'dark' | 'light'): 'dark' | 'light' | undefined {
   const matching = notes.schemes.filter((one) => (one.on ?? system) === system && one.classes.every((name) => classes.includes(name)));
-  return (matching.findLast((one) => one.classes.length > 0) ?? matching.at(-1))?.scheme;
+  return (matching.findLast((one) => one.classes.some((name) => !name.startsWith('aw-media-'))) ?? matching.at(-1))?.scheme;
 }
 
 /** Whether the page's styles may be others once it has another size: it went past a size that a `@media` names, or turned. */

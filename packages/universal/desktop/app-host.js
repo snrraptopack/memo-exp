@@ -56,14 +56,15 @@ export const DEFAULT_TITLE = 'Auwla';
  * - `server`: the app's server, when it has one: `http://localhost:3000`.
  * - `dataFolder`: where its saved values are kept.
  * - `width`, `height`: the window's size.
- * - `background`: the window's color where the page has not drawn yet (`background` in `native.config.ts`).
+ * - `background`: the window's color where the page has not drawn yet (`background` in `native.config.ts`), and
+ *   `darkBackground` that while the PC is set to a dark look.
  * - `windowless`: open windows without showing them, as the smoke checks do.
  * - `startData`: more of the page's start data (`lynx/page.ts`, `StartData`), which the smoke checks
  *   give to play a phone.
  * - `report(text)`: gets a line for each click the page heard, and each page it went to.
  * - `fail(...message)`: called with what went wrong when the bundle cannot load.
  */
-export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, background, windowless = false, startData = {}, report, fail }) {
+export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, background, darkBackground = background, windowless = false, startData = {}, report, fail }) {
   mkdirSync(dataFolder, { recursive: true });
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
@@ -153,8 +154,16 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     serveCookies(window, cookies);
     serveHostCalls(window, cookies);
 
+    const showBackground = (dark) => {
+      const color = dark ? darkBackground : background;
+      if (color !== undefined && darkBackground !== background && !window.isDestroyed()) {
+        window.setBackgroundColor(color);
+      }
+    };
+
     // The network's and the window's comings and goings, for the window the app shows in.
     let started = false;
+    let deviceAtStart;
     window.once('ready-to-show', () => {
       started = true;
       // What has changed since the page got its startup data, when nothing could be sent yet.
@@ -163,17 +172,16 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       }
     });
     const device = followDevice(window, (state) => {
+      showBackground(state.dark);
       if (started && showing === window) {
         send({ device: state });
       }
     });
 
-    // The page's startup data (`lynx/page.ts`, `StartData`).
-    const deviceAtStart = device.now();
+    // The page's startup data (`lynx/page.ts`, `StartData`), but for what has to be waited for.
     const data = {
       storage: readSavedValues(file),
       cookies: cookiesForPage(cookies),
-      device: deviceAtStart,
       size: contentSize(window),
       ...(report === undefined ? {} : { notes: true }),
       ...(request === undefined ? { tellsDrawn: true } : {}),
@@ -189,8 +197,12 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       fail(`There is no ${bundle}. Build the app first: \`auwla build\`, with \`universal: true\` in its Vite config.`);
       return window;
     }
-    void mediaProxy.then((proxy) => {
-      const start = proxy === undefined ? data : { ...data, mediaBase: proxy.base };
+    void Promise.all([mediaProxy, device.ready]).then(([proxy]) => {
+      if (window.isDestroyed()) {
+        return;
+      }
+      deviceAtStart = device.now();
+      const start = { device: deviceAtStart, ...data, ...(proxy === undefined ? {} : { mediaBase: proxy.base }) };
       if (!window.loadFile(bundle, { data: start })) {
         fail(`Lynx rejected the ${name} bundle (${bundle}).`);
       }

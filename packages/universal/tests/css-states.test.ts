@@ -2,6 +2,7 @@
 import { expect, it } from 'bun:test';
 import { withFirstValues, withoutLayers } from '../src/css/css-cascade.ts';
 import { clipFor } from '../src/shared/clips.ts';
+import { forFingers, withSchemeOfPage } from '../src/css/css-queries.ts';
 import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
 
 function told(css: string) {
@@ -69,7 +70,7 @@ it('has the value that a variable is registered with', () => {
 
 it('selects by the size of a box around, wherever that stands in a selector', () => {
   const { css, notes } = told('.list{container:side / inline-size}@container side (min-width:400px){.list .card{top:0}}@container (width>9px){.b{top:0}}');
-  expect(css).toBe('.list{}.aw-size-0 .list .card,.list.aw-size-0 .card{top:0}.aw-size-1 .b{top:0}');
+  expect(css).toBe('.list.list.list{}.aw-size-0 .list.list.list .card.card.card,.list.list.list.aw-size-0 .card.card.card{top:0}.aw-size-1 .b.b.b{top:0}');
   expect(notes.containers).toEqual([{ name: 'side', query: '(min-width:400px)', className: 'aw-size-0' }, { name: '', query: '(width>9px)', className: 'aw-size-1' }]);
   expect(notes.hints[0]).toMatchObject({ classes: ['list'], container: true, containerName: 'side' });
 });
@@ -91,8 +92,23 @@ it('has a drop shadow of a box with a background be the shadow of the box', () =
 
 it('has the page say what @media asks of more than its size', () => {
   const { css, notes } = told('@media (hover:hover){.a{top:0}:root{--x:1px}.dark .b{top:0}}@media (min-width:9px){.c{top:0}}@media print{.d{top:0}}@media (hover: hover){.e{top:0}}');
-  expect(css).toBe('page.aw-media-0 .a{top:0}:root.aw-media-0{--x:1px}page.aw-media-0.dark .b,page.aw-media-0 .dark .b{top:0}@media (min-width:9px){.c{top:0}}page.aw-media-0 .e{top:0}');
+  expect(css).toBe('.aw-media-0 .a.a.a{top:0}:root.aw-media-0{--x:1px}.aw-media-0.dark.dark.dark .b.b.b,.aw-media-0 .dark.dark.dark .b.b.b{top:0}@media (min-width:9px){.c.c.c.c{top:0}}.aw-media-0 .e.e.e{top:0}');
   expect(notes.medias).toEqual([{ query: '(hover:hover)', className: 'aw-media-0' }]);
+});
+
+it('asks the page for the dark look where the engine can not be told of it', () => {
+  const css = '.a{top:0}@media (prefers-color-scheme:dark) and (min-width:9px){.a{top:1px}}@media (min-width:9px){.b{top:0}}';
+  // A phone's engine knows.
+  expect(told(css).notes.medias).toBeUndefined();
+  const { css: written, notes } = told(withSchemeOfPage(css));
+  expect(written).toBe('.a.a.a{top:0}.aw-media-0 .a.a.a{top:1px}@media (min-width:9px){.b.b.b.b{top:0}}');
+  expect(notes.medias).toEqual([{ query: '(prefers-color-scheme:dark) and (min-width:9px)', className: 'aw-media-0' }]);
+});
+
+it('settles what is for a mouse or a finger as a phone app is built', () => {
+  expect(forFingers('@media (hover:hover){.a:hover{top:0}}@media (min-width:9px){@media (pointer:coarse){.b{top:0}.c{top:0}}}@media (hover:none) and (width>9px){.d{top:0}}'))
+    .toBe('@media (min-width:9px){.b{top:0}.c{top:0}}@media (hover:none) and (width>9px){.d{top:0}}');
+  expect(forFingers('.a{top:0}')).toBe('.a{top:0}');
 });
 
 it('says in other words what Lynx has in others', () => {
