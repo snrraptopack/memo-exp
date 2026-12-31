@@ -231,7 +231,8 @@ export function emitMemos(
       // A step proven to build nothing has nothing to find, so its flags simply stay false.
       if (group.idleBuilders?.has(step) !== true) {
         const observation = names.fresh('_builderObservation');
-        observationBefore.set(step, [statement('const $$observation = $$runtime.observeMutation($$reads, $$callbacks);', {
+        const observe = group.reportingBuilders?.has(step) === true ? 'observeCompiled' : 'observeMutation';
+        observationBefore.set(step, [statement(`const $$observation = $$runtime.${observe}($$reads, $$callbacks);`, {
           observation, runtime,
           reads: b.ArrayExpression({ elements: targets.map((target) => {
             const value = values.get(target) ?? expression('$$binding', { binding: target.binding.name });

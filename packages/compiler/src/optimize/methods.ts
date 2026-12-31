@@ -23,8 +23,9 @@ import { callbacksKnown, editsNoObject } from './aliased-results';
 import { callEditsNoArgument, callOnlyStoresNames, constructsPure, effectFree, isReadingIntrinsic, runsDuringCall } from './effects';
 import { mappingCall } from './mapping-calls';
 import { importedDefinition } from '../core/resolve';
-import { reportsItsEdits } from '../features/handlers/compiled-calls';
+import { compiledCallee, reportsItsEdits } from '../features/handlers/compiled-calls';
 import { holdsForeignValue } from '../features/handlers/foreign-values';
+import { closedStore } from '../features/handlers/store-methods';
 import { methodFact, redefinedNames } from './method-facts';
 import { rowReuse } from './row-reuse';
 
@@ -280,17 +281,49 @@ function buildsNothing(module: Module, step: Node, suspected: readonly BindingNo
 }
 
 /**
+ * A step in which only compiled code can edit an object: `const rows = rowsOf(messages)`, with
+ * the program's own `rowsOf`. That code reports each edit as it makes it
+ * (`features/handlers/compiled-calls.ts`), so whether the step built `messages` is read from the
+ * edit clock. A snapshot walked every message before the call and again after it.
+ *
+ * An edit the step makes itself (`rows.push(1)`, `user.name = ''`) is not accepted here, since
+ * while a component is set up nothing reports it. Two kinds of value are left to the snapshot:
+ * one a library made, whose state nothing reports, and a private store, whose setters report by
+ * the binding's version and not by the clock.
+ */
+function onlyReportedEdits(general: ModulePlan, graph: SemanticGraph, step: Node, suspected: readonly BindingNode[]): boolean {
+  if (general.serverOnly === true) return false;
+  if (suspected.some(({ binding }) => holdsForeignValue(binding) || closedStore(graph, binding) !== null)) return false;
+
+  const module = general.module.module;
+  return effectFree(module, step, {
+    nameWrites: true,
+    hostCalls: true,
+    alsoCalls: (call) => is.Identifier(call.callee) && compiledCallee(graph, module, call),
+  });
+}
+
+/**
  * Observing a step that builds nothing could never find a change. The plan stays as it
  * is, so what waits for the step still waits (`wiki/decisions.md`, 2026-11-05) and a value
  * it was suspected of building stays undecided for good, as it would have anyway.
  */
-function withoutIdleObservation(groups: readonly MemoGroupPlan[], module: Module): readonly MemoGroupPlan[] {
+function withCheaperObservation(groups: readonly MemoGroupPlan[], general: ModulePlan, graph: SemanticGraph): readonly MemoGroupPlan[] {
   let changed = false;
   const next = groups.map((group) => {
-    const idle = [...group.possibleOutputs].filter(([step, suspected]) => buildsNothing(module, step, suspected));
-    if (idle.length === 0) return group;
+    const idle = new Set<Node>();
+    const reporting = new Set<Node>();
+    for (const [step, suspected] of group.possibleOutputs) {
+      if (buildsNothing(general.module.module, step, suspected)) idle.add(step);
+      else if (onlyReportedEdits(general, graph, step, suspected)) reporting.add(step);
+    }
+    if (idle.size === 0 && reporting.size === 0) return group;
     changed = true;
-    return { ...group, idleBuilders: new Set(idle.map(([step]) => step)) };
+    return {
+      ...group,
+      ...(idle.size === 0 ? {} : { idleBuilders: idle }),
+      ...(reporting.size === 0 ? {} : { reportingBuilders: reporting }),
+    };
   });
   return changed ? next : groups;
 }
@@ -316,7 +349,7 @@ function loweredOutsideOwners(
 function loweredOwner<T extends ComponentPlan | SharedOwnerPlan>(owner: T, general: ModulePlan, graph: SemanticGraph): T {
   const mutations = lowered(owner.mutations, general, graph);
   const replayMutations = lowered(owner.replayMutations, general, graph);
-  const memos = withoutIdleObservation(owner.memos, general.module.module);
+  const memos = withCheaperObservation(owner.memos, general, graph);
   return mutations === owner.mutations && replayMutations === owner.replayMutations && memos === owner.memos
     ? owner
     : { ...owner, mutations, replayMutations, memos };

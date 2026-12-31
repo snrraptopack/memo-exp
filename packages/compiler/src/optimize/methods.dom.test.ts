@@ -249,6 +249,26 @@ it('observes no direct call of a function that only writes plain names', () => {
   expect(program('let pick = (n) => { total = n; }; pick = window.other;', 'pick(rows[0]);')).toContain('observeMutation(');
 });
 
+// What each statement shows is compared with the reference in `tests/cases/state-and-derived.builders.test.ts`.
+it('asks the edit clock, not a snapshot, whether a statement of compiled calls built a value', () => {
+  const program = (helpers: string, statement: string) => compile(`
+    ${helpers}
+    export function App({ sent }) {
+      const written = [];
+      ${statement}
+      return <main onClick={() => { written.push(1); }}>{rows.length}</main>;
+    }
+  `, true);
+  const own = 'function rowsOf(list) { return list.map((entry) => ({ entry, day: dayOf(entry) })); } function dayOf(entry) { return new Date(entry.at).toLocaleDateString(); }';
+
+  expect(program(own, 'const rows = rowsOf([...sent, ...written]);')).not.toContain('observeMutation(');
+  expect(program(own, 'const rows = rowsOf([...sent, ...written]);')).toContain('observeCompiled(');
+  // Nobody compiled this function, and nothing reports what it edits.
+  expect(program('const rowsOf = window.rowsOf;', 'const rows = rowsOf([...sent, ...written]);')).toContain('observeMutation(');
+  // Nor what the statement edits itself, while the component is set up.
+  expect(program(own, 'const rows = rowsOf(written); const size = written.push(rowsOf(sent));')).toContain('observeMutation(');
+});
+
 // Compared with the reference in `tests/cases/state-and-derived.test.ts`. Here for the
 // several writes sharing a store, which is what this file optimizes.
 it.each(modes)('throws for a write before the declaration, with several writes sharing a store ($mode)', async ({ optimize }) => {

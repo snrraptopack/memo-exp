@@ -408,6 +408,11 @@ export interface MemoGroupPlan {
    */
   readonly idleBuilders?: ReadonlySet<Node>;
   /**
+   * Optional (`optimize/methods.ts`): possible builders in which only compiled code can edit
+   * anything. It reports its edits, so the edit clock is asked instead of a snapshot.
+   */
+  readonly reportingBuilders?: ReadonlySet<Node>;
+  /**
    * Per step, the group's own values it reads, and those of them of which an edit makes it run again, unless it turns out
    * to change the value itself (`features/derived/plan.ts`, `planMutual`). Given where the runtime has to work out which
    * values an edit makes anew (`runtime/src/build-group.ts`).

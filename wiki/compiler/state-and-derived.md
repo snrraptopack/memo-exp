@@ -1028,3 +1028,20 @@ spread arguments and nested rest/default patterns; nine cases fail:
 All assertions are unchanged. Ten cases have both generated versions; the
 mutually recursive helper is rejected before emit. Further recursive/aliasing
 programs belong in the generator too, not just hand-written examples.
+
+### Known bugs: a body that edits its own state through a function
+
+Found 2026-12-31 while writing `tests/cases/state-and-derived.builders.test.ts`; all older than that
+day's change. `count` is state, and `list` is `[{ n: 0 }]`:
+
+- `const mark = () => { list[0].n = count; return 1; }; const size = mark();` never ends when `count` changes.
+- `function late(list, n) { if (n > 1) list[0].n = n; return n; } const size = late(list, count);` edits
+  `list` only in a later run. What is derived from `list` after it still shows the old value.
+- `class Store { n = 0; set(n) { this.n = n; } }`, `const store = new Store();` and
+  `const size = put(1);` in a module, where `put` calls `store.set`: a handler's `store.set(7)` runs
+  `put(1)` again, which undoes it.
+- `function fill(list, n) { list.push({ n }); return list.length; } const size = fill(list, count);`: the
+  compiler makes `list` again with the statement, as `const rows = []; rows.push(…)` is documented to
+  do; the reference adds to the same list. The reference is to be corrected.
+
+

@@ -485,6 +485,17 @@ Three more calls take none, because observing them could never find a change:
   the observation goes: the plan keeps the step, so what waits for it still waits, and the
   flags that would have recorded a change stay false (`MemoGroupPlan.idleBuilders`).
 
+**A step that hands a value to the program's own function asks the edit clock** (2026-12-31). In
+`const rows = rowsOf([...thread.messages, ...written])` the call may have built `thread` or
+`written`, so the step was observed with a snapshot of both: every message, walked before the call
+and again after it. On a phone that took a quarter of the time a chat of 2,000 messages needed to
+prepare its rows (250 of about 1,000 ms), though `rowsOf` only reads. Where compiled code is the only code that
+can edit an object in the step, it reports its edits itself, so the step emits `observeCompiled`
+(`optimize/methods.ts`, `onlyReportedEdits`; `MemoGroupPlan.reportingBuilders`). The snapshot stays
+where the step edits something itself (`rows.push(…)`, `user.name = ''`; nothing reports those
+while a component is set up), calls something nobody compiled, or may build a library's value or a
+private store. Cases: `tests/cases/state-and-derived.builders.test.ts`.
+
 A program with no other unknown call then leaves the snapshot code out of its bundle.
 
 Shared mutation notifications carry the exact written binding key. Hidden-read

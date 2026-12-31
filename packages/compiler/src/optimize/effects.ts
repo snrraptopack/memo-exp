@@ -47,6 +47,8 @@ export interface EffectOptions {
   readonly nameWrites?: boolean;
   /** Also accept calls of host functions that edit nothing they are given (`callEditsNoArgument`). */
   readonly hostCalls?: boolean;
+  /** Also accept the calls this answers for. Their arguments are still judged. */
+  readonly alsoCalls?: (call: Extract<Node, { type: 'CallExpression' }>) => boolean;
 }
 
 /** Whether `id` names a host global: nothing in the program declares it. */
@@ -216,6 +218,7 @@ export function callOnlyStoresNames(module: Module, call: Extract<Node, { type: 
 function callIsPure(module: Module, call: Extract<Node, { type: 'CallExpression' }>, options: EffectOptions): boolean {
   if (is.Identifier(call.callee) && isGlobal(module, call.callee) && PURE_GLOBALS.has(call.callee.name)) return true;
   if (methodCallIsPure(module, call, options)) return true;
+  if (options.alsoCalls?.(call) === true) return true;
   if (options.hostCalls === true && callEditsNoArgument(module, call)) {
     return call.arguments.every((argument) => !is.Function(argument) || !runsDuringCall(call) || effectFree(module, argument, options));
   }
