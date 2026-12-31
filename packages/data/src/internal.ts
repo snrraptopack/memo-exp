@@ -34,7 +34,7 @@ export {
 } from './source-readiness';
 export { askSource, captureCreatedSource, ownSourceFrame, retainSourceValue } from './source-scope';
 export { ownedSourceEffect } from './source-effects';
-export { answerText } from './serialization';
+export { answerText, rememberAnswer } from './serialization';
 export { createSourceCompiledValue } from './source-compiled';
 export { createSourceComponentValue, createSuspendedSourceValue } from './source-presentation';
 export { createStreamingSource } from './streaming';

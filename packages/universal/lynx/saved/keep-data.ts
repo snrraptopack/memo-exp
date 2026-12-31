@@ -12,9 +12,12 @@ const stream = getExtensionStore<{ endStream?(): void }>('aw:data-runtime-active
 
 /** What the page's entry gives for it. */
 export interface KeptApp {
-  readonly runtime: () => Omit<KeptRuntime, 'endStream' | 'reload'>;
+  readonly runtime: () => Pick<KeptRuntime, 'serializeState' | 'restoreState'>;
   /** `reloadData` of `@auwla/data`. */
   readonly reload: () => void;
+  /** `answerText` and `rememberAnswer` of `@auwla/data/internal`. */
+  readonly textOf: KeptRuntime['textOf'];
+  readonly remember: KeptRuntime['remember'];
   /** The version of the data that the app names (`keepData` in `native.config.ts`), or 1. */
   readonly version: number;
 }
@@ -26,6 +29,8 @@ export function keepData(app: KeptApp, place: SavedPlace): SavedData {
     restoreState: (state) => runtime.restoreState(state),
     endStream: () => stream.endStream?.(),
     reload: app.reload,
+    textOf: app.textOf,
+    remember: app.remember,
   }, place, {
     source: `${app.version} ${(globalThis as { readonly location?: { readonly origin: string } }).location?.origin}`,
     build: __AUWLA_BUILD__,

@@ -24,6 +24,26 @@ export function holdFramesWhile(test: () => boolean): void {
   isBehind = test;
 }
 
+/** The frames that the app has asked for and that have not come. */
+const asked = new Set<object>();
+let isOwn = false;
+
+/** Have `ask` ask for a frame that is the page's own, and none of the app's. */
+export function askAsPage(ask: () => void): void {
+  isOwn = true;
+  try {
+    ask();
+  } finally {
+    isOwn = false;
+  }
+}
+
+/** Says from now on whether every frame has come that the app has asked for until now. One that asks for the next in each does not go on for ever. */
+export function appFramesDone(): () => boolean {
+  const until = [...asked];
+  return () => !until.some((frame) => asked.has(frame));
+}
+
 export interface WebFrames {
   readonly requestAnimationFrame: NextFrame;
   readonly cancelAnimationFrame: (frame?: unknown) => void;
@@ -33,15 +53,26 @@ export interface WebFrames {
 export function webFrames(nextFrame: NextFrame, cancelFrame: (frame: number) => void): WebFrames {
   /** Of the frames that wait longer than a tick, by the number that the app has: the one Lynx has for them now. */
   const waiting = new Map<number, number>();
+  /** Those of the app, by the same number. */
+  const ofApp = new Map<number, object>();
+  const isOver = (frame: number): void => {
+    asked.delete(ofApp.get(frame)!);
+    ofApp.delete(frame);
+  };
 
   const requestAnimationFrame: NextFrame = (callback) => {
     let frame = 0;
+    let hasCome = false;
     const run = (): void => {
+      hasCome = true;
       if (isBehind()) {
+        // Nobody knows how long that is, so nothing waits for it.
+        isOver(frame);
         waiting.set(frame, nextFrame(run));
         return;
       }
       waiting.delete(frame);
+      isOver(frame);
       try {
         callback(performance.now());
       } finally {
@@ -49,6 +80,11 @@ export function webFrames(nextFrame: NextFrame, cancelFrame: (frame: number) => 
       }
     };
     frame = nextFrame(run);
+    if (!isOwn && !hasCome) {
+      const one = {};
+      ofApp.set(frame, one);
+      asked.add(one);
+    }
     return frame;
   };
 
@@ -59,6 +95,7 @@ export function webFrames(nextFrame: NextFrame, cancelFrame: (frame: number) => 
       if (typeof frame !== 'number') return;
       cancelFrame(waiting.get(frame) ?? frame);
       waiting.delete(frame);
+      isOver(frame);
     },
   };
 }

@@ -3,7 +3,7 @@
  * callback of its own ends, in the middle of the function that asked an element something.
  */
 import { expect, it } from 'bun:test';
-import { webMicrotasks } from '../../lynx/web-platform/microtasks';
+import { afterMicrotasks, webMicrotasks } from '../../lynx/web-platform/microtasks';
 
 /** A Lynx that answers right there and then runs the promise jobs, which only stand in for the engine's. */
 function lynx() {
@@ -57,5 +57,41 @@ it('waits for the outermost question, also where one throws', () => {
     order.push('end of the turn');
     engine.runJobs();
     expect(order).toEqual(['within', 'after within', 'end of the turn', 'queued']);
+  });
+});
+
+it('has what waits for the queue come after all of it, also what is queued on the way', () => {
+  const engine = lynx();
+  engine.during(() => {
+    const page = webMicrotasks(engine.ask as never) as unknown as { queueMicrotask: typeof queueMicrotask; ask: typeof engine.ask };
+    const order: string[] = [];
+    afterMicrotasks(() => order.push('nothing queued'));
+    page.queueMicrotask(() => {
+      // As an effect that asks for a size: Lynx runs its jobs right there, and the effect has yet to go on.
+      page.queueMicrotask(() => order.push('its own'));
+      page.ask((width) => { order.push(`${width}`); });
+      order.push('effect');
+    });
+    afterMicrotasks(() => {
+      order.push('drawn');
+      page.queueMicrotask(() => order.push('after it'));
+    });
+    order.push('end of the turn');
+    engine.runJobs();
+    expect(order).toEqual(['nothing queued', 'end of the turn', '320', 'effect', 'its own', 'drawn', 'after it']);
+  });
+});
+
+it('has it come also where one of them throws', () => {
+  const engine = lynx();
+  engine.during(() => {
+    const page = webMicrotasks(engine.ask as never) as unknown as { queueMicrotask: typeof queueMicrotask };
+    const order: string[] = [];
+    page.queueMicrotask(() => { throw new Error('an effect failed'); });
+    page.queueMicrotask(() => order.push('the next'));
+    afterMicrotasks(() => order.push('drawn'));
+    expect(() => engine.runJobs()).toThrow('an effect failed');
+    engine.runJobs();
+    expect(order).toEqual(['the next', 'drawn']);
   });
 });

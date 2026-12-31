@@ -87,6 +87,11 @@ export class Scrolling {
     return (this.isAcross === (side === 'left') ? this.destination.at : undefined) ?? this[side];
   }
 
+  /** Whether the next frame shows it somewhere else than Lynx has it now (`drawAt`). */
+  get isSentElsewhere(): boolean {
+    return this.nextPlace !== undefined;
+  }
+
   /** Hear of its moves and its sizes. It keeps its position whether or not the app listens for it. */
   follow(): void {
     const { node } = this;

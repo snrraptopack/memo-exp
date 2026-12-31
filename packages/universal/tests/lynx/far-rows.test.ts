@@ -4,6 +4,7 @@ import {
   clock, compiledList, componentList, createRowList, draw, element, endPage, fake, flushPage, heightOf, idOf, items, linesOf, lists, made, nativeRuntimeDocument,
   NativeNode, nativeText, owner, rowNode, scrollingOf, scrollTo, seen, startPage, storedList, view, wordsOf, type Item, type Node,
 } from './laid-out-page';
+import { afterEachFrame, webFrames } from '../../lynx/web-platform/frames';
 
 beforeEach(() => startPage());
 afterEach(endPage);
@@ -124,9 +125,9 @@ for (const [name, open] of [['rows without state', compiledList], ['rows with st
 it('makes all of a short list at once', () => {
   const box = element('ul', 'box', view);
   // Many words in each, so that a few would fill the page.
-  compiledList(box).show(items(0, 24));
+  compiledList(box).show(items(0, 12));
   flushPage();
-  expect(made(box).length).toBe(24);
+  expect(made(box).length).toBe(12);
 });
 
 it('keeps to whole rows of a grid', async () => {
@@ -222,7 +223,74 @@ it('caps the first synchronous batch when heavy rows exceed the first-look time 
   });
   lists.push(list);
   list.map(items(0, 120));
-  expect(made(box).length).toBe(4);
+  expect(made(box).length).toBe(2);
   flushPage();
   expect(made(box).length).toBeLessThanOrEqual(8);
+});
+
+describe('a new list and the frame that the app asks for', () => {
+  /** The app's `requestAnimationFrame`, over the one of the page that these tests draw. */
+  const appFrame = (callback: () => void): void => {
+    webFrames((call) => { globalThis.requestAnimationFrame(call); return ++frame; }, () => {}).requestAnimationFrame(callback);
+  };
+  let frame = 0;
+  beforeEach(() => afterEachFrame(flushPage));
+  afterEach(() => afterEachFrame(() => {}));
+
+  it('has only the rows of its end where the app sends it there', async () => {
+    const box = element('ul', 'box', view);
+    const everMade = new Set<number>();
+    const place = nativeRuntimeDocument.createTextNode('') as unknown as Node;
+    box.appendChild(place);
+    const list = createRowList(place as never, owner, (item) => (item as Item).id, (item) => {
+      everMade.add((item as Item).id);
+      return { node: rowNode(item as Item) as never, update() {}, dispose() {} };
+    });
+    lists.push(list);
+    list.map(items(0, 1000));
+    appFrame(() => { box.scrollTop = box.scrollHeight; });
+    flushPage();
+    expect(everMade.size).toBe(2);
+    await draw(6);
+    expect(seen(box).ids.at(-1)).toBe(999);
+    expect(seen(box).isFull).toBe(true);
+    // Two that it began with, and none on the way.
+    expect([...everMade].filter((id) => id < 900)).toEqual([0, 1]);
+  });
+
+  it('has its first screenful with that frame where the app wants something else in it', async () => {
+    const box = element('ul', 'box', view);
+    compiledList(box).show(items(0, 1000));
+    let ran = 0;
+    appFrame(() => { ran += 1; });
+    flushPage();
+    expect(made(box).length).toBe(2);
+    await draw(1);
+    expect(ran).toBe(1);
+    expect(seen(box).isFull).toBe(true);
+  });
+
+  it('does not wait for an app that asks for the next frame in each', async () => {
+    const box = element('ul', 'box', view);
+    let isOver = false;
+    const again = (): void => {
+      if (!isOver) {
+        appFrame(again);
+      }
+    };
+    again();
+    compiledList(box).show(items(0, 1000));
+    flushPage();
+    await draw(1);
+    isOver = true;
+    expect(seen(box).isFull).toBe(true);
+  });
+
+  it('has its first screenful at once where the app asks for none', () => {
+    const box = element('ul', 'box', view);
+    compiledList(box).show(items(0, 1000));
+    expect(made(box).length).toBe(2);
+    flushPage();
+    expect(made(box).length).toBeGreaterThan(20);
+  });
 });

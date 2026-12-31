@@ -75,6 +75,11 @@ async function readAnswerText(response: Response): Promise<unknown> {
   return data;
 }
 
+/** `data` was read from `text`, by one that keeps answers itself: it is sent on as that, and not gone through for it. */
+export function rememberAnswer(data: unknown, text: string): void {
+  if (data !== null && typeof data === 'object') answers.set(data, text);
+}
+
 interface AnsweredResponse {
   [ANSWER]?: { readonly data: object; readonly text: string };
 }

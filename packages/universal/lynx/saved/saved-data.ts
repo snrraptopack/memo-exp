@@ -57,6 +57,10 @@ export interface KeptRuntime {
   endStream(): void;
   /** Forget every answer there is, and have what is on the screen ask the server. */
   reload(): void;
+  /** The text of an answer that `serializeState` gives, where it is known without going through its data. */
+  textOf(snapshot: object): string | undefined;
+  /** `data` was made of `text`. */
+  remember(data: unknown, text: string): void;
 }
 
 /** Whose answers they are. */
@@ -242,7 +246,7 @@ export class SavedData {
       if (!recheck && known !== undefined && known.contractId === contractId) {
         continue;
       }
-      const text = JSON.stringify(snapshot.data);
+      const text = this.runtime.textOf(snapshot) ?? JSON.stringify(snapshot.data);
       this.kept.delete(sourceId);
       if (text.length <= LARGEST_ANSWER) {
         // The same object while the answer is the same, so it is not offered again.
@@ -289,6 +293,11 @@ export class SavedData {
 
   /** An answer as the data runtime takes it. Its data is only read, and made of its text, as a request takes it. */
   private recordOf(id: string, { contractId, text }: Answer): SourceRecord {
+    const read = (): unknown => {
+      const data = JSON.parse(text) as unknown;
+      this.runtime.remember(data, text);
+      return data;
+    };
     const taken = () => this.take(id);
     return {
       sourceId: id,
@@ -298,7 +307,7 @@ export class SavedData {
         status: 'success',
         get data() {
           // Its own copy each time, as the app may change what it is given.
-          return taken() ? JSON.parse(text) as unknown : undefined;
+          return taken() ? read() : undefined;
         },
         revalidate: true,
         streamed: true,

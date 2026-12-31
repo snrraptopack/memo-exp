@@ -154,3 +154,36 @@ describe('URLSearchParams', () => {
     expect(url.href).toBe('https://example.com/list');
   });
 });
+
+describe('an address that is asked for again', () => {
+  it('is one of its own, whatever was done to the one before', () => {
+    const first = new URL('chats/7?page=1', 'https://example.com/app/home');
+    first.pathname = '/other';
+    first.searchParams.set('page', '9');
+    first.hash = 'end';
+    expect(new URL('chats/7?page=1', 'https://example.com/app/home').href).toBe('https://example.com/app/chats/7?page=1');
+
+    const base = new URL('https://example.com/app/home');
+    base.pathname = '/moved/here';
+    expect(new URL('chats/7', base).href).toBe('https://example.com/moved/chats/7');
+    expect(new URL('https://example.com/app/home').href).toBe('https://example.com/app/home');
+  });
+
+  it('is told from another whose base and text make the same letters', () => {
+    expect(new URL('b/c', 'https://a.test/').href).toBe('https://a.test/b/c');
+    expect(new URL('/c', 'https://a.test/b').href).toBe('https://a.test/c');
+    expect(new URL('?x', 'https://a.test/b/c').href).toBe('https://a.test/b/c?x');
+    // What stands for an address and its base is no address.
+    expect(URL.canParse('15 https://a.test/b/c')).toBe(false);
+  });
+
+  it('is found also after many others, and where it is no address', () => {
+    for (let round = 0; round < 2; round++) {
+      for (let id = 0; id < 200; id++) {
+        expect(new URL(`/chats/${id}`, 'https://example.com').pathname).toBe(`/chats/${id}`);
+      }
+      expect(URL.canParse('nothing')).toBe(false);
+      expect(URL.canParse('nothing', 'nowhere')).toBe(false);
+    }
+  });
+});

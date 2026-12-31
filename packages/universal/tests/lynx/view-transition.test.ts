@@ -56,8 +56,9 @@ function stubLynx(): void {
 
 const { NativeNode } = await import('../../lynx/tree/native-tree');
 const { setStyleNotes } = await import('../../lynx/styles/style-notes');
-const { flushPage } = await import('../../lynx/tree/flush');
+const { afterFlush, flushPage } = await import('../../lynx/tree/flush');
 const { setWindowSize } = await import('../../lynx/window/device');
+const { webMicrotasks } = await import('../../lynx/web-platform/microtasks');
 const { asPageChange, endPageTransition, startViewTransition } = await import('../../lynx/pages/view-transition');
 type Node = InstanceType<typeof NativeNode>;
 
@@ -183,6 +184,20 @@ it('ends one that is under way as the next begins, and leaves nothing of either'
   flushPage();
   expect(boxes()).toEqual([drawn(region), drawn(bar)]);
   expect(region.children.map(({ className }) => className)).toEqual(['third']);
+});
+
+it('draws the new page with what its effects did, and not before', async () => {
+  const { region } = app();
+  region.style.setProperty('view-transition-name', 'page');
+  const { queueMicrotask } = webMicrotasks(() => undefined);
+  const order: string[] = [];
+  const transition = asPageChange(() => startViewTransition(() => {
+    afterFlush(() => order.push('drawn'));
+    // The content of a `<Suspense>` comes on in one, and its effects run in the next.
+    queueMicrotask(() => queueMicrotask(() => order.push('effect')));
+  }));
+  await transition.ready;
+  expect(order).toEqual(['effect', 'drawn']);
 });
 
 it('shows the new page without motion where nothing gives it one', async () => {

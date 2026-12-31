@@ -10,7 +10,7 @@ An app writes an ordinary list, and on a phone and the desktop only the rows nea
 </ul>
 ```
 
-A list of 24 items or fewer has all its rows at once. A browser always makes them all ([below](#a-browser)).
+A list of 12 items or fewer has all its rows at once. A browser always makes them all ([below](#a-browser)).
 
 ## Why
 
@@ -44,6 +44,7 @@ On Google's emulator a chat of 1,500 messages opens at its last one after 0.9 s,
 ```
 
 1. **The first look** has about sixty texts: a phone's screen full. The empty box after them makes the page as long as it is going to be.
+   Until the page is about to be drawn there are two rows only ([below](#a-chat-that-opens-at-its-end)).
 2. **As the reader scrolls**, the rows ahead are made, a few in each frame, up to one and a half windows away.
 3. **A jump** (`scrollTo`, `scrollTop = …`) has the rows at its end made before it happens, so that no empty box is seen.
 4. **What is read stays where it is.** A box above the reader gives up just as much as its new rows take. Where it has nothing left, the
@@ -51,6 +52,19 @@ On Google's emulator a chat of 1,500 messages opens at its last one after 0.9 s,
 
 Rows that were made stay. With state they have to: a half-typed text would be lost. Only a list of rows without state drops them, on a
 jump to a far place, as it makes them again quickly.
+
+### A chat that opens at its end
+
+It is sent there in the first frame, as chats do on the web: an effect calls `requestAnimationFrame(() => box.scrollTo(…))`. The rows of its
+start were made and laid out by then, for nobody. So a new list begins with two rows, which say how much a row holds. Right before the
+page is drawn (`firstLook`) it looks at whether the app has asked for a frame:
+
+- **It has not**: the first screenful is made at once.
+- **It has**: that frame comes before anything is drawn. If it sends the list to its end, only the rows there are made (`showEnd`), as many
+  as fit by the height of the two that Lynx has laid out by now (`fitting`). If not, the first screenful comes right after it.
+
+For that the page's effects must have run before the first flush. They run in microtasks, so a new page is flushed after the last of these
+(`afterMicrotasks`, [microtasks.ts](../packages/universal/lynx/web-platform/microtasks.ts)), as a browser draws only then.
 
 ### Who asks for all of it gets all of it
 

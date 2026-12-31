@@ -35,6 +35,7 @@ import { keepLooksOf, startTransitionsBy, type NativeNode } from '../tree/native
 import { computedStyle } from '../window/computed-style';
 import { windowSize } from '../window/device';
 import { pageDocument } from '../window/document';
+import { afterMicrotasks } from '../web-platform/microtasks';
 import { setMoving } from './still';
 
 type Update = () => unknown;
@@ -133,11 +134,14 @@ class PageTransition {
         console.error('auwla: this page could not move into its place.', error);
       }
     }
-    flushPage();
-    ready.resolve();
-    if (this.scene === undefined) {
-      finished.resolve();
-    }
+    // With what the effects of the page do.
+    afterMicrotasks(() => {
+      flushPage();
+      ready.resolve();
+      if (this.scene === undefined) {
+        finished.resolve();
+      }
+    });
   }
 
   skipTransition(): void {

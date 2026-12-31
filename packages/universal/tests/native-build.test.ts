@@ -73,9 +73,9 @@ it('keeps the last data of an app that asks a server, of the version its setting
   const entryOf = (keepData?: boolean | { version: number }) => pageOf({ files: new Map(), styles: {}, readsData: true } as unknown as CompiledApp, {
     options: { root: '.', ...(keepData === undefined ? {} : { keepData }) }, component: { module: './App.auwla', exportName: 'App' }, work: '.', network: true, apis: [], browserParts: [],
   });
-  expect(entryOf()).toContain('keepData: { start: keepData, runtime: getActiveDataRuntime, reload: reloadData, version: 1 }');
+  expect(entryOf()).toContain('keepData: { start: keepData, runtime: getActiveDataRuntime, reload: reloadData, textOf: answerText, remember: rememberAnswer, version: 1 }');
   expect(entryOf(true)).toBe(entryOf());
-  expect(entryOf({ version: 3 })).toContain('reload: reloadData, version: 3 }');
+  expect(entryOf({ version: 3 })).toContain('remember: rememberAnswer, version: 3 }');
   expect(entryOf(false)).not.toContain('keepData');
 });
 

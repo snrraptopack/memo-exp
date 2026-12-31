@@ -1023,6 +1023,8 @@ function serializeFormEncoded(pairs: readonly [string, string][]): string {
 /** A string the way Web IDL's USVString is: lone surrogates become U+FFFD. */
 function toUSVString(value: unknown): string {
   const text = String(value);
+  // Hardly any has one, and the page is not to go through each letter to know.
+  if (!/[\ud800-\udfff]/.test(text)) return text;
   let out = '';
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
@@ -1181,26 +1183,41 @@ function stripTrailingSpacesFromOpaquePath(url: URLRecord): void {
   url.path = url.path.replace(/ +$/, '');
 }
 
-/** The addresses parsed last, without a base. */
-const lately = new Map<string, URLRecord>();
-const MOST_KEPT = 8;
+/** The addresses parsed last by themselves, by their text, and those against a base, by both. Nothing changes these records. */
+const whole = new Map<string, URLRecord>();
+const against = new Map<string, URLRecord>();
+/** Of each. */
+const MOST_KEPT = 64;
+/** A longer one, such as a picture as a `data:` address, is not kept. */
+const LONGEST_KEPT = 1000;
 
 /**
- * Parse an address that stands by itself. Each link of a page is held against the address of the page
- * shown, so the same few are asked for again and again, and those are not taken apart anew.
+ * Parse an address, on its own or against `base`. Going to a page asks for the same few again and again: the router, the page's
+ * `location` and each link hold theirs against one another. On a phone, 76 of them took 26 ms of opening a page, so those are
+ * not taken apart anew.
  */
-function parseWhole(text: string): URLRecord | null {
-  let record = lately.get(text);
+function parseKept(text: string, base?: string): URLRecord | null {
+  const lately = base === undefined ? whole : against;
+  // With how long the base is, so that no other two make the same.
+  const key = base === undefined ? text : `${base.length} ${base}${text}`;
+  let record = lately.get(key);
   if (record === undefined) {
-    const parsed = parseURL(text);
+    let from: URLRecord | null = null;
+    if (base !== undefined) {
+      from = parseKept(base);
+      if (from === null) return null;
+    }
+    const parsed = parseURL(text, from === null ? null : copyOf(from));
     if (parsed === null || parsed === UNCHANGED) return null;
     record = parsed;
-    if (lately.size === MOST_KEPT) {
-      lately.delete(lately.keys().next().value!);
+    if (key.length <= LONGEST_KEPT) {
+      if (lately.size >= MOST_KEPT) {
+        lately.delete(lately.keys().next().value!);
+      }
+      lately.set(key, record);
     }
-    lately.set(text, record);
   }
-  return copyOf(record);
+  return record;
 }
 
 /** A record of its own for each URL, as its setters change it. */
@@ -1211,16 +1228,16 @@ function copyOf(record: URLRecord): URLRecord {
 export class URL {
   /** @internal */
   [RECORD]: URLRecord;
-  private readonly params: URLSearchParams;
+  /** Made for the one that asks for them. */
+  private params: URLSearchParams | undefined;
 
   constructor(url: string | URL, base?: string | URL) {
     const parsed = URL.parseRecord(url, base);
     if (parsed === null) {
       throw new TypeError(`auwla: "${String(url)}"${base === undefined ? '' : ` against "${String(base)}"`} is not a valid URL.`);
     }
-    this[RECORD] = parsed;
-    this.params = new URLSearchParams(parsed.query ?? '');
-    this.params[OWNER] = this;
+    // Of its own, as its setters change it.
+    this[RECORD] = copyOf(parsed);
   }
 
   /** The URL, or `null` where `new URL` would throw. */
@@ -1234,14 +1251,7 @@ export class URL {
   }
 
   private static parseRecord(url: string | URL, base?: string | URL): URLRecord | null {
-    let baseRecord: URLRecord | null = null;
-    if (base !== undefined) {
-      baseRecord = base instanceof URL ? copyOf(base[RECORD]) : parseWhole(toUSVString(base));
-      if (baseRecord === null) return null;
-      const parsed = parseURL(toUSVString(url), baseRecord);
-      return parsed === UNCHANGED ? null : parsed;
-    }
-    return parseWhole(toUSVString(url));
+    return parseKept(toUSVString(url), base === undefined ? undefined : toUSVString(base));
   }
 
   get href(): string {
@@ -1254,7 +1264,7 @@ export class URL {
       throw new TypeError(`auwla: "${value}" is not a valid URL.`);
     }
     this[RECORD] = parsed;
-    this.params[LIST] = parseFormEncoded(parsed.query ?? '');
+    this.queryChanged();
   }
 
   get origin(): string {
@@ -1343,17 +1353,29 @@ export class URL {
     const record = this[RECORD];
     if (text === '') {
       record.query = null;
-      this.params[LIST] = [];
+      this.queryChanged();
       stripTrailingSpacesFromOpaquePath(record);
       return;
     }
     record.query = '';
     parseURL(text.startsWith('?') ? text.slice(1) : text, null, record, 'query');
-    this.params[LIST] = parseFormEncoded(record.query ?? '');
+    this.queryChanged();
   }
 
   get searchParams(): URLSearchParams {
+    if (this.params === undefined) {
+      this.params = new URLSearchParams();
+      this.params[OWNER] = this;
+      this.queryChanged();
+    }
     return this.params;
+  }
+
+  /** Have the pairs that somebody holds be those of the query as it is now. */
+  private queryChanged(): void {
+    if (this.params !== undefined) {
+      this.params[LIST] = parseFormEncoded(this[RECORD].query ?? '');
+    }
   }
 
   get hash(): string {

@@ -18,6 +18,7 @@ import { flushPage, pageMounted, prepareFlush } from './tree/flush';
 import { windowHead, type WindowHead } from './pages/head';
 import { attachNativePage } from './native-runtime';
 import { NativeNode, nativeRuntimeDocument } from './tree/native-tree';
+import { afterMicrotasks } from './web-platform/microtasks';
 import { madeForPage, pageBegins } from './web-platform/weak-map';
 
 /** A compiled root component, as the native build writes it (`src/build/native-build.ts`). */
@@ -139,7 +140,10 @@ function scheduleFlush(): void {
 
   flushScheduled = true;
   queueMicrotask(() => {
-    flushScheduled = false;
-    flushPage();
+    // With what the effects do that these writes led to.
+    afterMicrotasks(() => {
+      flushScheduled = false;
+      flushPage();
+    });
   });
 }

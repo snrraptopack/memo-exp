@@ -12,6 +12,8 @@
  * too soon as well. So whatever hears of a scroll may note things at once, but changes the page only from here.
  */
 
+import { askAsPage } from '../web-platform/frames';
+
 /** Lynx calls back before it draws its next frame, as a browser does. A test has none. */
 declare const requestAnimationFrame: ((callback: (time: number) => void) => number) | undefined;
 
@@ -29,7 +31,7 @@ export function isSentWhileDrawing(event: string): boolean {
 export function afterDrawing(listener: object, call: () => void): void {
   if (waiting.size === 0) {
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(runWaiting);
+      askAsPage(() => requestAnimationFrame(runWaiting));
     } else {
       setTimeout(runWaiting, 0);
     }

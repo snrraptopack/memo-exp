@@ -845,7 +845,8 @@ left stayed in memory until the phone ended other apps. Both are put right for e
 **Promise jobs can run in the middle of a function.** When a page asks an element something (`__InvokeUIMethod`: its size, or a question about
 its WebGL), Lynx answers with a callback right there. As that callback ends, Lynx runs *all* waiting promise jobs, though the function that
 asked has yet to go on. Auwla takes a microtask for the end of the turn and clears up in it. So `queueMicrotask` waits while the page is asking
-([microtasks.ts](../packages/universal/lynx/web-platform/microtasks.ts)). `__InvokeUIMethod` itself is replaced for that
+([microtasks.ts](../packages/universal/lynx/web-platform/microtasks.ts)). A new page is drawn after the last of them, with what its
+effects did (`afterMicrotasks`). `__InvokeUIMethod` itself is replaced for that
 ([builtins.ts](../packages/universal/lynx/web-platform/builtins.ts)). An app's own `.then` still runs where Lynx runs it.
 
 **An entry of a `WeakMap` is never freed when its value leads back to its key.** PrimJS counts who holds an object, and takes the map for one who
@@ -1658,7 +1659,8 @@ A page that is opened again shows what it showed last, and asks the server for t
 with it too, and without a network. In Kasa a chat opened again is there within 60 ms, whatever the network does.
 
 It is Auwla's own transfer of data from a server's page to the browser, used from the page to itself: `serializeState`
-before a page leaves, `restoreState` for the next. What that means:
+before a page leaves, `restoreState` for the next. An answer is kept as the text it came as (`answerText`, `rememberAnswer`), so none is gone
+through while a page slides in. What that means:
 
 - Kept are the answers to server functions and `$fetch` that read, without headers of their own, up to 200,000
   characters each and 800,000 together. The ones not used the longest go first.

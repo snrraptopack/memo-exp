@@ -857,7 +857,7 @@ function pageEntry(entry: PageEntry): string {
     lines.push(`import { passCookies, startCookies } from ${ours('lynx/saved/document-cookie.ts')};`);
   }
   if (entry.dataVersion !== undefined) {
-    lines.push("import { getActiveDataRuntime, reloadData } from '@auwla/data';", `import { keepData } from ${ours('lynx/saved/keep-data.ts')};`);
+    lines.push("import { getActiveDataRuntime, reloadData } from '@auwla/data';", "import { answerText, rememberAnswer } from '@auwla/data/internal';", `import { keepData } from ${ours('lynx/saved/keep-data.ts')};`);
   }
   // A desktop's canvas asks the host too, for files of its pixels.
   const hasCanvas = entry.browserParts.includes(CANVAS_PART);
@@ -888,7 +888,7 @@ function pageEntry(entry: PageEntry): string {
     ...(entry.network ? ['network: pageNetwork'] : []),
     ...(usesCookies ? ['cookies: startCookies'] : []),
     ...(entry.keepsPages ? ['keepsPages: true'] : []),
-    ...(entry.dataVersion === undefined ? [] : [`keepData: { start: keepData, runtime: getActiveDataRuntime, reload: reloadData, version: ${entry.dataVersion} }`]),
+    ...(entry.dataVersion === undefined ? [] : [`keepData: { start: keepData, runtime: getActiveDataRuntime, reload: reloadData, textOf: answerText, remember: rememberAnswer, version: ${entry.dataVersion} }`]),
     ...(callsHost ? ['hostCalls: connectHostCalls', `apis: { ${entry.apis.map(({ name, install }) => `'${name}': ${install}`).join(', ')} }`] : []),
   ];
   const background = [

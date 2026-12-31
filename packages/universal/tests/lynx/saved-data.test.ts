@@ -2,6 +2,7 @@
 import { afterEach, expect, it } from 'bun:test';
 import { stubGlobal, unstubAllGlobals } from '../../../../test-support/helpers';
 import { createDataRuntime } from '../../../data/src/client';
+import { answerText, rememberAnswer } from '../../../data/src/serialization';
 import { getActiveDataRuntime, reloadData } from '../../../data/src/index';
 import { disposeFetchResource } from '../../../data/src/resource';
 import { reloadDataRuntimeSources } from '../../../data/src/runtime-lifetime';
@@ -46,7 +47,7 @@ function run(place: ReturnType<typeof savedPlace>, answer: (path: string) => unk
       return value instanceof Response ? value : Response.json(value);
     }) as typeof fetch,
   });
-  const parts = { endStream: () => endDataStream(runtime), reload: () => reloadDataRuntimeSources(runtime) };
+  const parts = { endStream: () => endDataStream(runtime), reload: () => reloadDataRuntimeSources(runtime), textOf: answerText as KeptRuntime['textOf'], remember: rememberAnswer };
   const data = new SavedData(Object.assign(runtime, parts) as unknown as KeptRuntime, place, { source, build }, 0);
   opened.push(data);
   data.open();
@@ -82,6 +83,31 @@ it('shows the last answer at once and asks for a new one, when a page is opened 
   await wait();
   expect(again.data).toEqual({ count: 2 });
   expect(asked).toEqual(['/inbox', '/inbox']);
+});
+
+it('goes through no answer to keep it, neither one from the server nor one that it kept before', async () => {
+  const place = savedPlace();
+  const first = run(place, () => ({ name: 'Ama', likes: ['tea'] }));
+  first.page('/me');
+  await wait();
+  first.data.save();
+
+  const second = run(place, () => undefined);
+  const me = second.page('/me');
+  // What a component adds to the data it is given is its own, and is made again by the same code.
+  (me.data as { likes: string[] }).likes.push('rain');
+  const stringify = JSON.stringify;
+  const written: unknown[] = [];
+  JSON.stringify = ((value: unknown, ...rest: never[]) => { written.push(value); return stringify(value, ...rest); }) as typeof JSON.stringify;
+  try {
+    first.data.save();
+    second.data.save();
+  } finally {
+    JSON.stringify = stringify;
+  }
+  // The whole of what is saved, once for each: texts.
+  expect(written).toHaveLength(2);
+  expect(run(place, () => undefined).page('/me').data).toEqual({ name: 'Ama', likes: ['tea'] });
 });
 
 it('opens with what was saved, without a network too', async () => {
@@ -163,7 +189,7 @@ it('asks for each page as it is opened, with the data runtime an app has', async
   });
   const runtime = getActiveDataRuntime();
   const start = () => {
-    const data = keepData({ runtime: () => runtime as unknown as KeptRuntime, reload: reloadData, version: 1 }, place);
+    const data = keepData({ runtime: () => runtime as unknown as KeptRuntime, reload: reloadData, textOf: answerText as KeptRuntime['textOf'], remember: rememberAnswer, version: 1 }, place);
     opened.push(data);
     return data;
   };

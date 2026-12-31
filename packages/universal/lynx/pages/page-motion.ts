@@ -50,6 +50,7 @@ import { setMoving } from './still';
 import { KeptPages } from './kept-pages';
 import { deviceNow } from '../window/device';
 import { asPageChange, endPageTransition } from './view-transition';
+import { afterMicrotasks } from '../web-platform/microtasks';
 
 /** Lynx calls back at its next frame, as a browser does. */
 declare function requestAnimationFrame(callback: (time: number) => void): number;
@@ -185,7 +186,8 @@ export function startPageMotion(
           console.error(`auwla: the page at ${to.href} could not be shown.`, error);
           reject(error);
         }
-        flushPage();
+        // With what the effects of the page do.
+        afterMicrotasks(flushPage);
       }, 0);
     });
   }

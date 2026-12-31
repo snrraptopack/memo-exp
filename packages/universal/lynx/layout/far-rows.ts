@@ -14,6 +14,8 @@
  * what moves. A box before them gives up exactly as much as the rows that come take, and where it has nothing left to
  * give, the page is scrolled by the rest.
  *
+ * - **A new list has two rows until the page is about to be drawn**, and its first screenful then (`firstLook`). A chat goes to its
+ *   end in the first `requestAnimationFrame`, and the rows of its start would be made and laid out for nobody.
  * - **Which rows a list has** is the runtime's: `packages/runtime/src/list-window.ts` asks here.
  * - **Rows that were made stay**, but for a far jump in a list of rows without state: those are quick to make again.
  * - **Who asks for all of it gets all of it**: `querySelectorAll`, `children`, what a form sends (`wholeWithin`).
@@ -28,11 +30,12 @@ import {
 import { whenStill } from '../pages/still';
 import { afterDrawing } from '../tree/after-drawing';
 import { nativePage } from '../tree/attached-page';
-import { afterFlush, flushPage, pageChanged } from '../tree/flush';
+import { afterFlush, beforeFlush, flushPage, pageChanged } from '../tree/flush';
 import { placeNow, type Place } from '../tree/measure';
 import { offMoves, onMoves } from '../tree/moves';
 import type { NativeNode } from '../tree/native-tree';
 import { scrollingOf } from '../tree/scrolling';
+import { appFramesDone } from '../web-platform/frames';
 import { pageScrollTop, scrollPageTo } from './page-scroll';
 import { scrollerOf, seenIn, type Seen } from './seen';
 
@@ -43,10 +46,16 @@ const ELEMENT = 1;
 const TEXT = 3;
 
 /** A list with no more items than this has all its rows at once. */
-const SHORT = 24;
+const SHORT = 12;
 
 /** How many texts the first rows have together, of all the lists that come at once: about what a phone's screen shows. */
 const SCREENFUL = 60;
+
+/** How many rows a new list has until the page is about to be drawn: enough to know how much one of them holds. */
+const TO_BEGIN = 2;
+
+/** How many rows a list has at least that opens at its end, where those it began with are tall. */
+const AT_END = 8;
 
 /** How many items may come to an end or a start that has its rows, and have theirs at once. */
 const FEW_NEW = 12;
@@ -114,6 +123,10 @@ export class FarRows implements ListWindow {
   private passes = 0;
   private triesLeft = TRIES;
   private restTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether it has only the rows it began with, how much those hold, and whether the frames have come that the app asked for by then. */
+  private awaitsFirst = false;
+  private weight = 0;
+  private framesDone: (() => boolean) | undefined;
 
   /** How many rows the first look had, how tall one is, how many stand beside one another, and how long one takes. */
   private atFirst = FEW_NEW;
@@ -137,6 +150,7 @@ export class FarRows implements ListWindow {
     const hadEnd = this.to === this.count;
     this.count = count;
     this.made = 0;
+    this.weight = 0;
     this.mountStarted = Date.now();
     this.isNew = at === null || had === 0;
     if (at === null || had === 0) {
@@ -169,19 +183,13 @@ export class FarRows implements ListWindow {
       // The choices of a `<select>`, the shapes of a drawing: whoever holds them needs all of them.
       return false;
     }
-    if (room === SCREENFUL) {
-      afterFlush(() => {
-        room = SCREENFUL;
-      });
-    }
     // One without texts, such as a picture, or a rich multi-element card/message takes room as well.
-    room -= rowWeight(row);
-    const overBudget = this.made >= 4 && this.mountStarted > 0 && Date.now() - this.mountStarted >= FIRST_LOOK_MS;
-    if ((!overBudget && room > 0) || this.made < 2 || this.count <= SHORT) {
+    this.weight += rowWeight(row);
+    if (this.made < TO_BEGIN || this.count <= SHORT) {
       return false;
     }
-    this.atFirst = this.made;
     this.to = Math.min(this.count, this.made);
+    this.awaitsFirst = this.to < this.count;
     return true;
   }
 
@@ -192,6 +200,11 @@ export class FarRows implements ListWindow {
         this.rowTime = Math.max(0.25, elapsed / this.made);
       }
       this.mountStarted = 0;
+    }
+    if (this.awaitsFirst && this.isNew) {
+      this.atFirst = this.screenful();
+      this.framesDone = undefined;
+      beforeFlush(() => this.firstLook());
     }
     this.isBusy = false;
     this.isNew = false;
@@ -224,6 +237,7 @@ export class FarRows implements ListWindow {
       this.place.parentNode?.flow?.update(null);
     }
     if (this.gaps.length === 0) {
+      this.awaitsFirst = false;
       leavePartial(this);
       return;
     }
@@ -257,8 +271,47 @@ export class FarRows implements ListWindow {
     return straight ? this.place.parentNode === node : node.contains(this.place);
   }
 
+  /** How many rows show about a screenful, by what those hold that it began with, and by the time there is. */
+  private screenful(): number {
+    if (room === SCREENFUL) {
+      afterFlush(() => {
+        room = SCREENFUL;
+      });
+    }
+    const perRow = this.weight / Math.max(1, this.made);
+    const rows = Math.max(TO_BEGIN, Math.min(this.count, Math.ceil(room / perRow), Math.floor(FIRST_LOOK_MS / this.rowTime)));
+    room = Math.max(0, room - rows * perRow);
+    return rows;
+  }
+
+  /**
+   * The page is about to be drawn: run its effects, and make the first screenful. Where the app has asked for a frame, that
+   * comes before the drawing as well, and may send the list to its end. So it is waited for (`showEnd`).
+   */
+  private firstLook(): void {
+    if (!this.awaitsFirst || this.hasEnded || isDestroyed()) {
+      return;
+    }
+    if (this.framesDone === undefined) {
+      runWithApplicationRuntime(this.runtime, commit);
+      this.framesDone = appFramesDone();
+      if (!this.awaitsFirst) {
+        // One of them has sent the list to its end already, or asked for all of it.
+        return;
+      }
+    }
+    if (!this.framesDone()) {
+      afterFlush(() => beforeFlush(() => this.firstLook()));
+      return;
+    }
+    this.awaitsFirst = false;
+    this.make(this.from, Math.min(this.count, Math.max(this.to, this.from + this.atFirst)));
+    runWithApplicationRuntime(this.runtime, commit);
+  }
+
   /** Make all that is missing, for one that asks for it. */
   makeWhole(): void {
+    this.awaitsFirst = false;
     if (!this.isBusy && !this.hasEnded && this.gaps.length > 0) {
       this.make(0, this.count);
     }
@@ -269,7 +322,24 @@ export class FarRows implements ListWindow {
     if (this.isBusy || this.hasEnded || this.isMeasured || this.to === this.count || this.gaps.length === 0) {
       return;
     }
-    this.goTo(this.count - Math.max(this.atFirst, FEW_NEW), this.count);
+    this.awaitsFirst = false;
+    this.goTo(this.count - this.fitting(), this.count);
+  }
+
+  /**
+   * How many rows show about a screenful, by how tall those are that Lynx has laid out, with a quarter more: others may be less
+   * tall. Never more than the first look has by what they hold, and where that turns out too few, the next frame has the rest.
+   */
+  private fitting(): number {
+    const most = Math.max(this.atFirst, FEW_NEW);
+    const seen = this.seen(0);
+    const places = this.rowsMade().map((row) => placeNow(row.outerElement!));
+    const [top, bottom] = [places[0], places.at(-1)];
+    if (seen === undefined || top === undefined || bottom === undefined || bottom.top + bottom.height <= top.top) {
+      return most;
+    }
+    const perRow = (bottom.top + bottom.height - top.top) / places.length;
+    return Math.min(most, Math.max(AT_END, Math.ceil(((seen.bottom - seen.top) / perRow) * 1.25)));
   }
 
   /** Have the rows from `from` up to `to`, beside those there are. In a far place, a list of rows without state has only them. */
@@ -297,7 +367,12 @@ export class FarRows implements ListWindow {
    * list is about to be scrolled down by so much, so that what will be seen then is made now.
    */
   look(ahead = 0): void {
-    if (this.isBusy || this.isLooking || this.hasEnded || this.gaps.length === 0 || !this.place.isConnected) {
+    if (this.isBusy || this.isLooking || this.hasEnded || this.gaps.length === 0 || (this.awaitsFirst && ahead === 0) || !this.place.isConnected) {
+      return;
+    }
+    if (ahead === 0 && this.scroller()?.scrolling?.isSentElsewhere === true) {
+      // Nobody will see the place where it still is. The rows of the other are asked for by themselves (`makeAhead`).
+      lookSoon();
       return;
     }
     this.isLooking = true;
@@ -342,6 +417,7 @@ export class FarRows implements ListWindow {
       }
       return false;
     }
+    this.awaitsFirst = false;
     if (!this.isMeasured) {
       this.measure();
       for (const { gap, at } of near) {
@@ -466,18 +542,23 @@ export class FarRows implements ListWindow {
 
   // ---- What it goes by ---------------------------------------------------------------------------
 
-  /** How tall a row is, by the rows of the window, and in a grid, how many stand beside one another. */
-  private measure(): void {
+  /** The elements of the rows from the first on, up to the next box. */
+  private rowsMade(): NativeNode[] {
     const nodes = this.place.parentNode!.childNodes;
     const start = this.first === null ? -1 : nodes.indexOf(this.first);
     if (start === -1) {
-      return;
+      return [];
     }
     let end = start + 1;
     while (nodes[end] !== undefined && nodes[end] !== this.place && nodes[end]!.gap === undefined) {
       end += 1;
     }
-    const rows = nodes.slice(start, end).filter((node) => node.nodeType === ELEMENT && node.outerElement !== undefined);
+    return nodes.slice(start, end).filter((node) => node.nodeType === ELEMENT && node.outerElement !== undefined);
+  }
+
+  /** How tall a row is, by the rows of the window, and in a grid, how many stand beside one another. */
+  private measure(): void {
+    const rows = this.rowsMade();
     const top = rows.length === 0 ? undefined : placeNow(rows[0]!.outerElement!);
     const bottom = rows.length === 0 ? undefined : placeNow(rows.at(-1)!.outerElement!);
     if (top === undefined || bottom === undefined || bottom.top + bottom.height <= top.top) {

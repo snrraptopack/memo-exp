@@ -134,8 +134,45 @@ export class DateTimeFormat {
 /** The formatters of `toLocaleDateString` and its like, which are given their options anew at each call. */
 const formats = new Map<string, DateTimeFormat>();
 
+/** What was asked for lately, with the options as they were then. A list asks for the same one to three kinds at each row. */
+interface Asked {
+  readonly shows: Shows;
+  readonly locales: string | undefined;
+  readonly options: DateOptions;
+  readonly format: DateTimeFormat;
+}
+const lately: Asked[] = [];
+const MOST_LATELY = 4;
+const NONE: DateOptions = {};
+
+/** Written out: this runs for each date of a long list, and making a text of the options took most of that time. */
+function isSame(one: DateOptions, other: DateOptions): boolean {
+  return one.weekday === other.weekday && one.day === other.day && one.month === other.month && one.year === other.year
+    && one.hour === other.hour && one.minute === other.minute && one.second === other.second
+    && one.dateStyle === other.dateStyle && one.timeStyle === other.timeStyle
+    && one.hour12 === other.hour12 && one.hourCycle === other.hourCycle
+    && one.timeZone === other.timeZone && one.timeZoneName === other.timeZoneName;
+}
+
 /** `date` as `new DateTimeFormat(locales, options, shows)` writes it. */
-export function writeDate(date: Date, locales: RequestedLocales, options: DateOptions | undefined, shows: Shows): string {
+export function writeDate(date: Date, locales: RequestedLocales, options: DateOptions = NONE, shows: Shows): string {
+  for (let i = 0; i < lately.length; i++) {
+    const one = lately[i]!;
+    if (one.shows === shows && one.locales === locales && isSame(one.options, options)) {
+      return one.format.format(date);
+    }
+  }
+  const format = formatFor(locales, options, shows);
+  if (locales === undefined || typeof locales === 'string') {
+    if (lately.length === MOST_LATELY) {
+      lately.shift();
+    }
+    lately.push({ shows, locales, options: { ...options }, format });
+  }
+  return format.format(date);
+}
+
+function formatFor(locales: RequestedLocales, options: DateOptions, shows: Shows): DateTimeFormat {
   const asked = JSON.stringify([shows, locales, options]);
   let format = formats.get(asked);
   if (format === undefined) {
@@ -145,7 +182,7 @@ export function writeDate(date: Date, locales: RequestedLocales, options: DateOp
     format = new DateTimeFormat(locales, options, shows);
     formats.set(asked, format);
   }
-  return format.format(date);
+  return format;
 }
 
 function validTime(date: Date | number): Date {

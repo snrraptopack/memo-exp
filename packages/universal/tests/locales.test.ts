@@ -62,6 +62,25 @@ it('writes a date as if it had written none before, also where the clocks change
   }
 });
 
+it('tells each of the options apart, also in one object that the app changes', () => {
+  const date = new Date(Date.UTC(2026, 4, 6, 15, 4, 5));
+  const base: DateOptions = { hour: 'numeric', minute: '2-digit' };
+  const others: DateOptions[] = [
+    {}, { weekday: 'long' }, { day: '2-digit' }, { month: 'long' }, { year: 'numeric' }, { hour: '2-digit' }, { minute: 'numeric' }, { second: '2-digit' },
+    { hour12: true }, { hour12: false }, { hourCycle: 'h23' }, { hourCycle: 'h12' }, { timeZone: 'UTC' }, { timeZoneName: 'short' },
+  ];
+  const asOne = {} as Record<string, unknown>;
+  for (let round = 0; round < 2; round += 1) {
+    for (const other of [...others, ...others.map((one) => ({ ...base, ...one })), { dateStyle: 'long' }, { timeStyle: 'short' }, { timeStyle: 'long' }] as DateOptions[]) {
+      Object.keys(asOne).forEach((key) => delete asOne[key]);
+      Object.assign(asOne, other);
+      for (const locale of ['en-US', 'de-DE', undefined, ['en-GB']]) {
+        expect(writeDate(date, locale, asOne, 'all')).toBe(new DateTimeFormat(locale, other, 'all').format(date));
+      }
+    }
+  }
+});
+
 it('makes random bytes as ChaCha20 does', () => {
   // The first block for a key of zeros: RFC 8439, appendix A.1, test vector 1.
   expect(Buffer.from(chacha20(new Uint8Array(32), 64)).toString('hex')).toBe(
