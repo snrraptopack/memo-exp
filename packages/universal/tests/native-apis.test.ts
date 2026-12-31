@@ -62,6 +62,8 @@ it.each([
   ['a(b(document,"createElement"),["img"],[],!0)', ['pictures']],
   ['await createImageBitmap(file)', ['pictures']],
   ['pen.fillText("Hi",0,0);pen.measureText("Hi")', ['letters']],
+  ['b.onclick=()=>{window.minimize()}', ['window']],
+  ['a(b(window,"close"),[],[],!0)', ['window']],
 ])('finds what %s uses', (code, expected) => {
   expect(used(code)).toEqual(expected);
 });
@@ -75,6 +77,7 @@ it.each([
   'function a(){const t=navigator;return t.onLine}function b(t){return t.share()}const n=navigator;x.n.share()',
   'if(file.download===done)download(file);const text="download"',
   'class Notification{}new Notification(1);app.Notification.x;new NotificationList',
+  'dialog.close();pen.restore();const w=window;w.closed;window.closed',
   'new ImageData(1,1);createElement("canvas");pen.fillRect(0,0,1,1);const names=["img"]',
 ])('finds nothing in %s', (code) => {
   expect(used(code)).toEqual([]);

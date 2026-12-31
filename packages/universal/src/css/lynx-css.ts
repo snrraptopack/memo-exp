@@ -83,7 +83,7 @@ import { plainWideColors } from '../shared/wide-colors.ts';
 export { cssContext };
 
 /** Whether some file has what `plainCss` looks for after the first step. Most have none, and need not be read for it. */
-const OTHERWISE_SAID = /@supports\b|-webkit-|\bisolation\s*:/i;
+const OTHERWISE_SAID = /@supports\b|-webkit-|\b(?:isolation|app-region)\s*:/i;
 
 /**
  * An app's style files, with what a browser takes in several ways said in the one that the steps after this read: no rules

@@ -114,6 +114,30 @@ export interface NativeConfig {
     readonly unlock?: string;
     readonly [plugin: string]: string | undefined;
   };
+  /** The app's window on a computer: in `auwla desktop`, and in the app that `auwla desktop --release` makes. */
+  readonly desktop?: {
+    /** The size of the page as the window opens, in CSS pixels. Default 480 by 720. */
+    readonly width?: number;
+    readonly height?: number;
+    /** The smallest the person can make it. */
+    readonly minWidth?: number;
+    readonly minHeight?: number;
+    /**
+     * `system`, the default, is the usual bar, with the app's icon, its title and the buttons. With `none` the page starts at the
+     * window's upper edge, and draws a bar of its own:
+     *
+     *     .bar { display: none; }
+     *     @media (display-mode: borderless) {
+     *       .bar { display: flex; app-region: drag; }
+     *       .bar button { app-region: no-drag; }
+     *     }
+     *
+     * `app-region: drag` is what the person moves the window by. The buttons call `window.minimize()`, `window.maximize()`,
+     * `window.restore()` and `window.close()`. A Mac keeps its three buttons, over the page's upper left corner: that is
+     * `(display-mode: window-controls-overlay)`, and `env(titlebar-area-x)` says where they end.
+     */
+    readonly titleBar?: 'system' | 'none';
+  };
   /** What only Android asks for. */
   readonly android?: {
     /**
@@ -136,6 +160,19 @@ export interface NativeConfig {
      */
     readonly team?: string;
   };
+}
+
+declare global {
+  /**
+   * The app's own window, for a title bar that the page draws (`desktop.titleBar`). They are there in an app on a computer, and in
+   * neither a browser's tab nor a phone.
+   */
+  interface Window {
+    minimize(): Promise<void>;
+    maximize(): Promise<void>;
+    /** Back to the size before `maximize`. */
+    restore(): Promise<void>;
+  }
 }
 
 /** The app's native configuration, as written, with its settings checked as you type. */

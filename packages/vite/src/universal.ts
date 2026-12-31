@@ -34,7 +34,7 @@ export interface NativeCommandOptions {
 
 /** What `@auwla/universal/cli` gives the command line: `auwla desktop`, `phone` and `android`. */
 export interface UniversalCommands {
-  runDesktop(options: NativeCommandOptions): Promise<number>;
+  runDesktop(options: NativeCommandOptions & { readonly release?: boolean }): Promise<number>;
   runPhone(options: NativeCommandOptions & { readonly ip?: string; readonly logNetwork?: boolean }): Promise<void>;
   runIos(options: NativeCommandOptions): Promise<number>;
   runAndroid(options: NativeCommandOptions & { readonly logNetwork?: boolean; readonly release?: boolean; readonly watch?: boolean }): Promise<number>;

@@ -144,6 +144,7 @@ command.
 - [Links that open your app](./native/links.md)
 - [Your own native code (plugins)](./native/plugins.md)
 - [Web APIs, DOM and npm packages](./native/web-apis-and-packages.md)
+- [The desktop app](./native/desktop.md)
 - [Running and publishing](./native/running-and-publishing.md)
 - [Configuration, CLI and troubleshooting](./native/config-and-cli.md)
 

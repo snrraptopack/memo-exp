@@ -25,7 +25,7 @@ export function updateDevice(state: Partial<DeviceState>): void {
   if (currentLanguages().join() !== before.languages.join()) {
     windowEvents.dispatchEvent(new Event('languagechange'));
   }
-  if (now.dark !== before.dark || now.reducedMotion !== before.reducedMotion) {
+  if (now.dark !== before.dark || now.reducedMotion !== before.reducedMotion || now.displayState !== before.displayState) {
     checkMediaLists();
   }
   if (now.visible !== before.visible) {

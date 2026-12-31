@@ -36,13 +36,18 @@ export function withSchemeOfPage(css: string): string {
   return css.replace(/@media\b[^{]*/g, (query) => query.replaceAll(SCHEME, SCHEME_OF_PAGE));
 }
 
-/** What a finger is, which never changes: it does not hover, and is not as fine as a mouse (`lynx/window/media-query.ts`). */
+/** What a phone is, which never changes: a finger does not hover, and is not as fine as a mouse (`lynx/window/media-query.ts`). */
 const FINGER = /^\((?:any-)?(?:hover:none|pointer:coarse)\)$/;
 const MOUSE = /^\((?:any-)?(?:hover(?::hover)?|pointer:fine)\)$/;
+/** What only a window on a desktop is, for the title bar that an app draws there. */
+const OWN_BAR = /^\(display-(?:mode:(?:borderless|window-controls-overlay)|state:(?:maximized|minimized))\)$/;
 
-/** `css` for a phone: without what is for a mouse, `@media (hover: hover)`, and what is for a finger as if nothing was asked. */
+/**
+ * `css` for a phone: without what is for a mouse, `@media (hover: hover)`, or for a window, `(display-mode: borderless)`, and what is
+ * for a finger as if nothing was asked.
+ */
 export function forFingers(css: string): string {
-  if (!/@media[^{]*\b(?:hover|pointer)\b/.test(css)) {
+  if (!/@media[^{]*\b(?:hover|pointer|display-(?:mode|state))\b/.test(css)) {
     return css;
   }
   const ast = parse(css, { parseCustomProperty: false });
@@ -53,7 +58,7 @@ export function forFingers(css: string): string {
         return;
       }
       const query = written(node.prelude);
-      if (MOUSE.test(query)) {
+      if (query.split(',').every((one) => MOUSE.test(one) || OWN_BAR.test(one))) {
         list.remove(item);
       } else if (FINGER.test(query)) {
         list.replace(item, new List<CssNode>().fromArray(node.block.children.toArray()));

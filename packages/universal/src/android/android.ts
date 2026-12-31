@@ -40,6 +40,7 @@ import { platformFingerprint, pluginLine, type NativePlugin } from '../build/nat
 import { checkReasons, readNativeConfig, type NativeSettings } from '../build/native-config.ts';
 import { ANDROID_FOLDER, APIS_FOLDER, ELEMENTS_FOLDER } from '../package-folders.ts';
 import { idOf, keepClear, NO_ROOM, type ClearSettings } from '../commands/phone-app.ts';
+import { checkRelease } from '../commands/release.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, run, startServer, untilStopped, type NativeCommandOptions } from '../commands/run-app.ts';
 
 /** What `auwla android` takes besides. */
@@ -198,22 +199,6 @@ function keepApk(root: string, outputs: string): string {
   mkdirSync(join(root, 'dist'), { recursive: true });
   copyFileSync(join(outputs, 'apk', 'debug', 'app-debug.apk'), apk);
   return apk;
-}
-
-/** What a release needs of the app itself: an id of its own, and a server people can reach. */
-export function checkRelease(options: Pick<AndroidOptions, 'server' | 'serverURL'>, settings: NativeSettings): string {
-  if (settings.id === undefined) {
-    throw new Error("auwla: a released app needs an id of its own, which can never change afterwards. Add one to native.config.ts: `id: 'com.yourcompany.myapp'`.");
-  }
-
-  const server = options.serverURL ?? settings.server;
-  if (options.server !== undefined && server === undefined) {
-    throw new Error("auwla: this app has a server, and a released app cannot reach the one on this PC. Say where it is deployed: `server: 'https://…'` in native.config.ts, or `--server <url>`.");
-  }
-  if (server !== undefined && !server.startsWith('https://')) {
-    throw new Error(`auwla: a released app talks to its server over HTTPS only, and this one is ${server}.`);
-  }
-  return settings.id;
 }
 
 /**

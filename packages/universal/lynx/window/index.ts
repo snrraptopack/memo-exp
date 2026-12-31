@@ -28,7 +28,7 @@
  * - `fetch`, `URL`, timers and what else needs no window: `web-platform/`.
  * - What each element has, such as `getBoundingClientRect`: `tree/element-members.ts`.
  */
-export { type DeviceState } from './device';
+export { deviceNow, type DeviceState } from './device';
 export { isTyping, noteTitle, onDocumentTitle } from './document';
 export { pageSize, setPageSize, startDevice, updateDevice } from './host-news';
 export { watchScheme } from './html-element';

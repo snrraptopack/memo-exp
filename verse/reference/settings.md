@@ -26,6 +26,7 @@ export default defineNative({
 | `leaveOut` | [Features](../features/README.md) you don't want in the app, such as `['vibrate']`. | the app has the ones it uses |
 | `plugins` | Packages that may bring [native code of their own](../../docs-next/native/plugins.md): `['auwla-contacts']`. The app's own plugins need no line. | none may |
 | `reasons` | Why the app wants what the person has to allow: `{ location: 'To show the bikes near you.' }`. See [What the person allows](../features/permissions.md#say-why). | the phone asks without one |
+| `desktop` | [The window on a computer](../running/desktop.md#the-windows-size-and-a-title-bar-of-your-own): `width`, `height`, `minWidth`, `minHeight`, and `titleBar: 'none'` to draw your own bar. | 480 by 720, with the system's bar |
 | `android.permissions` | What your [plugins](../../docs-next/native/plugins.md#permissions) may ask the person for: `['READ_CONTACTS']`. And `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](../features/location.md#while-the-screen-is-off). | the build stops at one that is not here |
 | `android.versionCode` | The whole number Google Play orders updates by. | made from `version` |
 | `ios.team` | The Team ID of your Apple developer account, such as `'A1B2C3D4E5'`, for a real iPhone. [The simulator](../running/iphone.md) needs none. | Xcode asks |

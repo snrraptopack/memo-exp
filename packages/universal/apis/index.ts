@@ -32,6 +32,7 @@ import { share } from './share/about.ts';
 import { unlock } from './unlock/about.ts';
 import { vibrate } from './vibrate/about.ts';
 import { wakelock } from './wakelock/about.ts';
+import { window } from './window/about.ts';
 
 export type { NativeApi };
 
@@ -55,5 +56,6 @@ export const NATIVE_APIS: readonly NativeApi[] = [
   wakelock,
   contacts,
   battery,
+  window,
   plugins,
 ];

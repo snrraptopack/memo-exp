@@ -53,5 +53,7 @@ export function installWindow(): void {
   defineMissing('removeEventListener', (type: string, listener: EventListenerOrObject | null, options?: boolean | { readonly capture?: boolean }) => {
     windowEvents.removeEventListener(type, listener, options);
   });
+  // A page may only close a window that it opened, which is none. On the desktop it is the app's own (`apis/window/`).
+  defineMissing('close', () => {});
   defineMissing('dispatchEvent', (event: Event) => windowEvents.dispatchEvent(event));
 }

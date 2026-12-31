@@ -146,7 +146,8 @@ See [Running & publishing](./running-and-publishing.md) for the full setup and r
 | Hardware back button & native page slides | Browser history | In-app links | Automatic |
 | Desktop menu bar via `<head><menu>` | Ignored | Yes | Ignored |
 | Device features (biometric lock, camera, share, haptics, GPS) | Standard web where supported | Clipboard, notifications, file picker | Full support |
-| Publishable to end users | Yes (see [Deploying](../deploying.md)) | Not yet (dev preview window) | Yes (APK & Play Store AAB) |
+| [A title bar of your own](./desktop.md#your-own-title-bar) | — | Yes | — |
+| Publishable to end users | Yes (see [Deploying](../deploying.md)) | Yes, [an installer](./desktop.md#give-the-app-to-other-people) (tried on Windows, not signed) | Yes (APK & Play Store AAB) |
 
 ---
 
@@ -164,7 +165,7 @@ See [Running & publishing](./running-and-publishing.md) for the full setup and r
 - **Instant reopen & offline resilience:** Native apps bundle all pages and assets locally so they open immediately offline, keep up to five recently visited pages alive for instant back navigation, and remember the last server data shown (`keepData: true`).
 - **One server, many clients:** Because phone apps update through the app store while your server updates immediately, keep your [server functions](../server-functions.md) backward-compatible with older app versions.
 
-Only a **small handful of web features** are not yet available on native (such as `<table>`, `Worker`, WebGL on the desktop, `indexedDB`, App Store releases, and installable desktop packages) — see [Current gaps](./config-and-cli.md#current-gaps) for the short list and workarounds.
+Only a **small handful of web features** are not yet available on native (such as `<table>`, `Worker`, WebGL on the desktop, `indexedDB`, and App Store releases) — see [Current gaps](./config-and-cli.md#current-gaps) for the short list and workarounds.
 
 ---
 
@@ -181,5 +182,6 @@ Follow these pages for every native detail, API, and platform workflow:
 | [Links That Open Your App](./links.md) | A link to your website, tapped in a message, opens the same page in the app: `links`, the file your website needs, Google Play's key, and how to find out why a link still opens the browser |
 | [Your Own Native Code](./plugins.md) | Plugins, for what Auwla has no API for: Java or Kotlin that your pages call like a function |
 | [Web APIs, DOM & npm Packages](./web-apis-and-packages.md) | The few unavailable Web APIs, DOM measurement & `ResizeObserver` nuances, npm package usage, and mobile performance tips |
+| [The Desktop App](./desktop.md) | The window's size, title and menus, a title bar that you draw yourself, and an installer for other people |
 | [Running & Publishing](./running-and-publishing.md) | Web-first workflow, desktop windows & `<head>` menus, Android USB setup & `--watch` live reload, Android emulator, Lynx Explorer, and Play Store release signing |
 | [Configuration, CLI & Troubleshooting](./config-and-cli.md) | Complete `native.config.ts` schema, every CLI command & flag, current limits with workarounds, and debugging with reports & `adb logcat` |

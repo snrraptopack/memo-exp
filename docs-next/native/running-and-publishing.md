@@ -50,7 +50,9 @@ export function TasksPage() {
 
 Each desktop run writes diagnostics to `.auwla/desktop-report.txt` (routes, clicks, errors, and exit reason).
 
-> **Current status:** `auwla desktop` is a development preview window; packaging standalone installable desktop binaries is not shipped yet.
+### More about the window
+
+[The desktop app](./desktop.md) has the rest: the window's size, [a title bar of your own](./desktop.md#your-own-title-bar), and [an installer for other people](./desktop.md#give-the-app-to-other-people) with `npx auwla desktop --release`.
 
 ---
 

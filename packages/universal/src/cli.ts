@@ -6,6 +6,7 @@
  *
  *     auwla desktop                 build the app, start its server, open it in a desktop window
  *     auwla desktop --server <url>  the same, on the app's deployed server
+ *     auwla desktop --release       make an app of it that people install (`desktop-release.ts`)
  *     auwla phone                   build the app, start its server, and serve its bundle to Lynx
  *                                   Explorer on a phone, with a QR code to scan
  *
@@ -17,16 +18,24 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
+import { releaseDesktop } from './desktop/desktop-release.ts';
 import { runReported } from './desktop/desktop-report.ts';
 import { lynxtronCommandLine } from './desktop/lynxtron.ts';
+import { windowOf } from './desktop/window-settings.ts';
 import { buildNative } from './build/native-build.ts';
 import { readNativeConfig } from './build/native-config.ts';
-import { DESKTOP_HOST } from './package-folders.ts';
+import { DESKTOP_HOST, IOS_ICON } from './package-folders.ts';
 import { appName, buildApp, DEFAULT_SERVER_PORT, onDevelopmentServer, startServer, type NativeCommandOptions } from './commands/run-app.ts';
 
 export { runAndroid, type AndroidOptions } from './android/android.ts';
 export { runIos } from './ios/ios.ts';
 export type { NativeCommandOptions } from './commands/run-app.ts';
+
+/** What `auwla desktop` takes besides. */
+export interface DesktopOptions extends NativeCommandOptions {
+  /** Make an app of it that people install, on the app's deployed server. */
+  readonly release?: boolean;
+}
 
 /** What `auwla phone` takes besides. */
 export interface PhoneOptions extends NativeCommandOptions {
@@ -40,8 +49,11 @@ export interface PhoneOptions extends NativeCommandOptions {
 const BUNDLE_PORT = 3000;
 
 /** `auwla desktop`: build the app, start its server unless it is told of a deployed one, and open it in a desktop window. */
-export async function runDesktop(asked: NativeCommandOptions): Promise<number> {
+export async function runDesktop(asked: DesktopOptions): Promise<number> {
   const settings = await readNativeConfig(asked.root);
+  if (asked.release === true) {
+    return await releaseDesktop(asked, settings);
+  }
   const options = onDevelopmentServer(asked, settings);
   await buildApp(options);
   const bundle = join(options.root, 'dist', 'native', 'app.bundle');
@@ -66,12 +78,9 @@ export async function runDesktop(asked: NativeCommandOptions): Promise<number> {
       bundle,
       '--name',
       appName(options.root),
-      '--title',
-      settings.name,
-      '--background',
-      settings.background,
-      '--dark-background',
-      settings.darkBackground,
+      '--window',
+      // The program that opens the app is Lynxtron's own, and would show its icon.
+      JSON.stringify({ ...windowOf(settings), icon: settings.icon ?? IOS_ICON }),
       ...(serverURL === undefined ? [] : ['--server', serverURL]),
     ], options.root);
   } finally {

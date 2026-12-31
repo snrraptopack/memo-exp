@@ -9,13 +9,21 @@
  * would be 16 px on every phone, with the clock over the page. So the page works that out too, as one more variable:
  *
  *     padding-top: var(--auwla-safe-area-inset-top-least-16, 16px)
+ *
+ * And the part of a window's upper edge that is beside a Mac's three buttons, for a title bar of the app's own:
+ * `env(titlebar-area-x)`. It goes the same way, and counts as not known where there are no such buttons.
  */
 import { generate, parse, walk, type CssNode, type Declaration, type List, type ListItem, type Value } from 'css-tree';
-import { insetVariable, type LeastInset } from '../shared/lynx-names.ts';
+import { insetVariable, TITLE_BAR_VARIABLE, type LeastInset } from '../shared/lynx-names.ts';
 
 const INSET = /^env\(\s*safe-area-inset-(top|right|bottom|left)\s*(?:,[^()]*)?\)(?:\s*\+\s*([\d.]+(?:px|rem)))?$/;
 const LENGTH = /^(?:([\d.]+)(px|rem)|0)$/;
 const VARIABLE = /^var\((--[\w-]+)\)$/;
+
+/** `css` with the page's variables for what a Mac's buttons leave of the title bar (`lynx/layout/safe-area.ts`). */
+export function titleBarAsVariables(css: string): string {
+  return css.replace(/\benv\(\s*titlebar-area-(x|y|width|height)\b/g, `var(${TITLE_BAR_VARIABLE}-$1`);
+}
 
 /**
  * Put the page's variables for the edges in a style sheet, and note in `noted` which of the `max()` ones it has. A

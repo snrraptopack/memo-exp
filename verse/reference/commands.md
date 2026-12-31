@@ -8,6 +8,7 @@
 | see each change on the phone as I save it | `npx auwla android --watch` |
 | open it in an iPhone simulator, on a Mac | `npx auwla ios` |
 | build the Android app to publish | `npx auwla android --release` |
+| make an installer of it for other people's computers | `npx auwla desktop --release` |
 | try it on a phone without installing it | `npx auwla phone` |
 | make the keys to [send news from my server](../../docs-next/native/push.md) | `npx auwla push-keys` |
 
@@ -36,6 +37,7 @@ It needs [a Mac with Xcode](../running/iphone.md).
 
 | Option | What it does |
 | --- | --- |
+| `--release` | Makes [an installer for other people](../running/desktop.md#give-it-to-other-people). |
 | `--server <url>` | Uses this server, and starts none on your PC. |
 | `--port <number>` | Runs the server on your PC on another port. The default is 3001. |
 

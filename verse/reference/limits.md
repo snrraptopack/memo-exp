@@ -12,7 +12,9 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Missing | Where | What to do instead |
 | --- | --- | --- |
 | An app for the App Store | iPhone | publish the web app; [`auwla ios`](../running/iphone.md) opens the app in a simulator |
-| An app that others can install | desktop | `auwla desktop` runs it on your own PC |
+| An [installer](../running/desktop.md#give-it-to-other-people) that is signed, and an app that updates itself | desktop | people press past a warning, and install the new file over the old app |
+| `app-region` in an element's own `style` | desktop | write it in a style sheet |
+| The menus of a `<head>` in a window with a [title bar of your own](../running/desktop.md#the-windows-size-and-a-title-bar-of-your-own) | desktop, not a Mac | put them in the page |
 | An `import()` whose path is worked out as the app runs, `import(path)` | both | write the path out: `import('./later')` |
 
 ## The device
@@ -125,8 +127,14 @@ The small ones first.
 - **Arabic, pairs of letters and `.otf` fonts.** Three things are missing: the order of a text that runs from right to left, the
   font's own rules for joining and for pairs (`GSUB`, `GPOS`), and `CFF` outlines. Try HarfBuzz in the host first, which may do all
   but the order. Weigh its size against reading the tables ourselves.
-- **Links that open the app, on the desktop.** They need an app that is installed, which `auwla desktop` is not. See "An app for the
-  desktop that others can install" below.
+- **Links that open the app, on the desktop.** They need an app that is installed, which `auwla desktop --release` makes now. The
+  installer has to tell the system of the app's own kind of address, `notes://alert/7` (`protocols` of electron-builder), and
+  `desktop/packed.js` gets the address as the app starts, or as `second-instance`. Windows and Macs open an `https://` address in
+  an app only with a store's or Apple's word for it.
+- **An installer that is signed, and updates.** electron-builder signs with a certificate that it finds in the environment, and its
+  updater asks a server for a newer file. Its fuses, which turn off `NODE_OPTIONS` and `--inspect` in an installed app, need a program
+  of Lynxtron's that has any: 0.0.34 and 0.0.35 have none.
+- **`app-region` in a `style`.** The page would have to write Lynx's name for it, `-x-app-region`, as it does for a few others.
 - **Recording sound.** What it needs is in the [plan of the native APIs](../../wiki7/native-apis.md#later).
 - **Pictures in a notification.** `PushReceiver` could load `image` before it shows one, with a short limit of time, and `icon` as the large
   one. Show it without at first, so that a slow picture never holds up the news.
@@ -148,7 +156,7 @@ The small ones first.
 - **`mix-blend-mode`, `perspective` and words with a gradient.** Whether Lynx has a name of its own for each. Its desktop and
   Android differ in the last one.
 - **`drawImage()` of a `<video>`.** Whether Android's player can give the frame that it shows.
-- **An app for the desktop that others can install.** How to pack Lynxtron with an app's bundle.
+- **The installer on a Mac and on Linux.** `auwla desktop --release` makes one there too, and nobody has opened it yet.
 - **An element that moves from one page to the next.** Both pages are there while they move (`lynx/pages/view-transition.ts`), and
   only `<Transition>` gives an element a name. A `view-transition-name` in a rule would have to reach the page, which then
   measures the element in both and moves the new one from the place of the old.

@@ -13,10 +13,15 @@ import { appName } from '../commands/run-app.ts';
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'links', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'android', 'ios']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'links', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'desktop', 'android', 'ios']);
+const DESKTOP_SIZES = ['width', 'height', 'minWidth', 'minHeight'] as const;
+const DESKTOP_SETTINGS = new Set([...DESKTOP_SIZES, 'titleBar']);
 const ANDROID_SETTINGS = new Set(['versionCode', 'permissions']);
 const IOS_SETTINGS = new Set(['team']);
 const SERVER_SETTINGS = new Set(['development', 'release']);
+
+/** The size of the page as its window opens on a computer, about a phone's. */
+const WINDOW_SIZE = { width: 480, height: 720 };
 
 /** The most a part of a version may be, so each has three digits of the version code to itself. */
 const LARGEST_VERSION_PART = 999;
@@ -30,6 +35,15 @@ export interface AppLink {
   readonly host: string;
   /** The page's path, as a route is written: `/alert/:id`, `/invite/*`. */
   readonly path: string;
+}
+
+/** The app's window on a computer. */
+export interface DesktopWindow {
+  readonly width: number;
+  readonly height: number;
+  readonly minWidth?: number;
+  readonly minHeight?: number;
+  readonly titleBar: 'system' | 'none';
 }
 
 /** `keepData` in `native.config.ts`. */
@@ -61,6 +75,7 @@ export interface NativeSettings {
   readonly keepData: KeepData;
   /** The native APIs the app does not want. */
   readonly leaveOut: readonly string[];
+  readonly desktop: DesktopWindow;
   /** The packages that may bring native code. */
   readonly plugins: readonly string[];
   /** The Android permissions the developer has allowed, without `android.permission.`. */
@@ -110,6 +125,11 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
       refuse(`there is no setting called "${name}". There are: ${[...SETTINGS].join(', ')}.`);
     }
   }
+  for (const name of Object.keys(config.desktop ?? {})) {
+    if (!DESKTOP_SETTINGS.has(name)) {
+      refuse(`there is no setting called "desktop.${name}". There are: ${[...DESKTOP_SETTINGS].join(', ')}.`);
+    }
+  }
   for (const name of Object.keys(config.android ?? {})) {
     if (!ANDROID_SETTINGS.has(name)) {
       refuse(`there is no setting called "android.${name}". There are: ${[...ANDROID_SETTINGS].join(', ')}.`);
@@ -144,6 +164,16 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
   const hasVersion = typeof keepData === 'object' && keepData !== null && Object.keys(keepData).join() === 'version' && Number.isInteger(keepData.version);
   if (typeof keepData !== 'boolean' && !hasVersion) {
     refuse('`keepData` must be true, false, or { version: 2 }, with a whole number.');
+  }
+
+  const { titleBar = 'system', ...sizes } = config.desktop ?? {};
+  for (const [name, size] of Object.entries(sizes)) {
+    if (!Number.isInteger(size) || size < 1) {
+      refuse(`\`desktop.${name}\` must be a whole number of pixels, such as 480.`);
+    }
+  }
+  if (titleBar !== 'system' && titleBar !== 'none') {
+    refuse("`desktop.titleBar` must be 'system', or 'none' for a page that draws its own.");
   }
 
   // One address is the release's.
@@ -207,6 +237,7 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     edgeToEdge,
     keepData,
     leaveOut,
+    desktop: { ...WINDOW_SIZE, ...sizes, titleBar },
     plugins,
     androidPermissions: [...new Set(androidPermissions.map((name) => name.replace(/^android\.permission\./, '')))],
     appleTeam,

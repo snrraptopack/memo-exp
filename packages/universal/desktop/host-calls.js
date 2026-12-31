@@ -16,6 +16,7 @@ import * as permissions from '../apis/permissions/desktop.js';
 import * as pictures from '../apis/pictures/desktop.js';
 import * as plugins from '../apis/plugins/desktop.js';
 import * as random from '../apis/random/desktop.js';
+import * as ownWindow from '../apis/window/desktop.js';
 
 /** The channels of `lynx/host/host-calls.ts` and `lynx/page.ts`. */
 const HOST_CALL = 'host-call';
@@ -35,7 +36,7 @@ const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'sms:']);
  *     state()    what a page must know of it as it starts, if anything
  *     closed()   if it has something to end with the window
  */
-const APIS = { clipboard, notification, permissions, files, locales, random, download, pictures, letters, plugins };
+const APIS = { clipboard, notification, permissions, files, locales, random, download, pictures, letters, window: ownWindow, plugins };
 
 /** The names of the APIs this host has, for the page's start data. */
 export const HOST_APIS = Object.keys(APIS);

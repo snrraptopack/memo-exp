@@ -75,6 +75,7 @@ An address such as `/api/notes` goes to [your app's server](../writing/data-and-
 | `window.pushManager` | [on Android](../features/notifications.md#from-your-server-while-the-app-is-closed) |
 | `<a download>` | [yes](../writing/html.md#let-a-person-keep-a-file) |
 | `window.open()`, `window.print()` | no; use [a link](../features/links-out.md) |
+| `window.minimize()`, `maximize()`, `restore()`, `close()` | on the desktop, for [a title bar of your own](../running/desktop.md#the-windows-size-and-a-title-bar-of-your-own) |
 
 What is not on this page or the ones above is not there. To be sure, ask as in a browser: `typeof Worker === 'undefined'`.
 

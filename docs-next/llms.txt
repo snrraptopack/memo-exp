@@ -67,6 +67,7 @@ Important for code generation:
 - [Links that open your app](native/links.md): `links: ['/alert/:id']` in `native.config.ts`, `public/.well-known/assetlinks.json` as `auwla android --release` prints it, Google Play's fingerprint, trying a link with `adb`.
 - [Your own native code (plugins)](native/plugins.md): `hostPlugin('name')` from `@auwla/universal/plugin`, `android/Name.java` or `.kt` with `@FromPage` methods, `desktop/Name.ts`, events, `libraries.txt`, permissions in `native.config.ts`.
 - [Web APIs, DOM and npm packages](native/web-apis-and-packages.md): the few unavailable Web APIs, DOM measurement & `ResizeObserver` nuances, npm packages and mobile performance tips.
+- [The desktop app](native/desktop.md): `desktop: { width, height, minWidth, minHeight, titleBar: 'none' }` in `native.config.ts`, menus in `<head>`, an own title bar with `app-region: drag`, `(display-mode: borderless)`, `(display-state: maximized)`, `window.minimize()`, `maximize()`, `restore()` and `close()`, and an installer with `auwla desktop --release`.
 - [Running and publishing](native/running-and-publishing.md): desktop windows and `<head>` menus, Android USB setup, `--watch` live reload, emulator, Lynx Explorer and Play Store signing.
 - [Configuration, CLI and troubleshooting](native/config-and-cli.md): `native.config.ts` (`defineNative`), native CLI flags, current limits and debugging.
 

@@ -3,7 +3,7 @@ import { expect, it } from 'bun:test';
 import { withFirstValues, withoutLayers } from '../src/css/css-cascade.ts';
 import { clipFor } from '../src/shared/clips.ts';
 import { forFingers, withSchemeOfPage } from '../src/css/css-queries.ts';
-import { cssContext, flatCss, toLynxCss } from '../src/css/lynx-css.ts';
+import { cssContext, flatCss, plainCss, toLynxCss } from '../src/css/lynx-css.ts';
 
 function told(css: string) {
   const context = cssContext([css]);
@@ -109,6 +109,12 @@ it('settles what is for a mouse or a finger as a phone app is built', () => {
   expect(forFingers('@media (hover:hover){.a:hover{top:0}}@media (min-width:9px){@media (pointer:coarse){.b{top:0}.c{top:0}}}@media (hover:none) and (width>9px){.d{top:0}}'))
     .toBe('@media (min-width:9px){.b{top:0}.c{top:0}}@media (hover:none) and (width>9px){.d{top:0}}');
   expect(forFingers('.a{top:0}')).toBe('.a{top:0}');
+  // No phone has a window with a title bar.
+  expect(forFingers('@media (display-mode:borderless),(display-mode:window-controls-overlay){.a{top:0}}@media (display-mode:standalone){.b{top:0}}')).toBe('@media (display-mode:standalone){.b{top:0}}');
+});
+
+it('has the handle of a window by its name in Lynx', () => {
+  expect(plainCss(['.a{app-region:drag}.b{-webkit-app-region:no-drag}'])).toEqual(['.a{-x-app-region:drag}.b{-x-app-region:no-drag}']);
 });
 
 it('says in other words what Lynx has in others', () => {

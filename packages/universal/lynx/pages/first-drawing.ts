@@ -11,6 +11,7 @@ import { isDestroyed } from '@lynx-js/lynx-runtime/mts';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { takeShot } from '../../elements/canvas/shots';
 import { flushPage } from '../tree/flush';
+import { pageSize } from '../window/host-news';
 
 /** The page's own, over Lynx's (`web-platform/frames.ts`). */
 declare function requestAnimationFrame(callback: (time: number) => void): number;
@@ -28,6 +29,28 @@ export function onFirstFrame(page: ElementRef, tell: () => void): void {
   __SetInlineStyles(dot, 'position: absolute; left: 0px; top: 0px; width: 1px; height: 1px;');
   __AppendElement(page, dot);
   flushPage();
+  onNextFrame(tell);
+}
+
+/** How many frames the page's size may take to change. After that the host has stopped waiting. */
+const MOST_FRAMES = 60;
+
+/**
+ * Main thread: the window has another size than `before`, or is about to. `tell` is called when a frame has begun with the page at
+ * that size, and with the styles for it.
+ */
+export function onOtherSize(before: { readonly width: number; readonly height: number }, tell: () => void, frames = MOST_FRAMES): void {
+  const now = pageSize();
+  // The host counts in whole pixels.
+  if (now !== undefined && (Math.abs(now.width - before.width) > 2 || Math.abs(now.height - before.height) > 2)) {
+    onNextFrame(tell);
+  } else if (frames > 0 && !isDestroyed()) {
+    requestAnimationFrame(() => onOtherSize(before, tell, frames - 1));
+  }
+}
+
+/** Once a frame has begun with what the page has now. */
+function onNextFrame(tell: () => void): void {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (!isDestroyed()) {
       tell();

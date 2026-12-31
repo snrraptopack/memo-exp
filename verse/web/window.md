@@ -43,7 +43,8 @@ export function Layout() {
 ```
 
 It knows `min-width`, `max-width`, `min-height`, `max-height`, `(width >= 600px)`, `orientation` and `prefers-color-scheme`, joined with
-`and`. For any other question, `matches` is false.
+`and`, and for [a title bar of your own](../../docs-next/native/desktop.md#your-own-title-bar) `display-mode` and `display-state`. For
+any other question, `matches` is false.
 
 For each new size, listen for `resize`:
 

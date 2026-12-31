@@ -88,7 +88,7 @@ function readArguments() {
         target: { type: 'string' }, prod: { type: 'boolean' }, 'skip-build': { type: 'boolean' },
         // `auwla phone`: the PC's address the phone reaches, and logging its network.
         ip: { type: 'string' }, 'log-network': { type: 'boolean' },
-        // `auwla android`, `auwla ios` and `auwla desktop`: the app's deployed server. `auwla android`: a build for a store.
+        // `auwla android`, `auwla ios` and `auwla desktop`: the app's deployed server. The first and the last: one for other people.
         server: { type: 'string' }, release: { type: 'boolean' },
         // `auwla android` too: show each change on the phone as it is saved.
         watch: { type: 'boolean' },
@@ -153,8 +153,8 @@ async function main(): Promise<void> {
   if (values.server !== undefined && command !== 'android' && command !== 'ios' && command !== 'desktop') {
     throw new UsageError('auwla: --server is only valid with `auwla android`, `auwla ios` and `auwla desktop`');
   }
-  if (values.release && command !== 'android') {
-    throw new UsageError('auwla: --release is only valid with `auwla android`');
+  if (values.release && command !== 'android' && command !== 'desktop') {
+    throw new UsageError('auwla: --release is only valid with `auwla android` and `auwla desktop`');
   }
   if (values.watch && (command !== 'android' || values.release)) {
     throw new UsageError('auwla: --watch is only valid with `auwla android`, and not with --release');
@@ -224,6 +224,7 @@ async function main(): Promise<void> {
       process.exitCode = await nativeCommand(() => commands.runDesktop({
         ...options,
         ...(values.server === undefined ? {} : { serverURL: values.server }),
+        release: values.release === true,
       }));
     } else if (command === 'ios') {
       process.exitCode = await nativeCommand(() => commands.runIos({

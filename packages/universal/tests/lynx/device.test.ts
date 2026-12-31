@@ -92,6 +92,20 @@ it('answers whether the person turned animations off, and says when that turns',
   expect(turns).toEqual([true, false]);
 });
 
+it("answers how the app's window is on a computer, for a title bar of its own, and says when that turns", () => {
+  expect([matchMedia('(display-mode: standalone)').matches, matchMedia('(display-mode: borderless)').matches]).toEqual([true, false]);
+  const large = matchMedia('(display-state: maximized)');
+  const turns: boolean[] = [];
+  large.addEventListener('change', (event) => turns.push(event.matches));
+  updateDevice({ displayMode: 'borderless', displayState: 'maximized' });
+  expect([matchMedia('(display-mode: borderless)').matches, large.matches]).toEqual([true, true]);
+  // A host says all but this again as the network goes.
+  updateDevice({ ...USUAL, online: false });
+  expect(large.matches).toBe(true);
+  updateDevice({ ...USUAL, displayMode: 'standalone', displayState: 'normal' });
+  expect(turns).toEqual([true, false]);
+});
+
 it("answers for the page's size, and says when an answer turns", () => {
   setPageSize(400, 800);
   const wide = matchMedia('screen and (min-width: 600px) and (orientation: landscape)');

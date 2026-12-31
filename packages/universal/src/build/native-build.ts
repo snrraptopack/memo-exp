@@ -30,12 +30,13 @@ import { createApplication, fileSystemHost, importCandidates, type Application, 
 import { asOnDisk } from './disk-path.ts';
 import { HAS_WORDS_IN_DRAWINGS } from '../shared/drawings.ts';
 import { PLAIN_TAGS } from '../shared/html-tags.ts';
-import { INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
+import { GROUND_VARIABLE, INHERITED, RENEWAL_PROPERTY } from '../shared/lynx-names.ts';
 import { SUMS } from '../shared/sums.ts';
 import type { CssNotes } from '../css/css-notes.ts';
 import { laysTiles } from '../css/css-effects.ts';
 import { animatesByVariable, type CssContext } from '../css/css-context.ts';
 import { easeBetweenSteps } from '../css/css-easings.ts';
+import { titleBarAsVariables } from '../css/css-insets.ts';
 import { forFingers, withSchemeOfPage } from '../css/css-queries.ts';
 import { movesTogether } from '../css/css-moves.ts';
 import { smoothShadows } from '../css/css-shadows.ts';
@@ -447,8 +448,18 @@ export interface CompiledApp {
   readonly fingerprint: string;
 }
 
-/** The module with the web fonts of the app (`google-fonts.ts`), if the host does not have those apart, and what goes with them. */
-const FONTS_MODULE = 'web-fonts.css';
+/**
+ * The module with what the page has before the app's own styles: the web fonts of the app (`google-fonts.ts`), if the host does not
+ * have those apart, and the first styles of the page.
+ */
+const FIRST_STYLES = 'first-styles.css';
+
+/**
+ * The app's `background` under all of the page, which a window of the desktop needs. A phone's window has that color itself, and
+ * the page lies on it. Lynx's desktop engine paints white first, and once the window grew it paints only what a box is in.
+ * The page knows the color (`lynx/layout/safe-area.ts`), and any that the app gives `body` wins over this.
+ */
+const DESKTOP_GROUND = `page{background-color:var(${GROUND_VARIABLE},transparent)}`;
 
 /**
  * The weight of letters that no style gives one. A font with all weights begins at one of its own, which is a light one
@@ -623,7 +634,7 @@ export function compiledApp(
   const families = new Set(fonts.map(({ family }) => family));
   // On a phone nothing hovers. Only the desktop has its fonts beside the bundle, and its engine can't be told of the dark look.
   const isDesktop = fontsGo === 'beside';
-  const plain = plainCss(written.map(({ css }) => withoutFaces(css, families))).map(isDesktop ? withSchemeOfPage : forFingers);
+  const plain = plainCss(written.map(({ css }) => withoutFaces(css, families))).map((css) => (isDesktop ? withSchemeOfPage(titleBarAsVariables(css)) : forFingers(titleBarAsVariables(css))));
   const scale = scaleOf(plain);
   const moved = easeBetweenSteps(movesTogether(withLastSteps(withoutLayers(plain, scale)), modules), modules);
   const together = isDesktop ? smoothShadows(moved) : moved;
@@ -643,8 +654,12 @@ export function compiledApp(
   if (pictures.length > 0) {
     files.set(PUBLIC_MODULE, publicFilesModule(pictures, root, packageFile('lynx/tree/media-address.ts')));
   }
-  if (fonts.length > 0) {
-    files.set(FONTS_MODULE, `${fontsGo === 'apart' ? '' : fontStyles(fonts)}\n${firstWeights(axes)}\n`);
+  if (fonts.length > 0 || isDesktop) {
+    files.set(FIRST_STYLES, [
+      ...(isDesktop ? [DESKTOP_GROUND] : []),
+      ...(fonts.length === 0 ? [] : [...(fontsGo === 'apart' ? [] : [fontStyles(fonts)]), firstWeights(axes)]),
+      '',
+    ].join('\n'));
   }
 
   // Those made by a call, written as the templates have them, so that both are found alike.
@@ -694,7 +709,7 @@ export function pageOf({ files, router, preparesPages, styles, picksFiles, reads
     locales: join(work, LOCALES_MODULE),
     styles,
     picksFiles,
-    ...(files.has(FONTS_MODULE) ? { fonts: join(work, FONTS_MODULE) } : {}),
+    ...(files.has(FIRST_STYLES) ? { firstStyles: join(work, FIRST_STYLES) } : {}),
     ...(files.has(PUBLIC_MODULE) ? { publicFiles: join(work, PUBLIC_MODULE) } : {}),
     browserParts,
     ...(network && readsData && options.keepData !== false ? { dataVersion: typeof options.keepData === 'object' ? options.keepData.version : 1 } : {}),
@@ -807,8 +822,8 @@ interface PageEntry {
   readonly styles: CssNotes;
   /** Whether it has an `<input type="file">`. */
   readonly picksFiles: boolean;
-  /** The module with its web fonts, as a file, if it has any. */
-  readonly fonts?: string;
+  /** The module with the styles before its own, as a file, if it needs any. */
+  readonly firstStyles?: string;
   /** The module with the pictures of `public/`, as a file, if the page has to bring any. */
   readonly publicFiles?: string;
   /** The files that bring what it uses of the browser (`BROWSER_PARTS`). */
@@ -837,8 +852,8 @@ function pageEntry(entry: PageEntry): string {
     // What a browser has for each tag, before the app's own styles, which win over these.
     `import ${ours('lynx/styles/html.css')};`,
   ];
-  if (entry.fonts !== undefined) {
-    lines.push(`import ${JSON.stringify(entry.fonts.replaceAll('\\', '/'))};`);
+  if (entry.firstStyles !== undefined) {
+    lines.push(`import ${JSON.stringify(entry.firstStyles.replaceAll('\\', '/'))};`);
   }
   if (entry.publicFiles !== undefined) {
     lines.push(`import ${JSON.stringify(entry.publicFiles.replaceAll('\\', '/'))};`);

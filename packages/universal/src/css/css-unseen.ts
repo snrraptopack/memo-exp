@@ -46,7 +46,7 @@ interface Said {
 /** Styles of what a person does, of paper, of how fast a browser draws, and of what no native page has: a scroll bar, a selection. */
 const SAYS_NOTHING = new RegExp(`^(?:-.*|${[
   'user-select', 'will-change', 'contain(?:-.*)?', 'content-visibility', 'backface-visibility', 'color-scheme', 'cursor', 'pointer-events',
-  'touch-action', 'scroll-behavior', 'scroll-(?:margin|padding).*', 'scroll-snap-stop', 'scrollbar-.*', 'overscroll-behavior.*', 'overflow-anchor',
+  'touch-action', 'app-region', 'scroll-behavior', 'scroll-(?:margin|padding).*', 'scroll-snap-stop', 'scrollbar-.*', 'overscroll-behavior.*', 'overflow-anchor',
   'overflow-wrap', 'word-wrap', 'line-break', 'text-rendering', 'text-size-adjust', 'font-(?:kerning|synthesis.*|smooth)', 'unicode-bidi',
   '(?:print-|forced-)?color-adjust', 'page', '(?:page-)?break-.*', 'orphans', 'widows', 'speak.*', 'image-orientation', 'view-transition-.*',
   'isolation', 'appearance', 'text-decoration-skip.*', 'mask-type', 'ime-mode', 'behavior', 'src', 'resize', 'font-smoothing',

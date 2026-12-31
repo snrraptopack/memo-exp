@@ -52,6 +52,7 @@ export default defineNative({
 | `leaveOut` | `readonly string[]` | auto-detected | Native API names to strip even if referenced by a dependency (`clipboard`, `share`, `vibrate`, `location`, `location-hidden`, `notification`, `permissions`, `files`, `unlock`, `locales`, `random`, `download`, `pictures`, `letters`, `contacts`, `wakelock`, `battery`) |
 | `plugins` | `readonly string[]` | `[]` | npm packages that may bring [native code of their own](./plugins.md). Plugins in your app's own folder need no line |
 | `reasons` | `{ location?: string; notification?: string; files?: string; unlock?: string; [plugin: string]: string }` | none | Why the app asks, in a sentence the person reads. Android shows it before asking again someone who said no. An iPhone shows it [with the question](./running-and-publishing.md#say-why-the-app-asks): `files` for the camera and `unlock` for Face ID are only for an iPhone, and `notification` only for Android. For a [plugin](./plugins.md#when-the-person-says-no), under its name |
+| `desktop` | `{ width?: number; height?: number; minWidth?: number; minHeight?: number; titleBar?: 'system' \| 'none' }` | `{ width: 480, height: 720, titleBar: 'system' }` | [The window on a computer](./desktop.md#the-size-of-the-window): the size of its page as it opens, the smallest it can be made, and whether your page [draws its own title bar](./desktop.md#your-own-title-bar) |
 | `android.permissions` | `readonly string[]` | `[]` | Android permissions your [plugins](./plugins.md#permissions) may have that people are asked for, such as `['READ_CONTACTS']`, and `'FOREGROUND_SERVICE_LOCATION'` for [the location while the screen is off](./device-apis.md#while-the-screen-is-off). The build stops at one that is missing here |
 | `android.versionCode` | `number` | derived from `version` | Integer version code for Google Play (`1.4.0` → `1004000`) |
 | `ios.team` | `string` | none | The Team ID of your Apple developer account, such as `'A1B2C3D4E5'`, with which Xcode signs the app for a real iPhone. The simulator needs none |
@@ -67,6 +68,7 @@ All commands run `auwla build` first and automatically start your app's local se
 | Command | Purpose |
 | --- | --- |
 | `npx auwla desktop` | Build and open the app in a Lynxtron desktop window |
+| `npx auwla desktop --release` | Build [an installer for other people](./desktop.md#give-the-app-to-other-people), for the system you run it on, in `dist/` |
 | `npx auwla android` | Build the Android APK, install it on a USB phone or emulator, and launch it |
 | `npx auwla android --watch` | Install once, then push live updates to the phone on every file save |
 | `npx auwla android --release` | Build signed release `dist/<name>-release.apk` and `dist/<name>.aab` |
@@ -79,7 +81,7 @@ All commands run `auwla build` first and automatically start your app's local se
 | Flag | Commands | Description |
 | --- | --- | --- |
 | `--watch` | `android` | Watch source files and live-update the connected phone/emulator |
-| `--release` | `android` | Build a signed production APK and Play Store AAB |
+| `--release` | `android`, `desktop` | Build what other people install: a signed APK and Play Store AAB, or an installer for a computer |
 | `--server <url>` | `desktop`, `android`, `ios` | Point the native app at a remote server instead of starting a local one |
 | `--port <number>` | `desktop`, `android`, `ios`, `phone` | Port for the local server (default `3001`) |
 | `--ip <address>` | `phone` | Network interface IP shown in the QR code when your PC has multiple addresses |
@@ -94,7 +96,7 @@ Most of the web platform already works natively. This short table covers the **f
 
 | Area | Current limitation | Workaround |
 | --- | --- | --- |
-| Platforms | `auwla ios` opens the app in a simulator, with no App Store release yet; desktop window is dev-only (no standalone installer) | Ship the web app for iOS and desktop users today |
+| Platforms | `auwla ios` opens the app in a simulator, with no App Store release yet; a desktop app isn't signed and doesn't update itself, and [its installer](./desktop.md#give-the-app-to-other-people) has been tried on Windows only | Ship the web app for iOS users today |
 | Dynamic imports | Computed `import(variablePath)` fails to bundle | Use literal paths: `import('./feature')` |
 | Device APIs | No file sharing yet; no [links that open the app](./links.md) and no [news from your server](./push.md) on desktop | Text/URL `navigator.share` on Android; local `Notification` while running on desktop |
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |

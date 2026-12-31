@@ -3,6 +3,7 @@
  *
  * - **With a browser's prefix.** `-webkit-text-stroke` is all that browsers know that style by, and Lynx has it as
  *   `text-stroke`. Others an app writes both ways, `-webkit-mask-image` before `mask-image`.
+ * - **`app-region: drag`**, by which a person moves the window: `-x-app-region`.
  * - **`isolation: isolate`** keeps a `z-index` within a box. Here `z-index: 0` does that.
  */
 import { walk, type CssNode, type List } from 'css-tree';
@@ -44,6 +45,10 @@ function withoutPrefixes(declarations: List<CssNode>, said: ReadonlySet<string>)
     }
     if (isFilled && node.property === 'color') {
       declarations.remove(item);
+      return;
+    }
+    if (plainName(node.property) === 'app-region') {
+      node.property = '-x-app-region';
       return;
     }
     if (!node.property.startsWith('-webkit-')) {

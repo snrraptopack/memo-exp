@@ -25,6 +25,7 @@ the clipboard, so an app checks (`'share' in navigator`) before it shows a butto
 | Screen edges | `env(safe-area-inset-top)` |
 | Scrolling and focus | a `ref`: `scrollTo()`, `focus()`, `blur()` |
 | The desktop's title and menus | `<head>` |
+| The desktop's window, from a [title bar of the page's own](lynx.md#a-title-bar-of-the-pages-own) | `window.minimize()`, `maximize()`, `restore()`, `close()` |
 | Copy and paste | `navigator.clipboard.writeText()`, `readText()` |
 | Share, on a phone | `navigator.share({ title, text, url })` |
 | Vibration, on a phone | `navigator.vibrate(10)` |

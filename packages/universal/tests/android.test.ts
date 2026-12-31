@@ -10,7 +10,8 @@ import { createKey, findKey, keyEnvironment } from '../src/android/android-key.t
 import { fingerprintOf, linkAdvice } from '../src/android/app-links.ts';
 import { neededPermissions } from '../src/build/native-apis.ts';
 import { applicationId } from '../src/commands/phone-app.ts';
-import { checkRelease, connectedPhones, openCommands, toolsURL, writeProject } from '../src/android/android.ts';
+import { connectedPhones, openCommands, toolsURL, writeProject } from '../src/android/android.ts';
+import { checkRelease } from '../src/commands/release.ts';
 import type { NativeConfig } from '../src/config.ts';
 import { findJava, javaVersion } from '../src/android/java.ts';
 import { NATIVE_APIS } from '../apis/index.ts';

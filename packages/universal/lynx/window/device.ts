@@ -16,6 +16,13 @@ export interface DeviceState {
   readonly reducedMotion: boolean;
   /** The languages the person reads, the preferred one first: `['en-GH', 'ak']`. */
   readonly languages: readonly string[];
+  /**
+   * What the window has in place of the system's title bar: nothing (`borderless`), or the system's buttons over the page, as a Mac
+   * does (`window-controls-overlay`). `standalone` with the usual bar, and on a phone. The names are the web's, for `(display-mode: …)`.
+   */
+  readonly displayMode?: 'standalone' | 'borderless' | 'window-controls-overlay';
+  /** How large the window is made, for `(display-state: …)`. */
+  readonly displayState?: 'normal' | 'maximized' | 'minimized' | 'fullscreen';
 }
 
 /** Until the host says otherwise, and on a host that says nothing, such as Lynx Explorer. */
@@ -33,6 +40,8 @@ export function setDevice(state: Partial<DeviceState>): void {
     dark: state.dark ?? device.dark,
     reducedMotion: state.reducedMotion ?? device.reducedMotion,
     languages: state.languages === undefined || state.languages.length === 0 ? device.languages : state.languages,
+    displayMode: state.displayMode ?? device.displayMode ?? 'standalone',
+    displayState: state.displayState ?? device.displayState ?? 'normal',
   };
 }
 

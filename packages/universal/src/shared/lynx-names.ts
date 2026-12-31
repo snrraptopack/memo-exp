@@ -23,6 +23,12 @@ export const SCOPE_CLASS_PREFIX = 'aw-s-';
 /** The variable with the color of the words, where an app draws something else in it (`css-companions.ts`). */
 export const COLOR_VARIABLE = '--aw-color';
 
+/** The variable with the color under a desktop's page: the app's `background`. */
+export const GROUND_VARIABLE = '--aw-ground';
+
+/** The first part of the variables for `env(titlebar-area-x)` and the three others. */
+export const TITLE_BAR_VARIABLE = '--aw-titlebar-area';
+
 /** The properties that an element takes from around it, as CSS has it. */
 export const INHERITED = [
   'color',

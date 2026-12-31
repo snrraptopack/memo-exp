@@ -57,7 +57,7 @@
 // Auwla's router makes a `URL` as it loads. Imports run in the order they are written.
 import { installNetworkStubs, setServer } from './web-platform';
 import {
-  isTyping, noteTitle, onDocumentTitle, pageSize, setPageSize, startDevice, updateDevice, watchScheme, type DeviceState,
+  deviceNow, isTyping, noteTitle, onDocumentTitle, pageSize, setPageSize, startDevice, updateDevice, watchScheme, type DeviceState,
 } from './window';
 import { isDestroyed, onDestroy, onMessage, onRenderPage, onUpdateData, sendMessage } from '@lynx-js/lynx-runtime/mts';
 import type { HeadMenu } from '@auwla/runtime/client';
@@ -71,7 +71,7 @@ import type { pageNetwork } from './network/main-thread';
 import { COOKIES, COOKIE_WRITE, type CookiesNow, type passCookies, type startCookies } from './saved/document-cookie';
 import type { keepData, KeptApp } from './saved/keep-data';
 import type { NativeRouter, PageHistory, startRouter } from './pages/router';
-import { framesPainted, onFirstFrame } from './pages/first-drawing';
+import { framesPainted, onFirstFrame, onOtherSize } from './pages/first-drawing';
 import type { prepareFirstPage } from './pages/first-page';
 import { ResizeObserver } from './window/observers/resize-observer';
 import { defineMissing } from './web-platform/define';
@@ -90,7 +90,7 @@ import { documentElement } from './window/html-element';
 import { openPage } from './window/location';
 import { liveStyles } from './styles/live-hook';
 import { setStyleNotes, stylesDiffer, type StyleNotes } from './styles/style-notes';
-import { setSafeArea, type SafeArea } from './layout/safe-area';
+import { setOfWindow, setSafeArea, type SafeArea } from './layout/safe-area';
 import { recheckSticky } from './layout/sticky';
 import { windowStylesChanged } from './styles/surroundings';
 import { startTouchNotes } from './tree/touch-notes';
@@ -124,7 +124,7 @@ const HOST_CALL = 'host-call';
 const HOST_ANSWER = 'host-answer';
 const HOST_EVENT = 'host-event';
 
-/** The message telling a desktop window that the app is on the screen (`desktop/first-look.js`). */
+/** The message telling a desktop window that the app is on the screen (`desktop/first-look.js`), or is there at a new size (`turn`). */
 const PAGE_DRAWN = 'page-drawn';
 
 /** The message asking the host to open a link outside the app (`open-link.ts`). */
@@ -219,6 +219,11 @@ interface HostRequest {
   readonly safeArea?: SafeArea;
   /** The network, the look the person prefers, or the app's place in front, has changed. */
   readonly device?: DeviceState;
+  /**
+   * The window, whose page had the size `before`, has another one and isn't seen: say when the page is drawn for it
+   * (`desktop/new-size.js`). The number goes with the answer.
+   */
+  readonly newSize?: { readonly before: { readonly width: number; readonly height: number }; readonly turn: number };
 }
 
 /** What the host puts in the page's start data (`loadFile`'s `data`, `desktop.js`). */
@@ -243,6 +248,10 @@ interface StartData {
   readonly tellsDrawn?: boolean;
   /** What the phone draws over at each edge of the page (`safe-area.ts`). None when not given. */
   readonly safeArea?: SafeArea;
+  /** The app's `background`, for the light look and the dark one, from a host whose window doesn't show it under the page: the desktop's. */
+  readonly ground?: { readonly light: string; readonly dark: string };
+  /** The room of the window's own buttons over the page, where it draws the title bar itself: a Mac's. */
+  readonly windowButtons?: { readonly width: number; readonly height: number };
   /** The window's size, in CSS pixels, for a host whose Lynx does not tell (`SystemInfo`): the desktop's. */
   readonly size?: { readonly width: number; readonly height: number };
   /** The names of the APIs the host has (`apis/`). */
@@ -331,9 +340,15 @@ export function renderPage(app: NativeApp): void {
         sendMessage(THEME_COLOR, { color });
       }
     };
+    const showGround = () => {
+      if (data.ground !== undefined) {
+        setOfWindow(page, data.ground[colors.scheme ?? (deviceNow().dark ? 'dark' : 'light')], data.windowButtons);
+      }
+    };
     watchScheme((scheme) => {
       colors.scheme = scheme;
       tellColor();
+      showGround();
     });
     const tellTitle = (title: string | null) => {
       // Unmounting while the host closes takes the <head> away too; there is no window to tell.
@@ -392,6 +407,7 @@ export function renderPage(app: NativeApp): void {
     }
     // The classes of the page itself are by those notes and by that size: `:root:not([data-theme="light"])`, `@media (hover: hover)`.
     documentElement.show();
+    showGround();
     // Before the app mounts, so its first layout already keeps clear of the phone's bars.
     if (data.safeArea !== undefined) {
       setSafeArea(page, data.safeArea);
@@ -459,7 +475,14 @@ export function renderPage(app: NativeApp): void {
       }
     }, {});
 
+    let sizeTurn = 0;
     const stopRequests = onUpdateData<HostRequest>((request) => {
+      if (request.newSize !== undefined && request.newSize.turn !== sizeTurn) {
+        const { before, turn } = request.newSize;
+        sizeTurn = turn;
+        onOtherSize(before, () => sendMessage(PAGE_DRAWN, { turn }));
+      }
+
       if (request.menuSelect !== undefined) {
         mounted?.selectMenuItem(request.menuSelect.id);
       }
@@ -522,8 +545,8 @@ export function runBackground(name: string, options: BackgroundOptions = {}): vo
       send?.(channel, message);
     });
   }
-  page.onMessage(PAGE_DRAWN, () => {
-    void framesPainted().then(() => send?.(PAGE_DRAWN, {}));
+  page.onMessage(PAGE_DRAWN, (message) => {
+    void framesPainted().then(() => send?.(PAGE_DRAWN, message));
   });
 
   options.network?.(page);

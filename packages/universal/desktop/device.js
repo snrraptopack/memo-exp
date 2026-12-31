@@ -6,6 +6,8 @@
  * Lynxtron has no way to tell its engine of the dark look. So a build for the desktop has the style
  * sheets' `@media (prefers-color-scheme: dark)` ask the page, which knows it from here
  * (`withSchemeOfPage`, `src/css/css-queries.ts`).
+ *
+ * And how the window is, for an app that draws its own title bar: `(display-mode: borderless)`, `(display-state: maximized)`.
  */
 import { execFile } from 'node:child_process';
 import { networkInterfaces } from 'node:os';
@@ -17,17 +19,19 @@ const NETWORK_CHECK = 3000;
 const DARK_CHECK = 60_000;
 
 /**
- * Follow `window`, calling `changed` with the new state whenever something in it changes, until the
+ * Follow `window`, whose title bar is as `displayMode` says, calling `changed` with the new state whenever something in it changes, until the
  * window closes. `now()` gives the state, and `ready` is there once it says whether the PC is dark: the
  * page needs that for what it draws first.
  */
-export function followDevice(window, changed) {
+export function followDevice(window, changed, displayMode = 'standalone') {
   let state = {
     online: hasNetwork(),
     visible: true,
     dark: false,
     reducedMotion: false,
     languages: [Intl.DateTimeFormat().resolvedOptions().locale],
+    displayMode,
+    displayState: 'normal',
   };
 
   const change = (part) => {
@@ -44,6 +48,11 @@ export function followDevice(window, changed) {
   window.on('hide', () => change({ visible: false }));
   window.on('restore', () => change({ visible: true }));
   window.on('show', () => change({ visible: true }));
+
+  // `resize` too: Lynxtron says nothing else as a window without a frame gets its old size back.
+  for (const event of ['maximize', 'unmaximize', 'minimize', 'restore', 'resize', 'enter-full-screen', 'leave-full-screen']) {
+    window.on(event, () => change({ displayState: stateOfWindow(window) }));
+  }
 
   // They are turned in the PC's settings, so whoever did that comes back to this window.
   const askMotion = async () => change({ reducedMotion: await isSet(MOTION_SETTINGS, state.reducedMotion) });
@@ -62,6 +71,10 @@ export function followDevice(window, changed) {
   window.once('closed', () => timers.forEach((timer) => clearInterval(timer)));
 
   return { now: () => state, ready };
+}
+
+function stateOfWindow(window) {
+  return window.isMinimized() ? 'minimized' : window.isFullScreen() ? 'fullscreen' : window.isMaximized() ? 'maximized' : 'normal';
 }
 
 /** Where each system keeps whether animations are off, and how its answer says so (`isSet`). Lynxtron does not tell. */

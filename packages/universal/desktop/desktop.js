@@ -1,10 +1,11 @@
 /**
  * `auwla desktop`'s window, in Lynxtron's main process: one app's Lynx bundle in a desktop window.
  *
- *     lynxtron desktop/desktop.js --bundle dist/native/app.bundle --name my-app [--title "My App"]
+ *     lynxtron desktop/desktop.js --bundle dist/native/app.bundle --name my-app
  *                               [--server http://localhost:3000] [--data-dir <folder>]
- *                               [--width 480] [--height 720] [--background #ffffff]
- *                               [--dark-background #18181b] [--report <file>]
+ *                               [--window '{"title":"My App","width":480}'] [--report <file>]
+ *
+ * `--window` has what the app's `native.config.ts` says of its window (`src/desktop/window-settings.ts`), as JSON.
  *
  * The command line (`src/cli.ts`) builds the app and starts its server first, then runs this with
  * Lynxtron. The host's work, the window's title and menus, saved values and the network, is
@@ -16,8 +17,7 @@ import { hostApp } from './app-host.js';
 import { openReport, reportMistakes, reportWindow } from './report.js';
 
 /** The window's size when the command line gives none. */
-const DEFAULT_WIDTH = 480;
-const DEFAULT_HEIGHT = 720;
+const DEFAULT_SIZE = { width: 480, height: 720 };
 
 function argumentAfter(flag) {
   const index = process.argv.indexOf(flag);
@@ -54,15 +54,11 @@ app.whenReady().then(async () => {
   const host = hostApp({
     name: argumentAfter('--name') ?? 'app',
     bundle,
-    // Shown until the app's `<head>` sets a title of its own.
-    title: argumentAfter('--title'),
     server: argumentAfter('--server'),
     // Saved values stay with the app's own data, as a desktop app keeps them, unless given a folder.
     dataFolder: argumentAfter('--data-dir') ?? app.getPath('userData'),
-    width: Number(argumentAfter('--width') ?? DEFAULT_WIDTH),
-    height: Number(argumentAfter('--height') ?? DEFAULT_HEIGHT),
-    background: argumentAfter('--background'),
-    darkBackground: argumentAfter('--dark-background'),
+    ...DEFAULT_SIZE,
+    ...JSON.parse(argumentAfter('--window') ?? '{}'),
     fail,
     ...(argumentAfter('--report') === undefined ? {} : { report }),
   });

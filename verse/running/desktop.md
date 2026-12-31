@@ -28,6 +28,29 @@ They go in a `<head>`, beside each other:
 - `CmdOrCtrl` is Ctrl on Windows and Linux.
 - A browser and a phone show no menus, so give people another way to do the same.
 
+## The window's size, and a title bar of your own
+
+```ts
+// native.config.ts
+export default defineNative({
+  name: 'Tasks',
+  desktop: { width: 1000, height: 700, minWidth: 400, titleBar: 'none' },
+});
+```
+
+With `titleBar: 'none'` the system draws no bar, and your page starts at the window's upper edge. [Your own title
+bar](../../docs-next/native/desktop.md#your-own-title-bar) shows how to draw one, step by step.
+
+## Give it to other people
+
+```bash
+npm install -D electron-builder
+npx auwla desktop --release
+```
+
+It makes one file in `dist/` that installs the app: an `.exe` on Windows, a `.dmg` on a Mac, an `.AppImage` on Linux. Only the one for Windows
+has been tried. [What to set first, and the warning that people see](../../docs-next/native/desktop.md#give-the-app-to-other-people).
+
 ## When something goes wrong
 
 Each run writes `.auwla/desktop-report.txt` in your app's folder: the pages you opened, what you clicked, mistakes in your code, what Lynx
@@ -38,4 +61,5 @@ keep it.
 
 ## Not yet
 
-- Making an app that others can install. For now the window is for you, while you work.
+- An installer that is signed, so that Windows and a Mac don't warn of it.
+- An app that looks for updates by itself.

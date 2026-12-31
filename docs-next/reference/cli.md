@@ -17,7 +17,7 @@ auwla [command] [--config path] [--root path] [--port number]
 | `build` | Builds the app into `dist/`: the browser files, plus the server if there is one (and `dist/native/app.bundle` when `universal: true`) |
 | `types` | Writes the generated type files into `.auwla/` without building |
 | `package` | Packages an Auwla library for publishing. See [Publishing packages](../packages.md) |
-| `desktop` | Builds and opens the native app in a desktop window. See [Running & publishing](../native/running-and-publishing.md) |
+| `desktop` | Builds and opens the native app in a desktop window; with `--release`, makes an installer for other people. See [The desktop app](../native/desktop.md) |
 | `android` | Builds, installs, and launches the Android app (`--watch`, `--release`, `--server`, `--log-network`). See [Native CLI](../native/config-and-cli.md#native-cli-commands) |
 | `phone` | Serves the native bundle over Wi-Fi with a QR code for Lynx Explorer (`--ip`, `--log-network`). See [Lynx Explorer](../native/running-and-publishing.md#quick-phone-preview-with-lynx-explorer-npx-auwla-phone) |
 | `push-keys` | Prints a new pair of keys for `sendPush`. See [News from your server](../native/push.md#step-1-make-your-keys) |

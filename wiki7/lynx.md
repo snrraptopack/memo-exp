@@ -124,7 +124,7 @@ starts the built server the way `auwla start` does when the app has one:
 
 | Command | What it does |
 | --- | --- |
-| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port), or on a deployed one with `--server <url>`. Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). |
+| `auwla desktop` | Opens the app in a Lynxtron desktop window, on its server at `http://localhost:3001` (`--port` changes the port), or on a deployed one with `--server <url>`. Needs `@lynx-js/lynxtron` in the project, as a development dependency. Lynxtron sets up its desktop runtime when it is installed, or on its first run where the package manager skipped its install script (Bun does by default). `--release` makes [an installer](#an-app-that-people-install). |
 | `auwla phone` | Builds the bundle again with the server's address in it, serves it on port 3000 and shows a QR code for Lynx Explorer ([phone](#try-an-app-in-lynx-explorer)). `--ip` picks the PC's address; `--log-network` logs the phone's requests. |
 | `auwla android` | Builds the app as an Android app of its own (an APK), and installs and opens it on the phone connected by USB ([Android app](#the-android-app)). `--watch` shows each change there as it is saved ([how](#show-each-change-as-it-is-saved)); `--server <url>` names a deployed server; `--release` builds it signed for a store ([release](#release-the-android-app)); `--log-network` logs the phone's requests. |
 
@@ -157,6 +157,7 @@ export default defineNative({
 | `server` | Where the app's server is deployed. A release uses it; `auwla desktop`, `phone` and `android` use the one they start on the PC. `{ development, release }` names one for each (`onDevelopmentServer` in [run-app.ts](../packages/universal/src/commands/run-app.ts)). |
 | `background` | The color behind the page: while the app opens, and behind the phone's bars. |
 | `edgeToEdge` | Whether the page also fills the space under the phone's bars ([phone's bars](#the-phones-bars-and-keyboard)). |
+| `desktop` | The window on a computer: its size, the smallest it can be, and whether the page draws [its own title bar](#a-title-bar-of-the-pages-own). |
 
 The file and every setting are optional until a release. A misspelled or impossible setting stops
 the command with a message. What it holds ends up in the app, where anyone can read it, so it is no
@@ -1188,7 +1189,7 @@ build picks it: upright, nearest to 400, with the Latin letters. Real bold and i
 
 Where the fonts go is the host's (`FontPlace`, `native-build.ts`):
 
-- **On the desktop**, files in `fonts/` beside the bundle (`beside`). The module `web-fonts.css` names them with `@font-face`, and Lynxtron
+- **On the desktop**, files in `fonts/` beside the bundle (`beside`). The module `first-styles.css` names them with `@font-face`, and Lynxtron
   looks for an address without a host in the bundle's folder. A canvas takes its letters from the same files. Dabi's bundle is 777 KB
   so, with a font of 408 KB beside it, and was 1.3 MB with the font as text in it. It starts as fast either way.
 - **In Lynx Explorer** (`auwla phone`), inside the bundle as `data:` addresses (`inside`), as it is given nothing else.
@@ -1825,6 +1826,51 @@ page asks for a picture of a dot of 1 px, and the answer means that the page is 
 
 A page that takes longer than 1.5 s, as while a server is slow, no longer keeps its window: that comes with the color of `background` in
 `native.config.ts`.
+
+**The app's `background` lies under the whole page.** Lynx's desktop engine paints white first, and once the window grew it paints only
+what a box is in, so an app with a colored window had white strips. A build for the desktop has one more rule for the page
+(`DESKTOP_GROUND`, `native-build.ts`), with the color of the look the PC has
+([safe-area.ts](../packages/universal/lynx/layout/safe-area.ts)). A phone's window has the color itself.
+
+### A title bar of the page's own
+
+`desktop: { titleBar: 'none' }` in `native.config.ts` ([how to draw one](../docs-next/native/desktop.md#your-own-title-bar)). All of it is
+in words that the web has, so a web app that is installed can use the same:
+
+| What the app writes | Whose name it is | What is behind it |
+| --- | --- | --- |
+| `app-region: drag` | Chrome's | Lynx's `-x-app-region` ([css-names.ts](../packages/universal/src/css/css-names.ts)) |
+| `(display-mode: borderless)`, `window-controls-overlay` on a Mac | the web's | the window's options (`WITHOUT_BAR`, [app-host.js](../packages/universal/desktop/app-host.js)), told to the page as `DeviceState.displayMode` |
+| `(display-state: maximized)` | Chrome's | `DeviceState.displayState`, from [device.js](../packages/universal/desktop/device.js) |
+| `env(titlebar-area-x)` | the web's | variables of the page, which only a Mac sets ([css-insets.ts](../packages/universal/src/css/css-insets.ts)) |
+| `window.minimize()`, `maximize()`, `restore()`, `close()` | Chrome's | [apis/window/](../packages/universal/apis/window) |
+
+A phone's build leaves out what is for such a window (`OWN_BAR`, [css-queries.ts](../packages/universal/src/css/css-queries.ts)).
+
+What Lynxtron 0.0.34 does with a window that has no frame, on Windows:
+
+- `unmaximize()` tells of `unmaximize` and changes nothing. `restore()` does it, and tells only of `resize`.
+- A press that a program posts moves no window; a mouse does. So try a handle by hand.
+- **Maximizing it shows a broken picture**: the old page in a corner of the large window for one to three frames, and a piece of the
+  large one in the small. Lynx draws on a thread of its own and is late. Other kinds of windows (`transparent`, `thickFrame`,
+  `softwareRendering`, `titleBarStyle`) have it too. So the window can't be seen until the page says that it is drawn at its new size
+  ([new-size.js](../packages/universal/desktop/new-size.js)). It is hidden as Windows says that it will move the window
+  (`WM_WINDOWPOSCHANGING`), as hiding it at `resize` was one frame late. Measured on the screen, 20 of 20 jumps before and none of 80
+  after. With the system's bar, Windows blends the two pictures as the window grows, and nothing has to be hidden.
+
+### An app that people install
+
+`auwla desktop --release` ([desktop-release.ts](../packages/universal/src/desktop/desktop-release.ts)) writes what goes in it to
+`.auwla/desktop/` ([desktop-project.ts](../packages/universal/src/desktop/desktop-project.ts)), and `electron-builder`, which the project
+installs, packs it: an installer on Windows, a disk image on a Mac, an AppImage on Linux. Ride's is 26 MB, made in 35 s. It was installed,
+opened, opened twice and removed on Windows; **nobody has tried the other two**.
+
+- **Not Lynxtron's own packer.** `@lynx-js/lynxtron-builder` stops at the program's fuses, and no program of Lynxtron 0.0.34 or 0.0.35
+  has any.
+- **The program is named `electron.exe` while it is packed.** Otherwise electron-builder puts the app's files where Lynxtron doesn't look.
+- **`@lynx-js/lynxtron` goes along**, one file in `resources/node_modules`. An installed app has no `node_modules` above it, and
+  without this it opened no window and said nothing. A copy inside a project works by luck, so try an installer outside of one.
+- The page can't be in an archive (`asar`), as Lynx opens its files by itself.
 
 ### Read why the desktop app closed
 

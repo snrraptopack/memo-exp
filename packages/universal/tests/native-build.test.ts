@@ -266,6 +266,24 @@ it('sees whether the styles leave room for the clock, and not only a comment', a
   }
 }, 60_000);
 
+it("lays the app's background under a page of the desktop, and not under a phone's, whose window has it", async () => {
+  const root = join(import.meta.dir, 'fixtures', `.ground-${Math.random().toString(36).slice(2)}`);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'main.ts'), "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\nmount('app', App);\n");
+  writeFileSync(join(root, 'App.auwla'), 'export function App() {\n  return <p>"Hi"</p>;\n}\n');
+  try {
+    const rules: boolean[] = [];
+    for (const fontsGo of ['beside', 'apart'] as const) {
+      const { bundle } = await buildNative({ root, clientEntry: 'main.ts', quiet: true, fontsGo });
+      // As Lynx keeps a rule with a variable. The variable's name alone is in the page's own code too.
+      rules.push(readFileSync(bundle, 'latin1').includes('{{--aw-ground}}'));
+    }
+    expect(rules).toEqual([true, false]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
 it('puts in the fonts and the pictures that an app brings itself', async () => {
   const root = join(import.meta.dir, 'fixtures', `.brings-${Math.random().toString(36).slice(2)}`);
   mkdirSync(join(root, 'public', 'flags'), { recursive: true });

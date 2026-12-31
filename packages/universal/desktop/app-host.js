@@ -13,7 +13,8 @@
  *   `onSelect`. With no menus, the menu bar is the host's default again.
  * - `storage-change`: a value the app saved in `localStorage` or removed. The host writes it to the
  *   app's file, `<name>.storage.json` in the app's data folder.
- * - `page-drawn`: the app is on the screen for the first time, so its window can be seen (`first-look.js`).
+ * - `page-drawn`: the app is on the screen for the first time, so its window can be seen (`first-look.js`), or is there at its
+ *   new size (`new-size.js`).
  * - `<name>-probe`: the results of the smoke checks.
  *
  * The host reaches the page's main thread through the page's data (`window.updateMetaData`): a
@@ -39,12 +40,21 @@ import { fontsBeside } from '../apis/letters/desktop.js';
 import { cookiesForPage, openCookies, serveCookies } from './cookies.js';
 import { followDevice } from './device.js';
 import { showOnceDrawn } from './first-look.js';
+import { hideAtNewSize } from './new-size.js';
 import { HOST_APIS, hostApiStates, serveHostCalls } from './host-calls.js';
 import { serveNetwork } from './host-network.js';
 import { startMediaProxy } from './media-proxy.js';
 
 /** The title a window shows until the app's `<head>` sets one, for an app that names none. */
 export const DEFAULT_TITLE = 'Auwla';
+
+/**
+ * A window without the system's title bar, and what the page calls that in a query. A Mac's keeps its three buttons, which stand over
+ * the page then: people look for them there.
+ */
+const WITHOUT_BAR = process.platform === 'darwin'
+  ? { window: { titleBarStyle: 'hidden' }, displayMode: 'window-controls-overlay', buttons: { width: 78, height: 28 } }
+  : { window: { frame: false }, displayMode: 'borderless' };
 
 /**
  * Start hosting one app. Nothing shows until `open` opens a window.
@@ -55,8 +65,10 @@ export const DEFAULT_TITLE = 'Auwla';
  * - `title`: the title a window shows until the app's `<head>` sets one.
  * - `server`: the app's server, when it has one: `http://localhost:3000`.
  * - `dataFolder`: where its saved values are kept.
- * - `width`, `height`: the window's size.
- * - `background`: the window's color where the page has not drawn yet (`background` in `native.config.ts`), and
+ * - `width`, `height`: the size of the page in the window, and `minWidth`, `minHeight` the smallest it can be made.
+ * - `titleBar`: `none` for a page that draws its own (`desktop.titleBar` in `native.config.ts`).
+ * - `icon`: the window's icon, for a program that has another in it than the app's.
+ * - `background`: the color under the page, and of the window before the page has drawn (`background` in `native.config.ts`), and
  *   `darkBackground` that while the PC is set to a dark look.
  * - `windowless`: open windows without showing them, as the smoke checks do.
  * - `startData`: more of the page's start data (`lynx/page.ts`, `StartData`), which the smoke checks
@@ -64,7 +76,7 @@ export const DEFAULT_TITLE = 'Auwla';
  * - `report(text)`: gets a line for each click the page heard, and each page it went to.
  * - `fail(...message)`: called with what went wrong when the bundle cannot load.
  */
-export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, background, darkBackground = background, windowless = false, startData = {}, report, fail }) {
+export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, server, dataFolder, width, height, minWidth, minHeight, titleBar = 'system', icon, background, darkBackground = background, windowless = false, startData = {}, report, fail }) {
   mkdirSync(dataFolder, { recursive: true });
   const file = join(dataFolder, `${name}.storage.json`);
   const values = readSavedValues(file);
@@ -131,9 +143,13 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     const window = new LynxWindow({
       width,
       height,
+      ...(minWidth === undefined ? {} : { minWidth }),
+      ...(minHeight === undefined ? {} : { minHeight }),
       title: defaultTitle,
       show: false,
       windowless,
+      ...(icon === undefined ? {} : { icon }),
+      ...(titleBar === 'none' ? WITHOUT_BAR.window : {}),
       ...(background === undefined ? {} : { backgroundColor: background }),
     });
     showing = window;
@@ -145,6 +161,9 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
     window.once('ready-to-show', () => {
       if (request === undefined) {
         showOnceDrawn(window);
+        if (titleBar === 'none') {
+          hideAtNewSize(window, send);
+        }
       } else {
         send(request);
       }
@@ -176,13 +195,15 @@ export function hostApp({ name, bundle, title: defaultTitle = DEFAULT_TITLE, ser
       if (started && showing === window) {
         send({ device: state });
       }
-    });
+    }, titleBar === 'none' ? WITHOUT_BAR.displayMode : 'standalone');
 
     // The page's startup data (`lynx/page.ts`, `StartData`), but for what has to be waited for.
     const data = {
       storage: readSavedValues(file),
       cookies: cookiesForPage(cookies),
       size: contentSize(window),
+      ...(background === undefined ? {} : { ground: { light: background, dark: darkBackground } }),
+      ...(titleBar === 'none' ? { windowButtons: WITHOUT_BAR.buttons } : {}),
       ...(report === undefined ? {} : { notes: true }),
       ...(request === undefined ? { tellsDrawn: true } : {}),
       ...startData,

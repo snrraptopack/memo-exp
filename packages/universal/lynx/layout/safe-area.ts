@@ -16,7 +16,7 @@
  * which is what a browser gives a screen with nothing over it.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
-import { insetVariable, type LeastInset } from '../../src/shared/lynx-names';
+import { GROUND_VARIABLE, insetVariable, TITLE_BAR_VARIABLE, type LeastInset } from '../../src/shared/lynx-names';
 import { pageVariables } from './sticky';
 import { PAGE_RENEWAL_STYLE } from '../styles/inherited';
 import { leastInsets } from '../styles/style-notes';
@@ -35,8 +35,9 @@ const SAFE_AREA_ENV = new RegExp(EDGE, 'g');
 /** The most of that and a length, either first. */
 const SAFE_AREA_LEAST = new RegExp(String.raw`\bmax\(\s*(?:([\d.]+)px\s*,\s*${EDGE}|${EDGE}\s*,\s*([\d.]+)px)\s*\)`, 'g');
 
-/** The page's inline styles: these sizes, and what the app sets on `<html>` itself (`document.ts`). */
+/** The page's inline styles: these sizes, what a desktop's window gives it, and what the app sets on `<html>` itself (`document.ts`). */
 let sizes = '';
+let ofWindow = '';
 let own = '';
 /** The variables that the page's own pictures come from (`styles/gradients.ts`). */
 let pictures = '';
@@ -53,7 +54,7 @@ export function pageStyle(): string {
 
 /** Give the page's root element its inline styles, all at once: they replace those from before. */
 export function showPageStyle(page: ElementRef): void {
-  __SetInlineStyles(page, `${PAGE_RENEWAL_STYLE} ${pageVariables()} ${sizes} ${pictures}${own}`.trim());
+  __SetInlineStyles(page, `${PAGE_RENEWAL_STYLE} ${pageVariables()} ${ofWindow}${sizes} ${pictures}${own}`.trim());
 }
 
 export function setPagePictures(page: ElementRef, variables: string): void {
@@ -71,6 +72,20 @@ export function setSafeArea(page: ElementRef, area: SafeArea): void {
     .map((inset) => `${insetVariable(inset)}: ${Math.max(area[inset.edge], inset.least)}px;`)
     .join(' ');
   showPageStyle(page);
+}
+
+/**
+ * Lay `ground` under the whole page of a desktop's window. The build's first styles take it from there (`DESKTOP_GROUND`,
+ * `native-build.ts`). `buttons` is how much of the upper left corner the window's own buttons are over, where the page draws the
+ * title bar (`env(titlebar-area-x)`, `src/css/css-insets.ts`).
+ */
+export function setOfWindow(page: ElementRef, ground: string, buttons: { readonly width: number; readonly height: number } | undefined): void {
+  const area = buttons === undefined ? {} : { x: `${buttons.width}px`, y: '0px', width: `calc(100% - ${buttons.width}px)`, height: `${buttons.height}px` };
+  const style = `${GROUND_VARIABLE}: ${ground}; ${Object.entries(area).map(([name, size]) => `${TITLE_BAR_VARIABLE}-${name}: ${size}; `).join('')}`;
+  if (style !== ofWindow) {
+    ofWindow = style;
+    showPageStyle(page);
+  }
 }
 
 /** Set the app's own styles there, `document.documentElement.style`. Kept for when there is a page. */
