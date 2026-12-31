@@ -88,8 +88,8 @@ describe('atomic range failure ownership', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  /** A draft whose one entity reads a request whose status the test sets, then announces. */
-  function requestDraft() {
+  /** A draft whose one entity reads a request whose status the test sets, then announces. Without `showsErrors` it has no error arm. */
+  function requestDraft(showsErrors = true, unshown?: (cause: unknown, retry: () => Promise<void>) => void) {
     let status: 'pending' | 'error' | 'ready' = 'pending';
     let announce = () => {};
     const cause = new Error('offline');
@@ -107,7 +107,7 @@ describe('atomic range failure ownership', () => {
       cleanup('unit', disposed);
       render();
       return text('Ready');
-    }, () => text('Pending'), (_error, again) => { retry = again; return text('Failed'); }));
+    }, () => text('Pending'), showsErrors ? (_error, again) => { retry = again; return text('Failed'); } : undefined, unshown));
     /** The request's new status, announced; its consequences run in later microtasks. */
     const set = (next: typeof status) => {
       status = next;
@@ -121,6 +121,33 @@ describe('atomic range failure ownership', () => {
     const retryRequest = () => { status = 'pending'; return retry(); };
     return { region, set, settle, disposed, creates: () => creates, retry: retryRequest };
   }
+
+  it('goes on saying that it waits where nothing is written for a failed request, and asks again when told to', async () => {
+    let askAgain!: () => Promise<void>;
+    const unshown = vi.fn((_cause: unknown, retry: () => Promise<void>) => { askAgain = retry; });
+    const draft = requestDraft(false, unshown);
+    await draft.settle('error');
+    expect(draft.region.status).toBe('error');
+    expect(document.body.textContent).toBe('Pending');
+    expect(unshown).toHaveBeenCalledTimes(1);
+    draft.set('pending');
+    void askAgain().catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.body.textContent).toBe('Pending');
+    await draft.settle('ready');
+    expect(document.body.textContent).toBe('Ready');
+    draft.region.dispose();
+    expect(document.body.childNodes).toHaveLength(0);
+  });
+
+  it('says again that it waits where its request fails after it was shown', async () => {
+    const draft = requestDraft(false, () => {});
+    // `check` inserts the ready draft and queues its activation; the request fails before that runs.
+    draft.set('ready');
+    await draft.settle('error');
+    expect(document.body.textContent).toBe('Pending');
+    draft.region.dispose();
+  });
 
   it('keeps a draft that failed on a request, and waits again once the request changes', async () => {
     const draft = requestDraft();

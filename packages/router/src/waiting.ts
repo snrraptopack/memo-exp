@@ -13,7 +13,6 @@
  * The framework writes attributes, never classes: `class` is the author's, and their components
  * write it again whenever its value changes.
  */
-import { sameOrigin } from './path-core';
 import type { RouteNavigationLocation } from './types';
 
 /** A link as the marks use it. `href` is its whole address, as `HTMLAnchorElement.href` gives it. */
@@ -81,9 +80,9 @@ export function createWaiting(options: WaitingOptions): Waiting {
     if (page === undefined || next === null || !options.connected()) return;
     marked = true;
     page.documentElement.setAttribute(NAVIGATING, '');
-    const target = new URL(next.href);
+    const target = documentOf(next.href);
     for (const link of page.querySelectorAll('a[href]')) {
-      if (link.hasAttribute(BUSY) || !sameDocument(link.href, target)) continue;
+      if (link.hasAttribute(BUSY) || documentOf(link.href) !== target) continue;
       link.setAttribute(BUSY, 'true');
       busy.push(link);
     }
@@ -113,12 +112,12 @@ export function createWaiting(options: WaitingOptions): Waiting {
   };
 }
 
-/** Whether a link goes to the same page as `target`: the hash only scrolls it. */
-function sameDocument(href: string, target: URL): boolean {
-  try {
-    const url = new URL(href);
-    return sameOrigin(url, target) && url.pathname === target.pathname && url.search === target.search;
-  } catch {
-    return false;
-  }
+/**
+ * A whole address without its hash, which only scrolls the page. Both sides are written by the same serializer (`URL.href`,
+ * `HTMLAnchorElement.href`), so two that lead to one page are the same text, and a long list's links are not taken apart.
+ */
+function documentOf(href: string): string {
+  const hash = href.indexOf('#');
+  const whole = hash === -1 ? href : href.slice(0, hash);
+  return whole.endsWith('?') ? whole.slice(0, -1) : whole;
 }

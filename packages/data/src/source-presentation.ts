@@ -26,6 +26,7 @@ import {
   type SourcePresentation,
 } from './source-readiness';
 import { ownSourceFrame } from './source-scope';
+import { askRegionAgain, showsPage } from './unshown-failure';
 
 type RenderProgram = Parameters<typeof createRenderValue>[0];
 type RenderOwner = Parameters<RenderProgram['mount']>[1];
@@ -172,6 +173,7 @@ function suspendedProgram(site: string): RenderProgram {
         () => createEntry(() => read(), 'content'),
         policy.pending === undefined ? undefined : () => createEntry(() => resolvePendingPresentation(policy.pending), 'pending'),
         policy.error === undefined ? undefined : (error, retry) => createEntry(() => policy.error?.({ error, retry }), 'error'),
+        policy.error === undefined && showsPage() ? askRegionAgain(id) : undefined,
       );
 
       function update(): void {

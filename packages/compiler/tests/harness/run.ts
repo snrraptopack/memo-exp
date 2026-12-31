@@ -212,6 +212,7 @@ async function runOnCompiler(name: string, testCase: Case, compiler: Compiler): 
     testCase.check?.(container, observations.length - 1);
   }
 
+  errors.checkReports(testCase.reports);
   unmount();
   disposeSources();
   disposeRoutes();
@@ -288,8 +289,17 @@ function useRouteRuntime(connect = false): () => void {
 /**
  * An exception in an event handler does not reach the code that clicked: the DOM
  * reports it as a window `error` event and carries on. A case must fail on it.
+ * What code hands to `reportError` itself is kept apart, for a case that expects it.
  */
-function watchErrors(): { check(label: string): void } {
+function watchErrors(): { check(label: string): void; checkReports(expected?: readonly string[]): void } {
+  const reports: string[] = [];
+  const platform = globalThis.reportError;
+  globalThis.reportError = (error: unknown) => {
+    reports.push(error instanceof Error ? error.message : String(error));
+  };
+  track(() => {
+    globalThis.reportError = platform;
+  });
   const errors: unknown[] = [];
   const listener = (event: Event) => errors.push((event as ErrorEvent).error ?? event);
   window.addEventListener('error', listener);
@@ -300,6 +310,9 @@ function watchErrors(): { check(label: string): void } {
       const error = errors[0];
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`an event handler threw after ${label}: ${message}`, { cause: error });
+    },
+    checkReports(expected = []) {
+      expect(reports).toEqual([...expected]);
     },
   };
 }

@@ -80,6 +80,8 @@ export function createPreparedRegion(
   create: () => CondEntry,
   pending?: () => CondEntry,
   error?: (cause: unknown, retry: () => Promise<void>) => CondEntry,
+  /** Told of a failed request that no `error` shows: the pending arm stays, and this may ask again. Without it the failure is thrown. */
+  unshown?: (cause: unknown, retry: () => Promise<void>) => void,
 ) {
   const runtime = getActiveApplicationRuntime();
   const inRuntime = <T>(run: () => T): T => runWithApplicationRuntime(runtime, run);
@@ -171,11 +173,23 @@ export function createPreparedRegion(
   };
   /** The error policy, for `failure`. A failed error renderer escapes rather than selecting itself recursively. */
   const showFailure = () => {
+    const token = generation;
+    const again = () => token === generation ? retry() : Promise.resolve();
+    if (error === undefined) {
+      if (keepsDraft() && unshown !== undefined) {
+        // The author wrote nothing for a request that failed, so it still says that it waits. Taking that away left an
+        // empty page, without so much as its way back, on a phone out of reach of the server (2026-12-31).
+        if (fallback === undefined) showPending();
+        unshown(failure, again);
+        return;
+      }
+      releaseFallback();
+      clear();
+      throw failure;
+    }
     releaseFallback();
     clear();
-    if (error === undefined) throw failure;
-    const token = generation;
-    fallback = error(toPresentationError(failure), () => token === generation ? retry() : Promise.resolve());
+    fallback = error(toPresentationError(failure), again);
     show(fallback.nodes);
   };
   const fail = (cause: unknown) => inRuntime(() => {
@@ -263,7 +277,7 @@ export function createPreparedRegion(
     noteRenderReadiness(readiness);
   };
   const showPending = () => {
-    if (state === 'pending' && pending !== undefined) {
+    if (pending !== undefined) {
       fallback = pending();
       show(fallback.nodes);
     }
@@ -290,7 +304,7 @@ export function createPreparedRegion(
     unsubscribe();
     unsubscribe = preparation.subscribe(check);
     check();
-    showPending();
+    if (state === 'pending') showPending();
   }
   /** Prepare the kept draft with its new inputs, off-screen. */
   function updateDraft(): void {
@@ -312,7 +326,7 @@ export function createPreparedRegion(
       content = preparation.run(create);
       hold(content.nodes);
       check();
-      showPending();
+      if (state === 'pending') showPending();
     } catch (cause) {
       if (!hasFailed()) fail(cause);
       else throw cause;

@@ -40,6 +40,7 @@ the native target itself.
 6. [Native APIs](native-apis.md): what an app can ask a phone or a PC for.
 7. [WebGL](webgl.md): how a page draws with the graphics chip, and what another platform needs for it.
 8. [Plan](plan.md): the checks, and what remains unverified.
+9. [Speed on the phone: what is left](speed-later.md): where it stands, and what to try next.
 
 An app that starts slowly or freezes on Android writes down why, in `.auwla/app-report.txt`:
 [how to read it](lynx.md#read-how-the-app-starts-and-why-it-froze).

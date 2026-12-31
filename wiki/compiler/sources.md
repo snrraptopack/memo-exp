@@ -298,6 +298,12 @@ All paths below are under `packages/compiler/`. This is test code only.
 - The error policy's `retry` can be passed directly to a DOM event listener.
   A failed retry returns the source to the error policy without an unhandled
   rejection. A caller that awaits `retry()` still receives the rejection.
+- A failure without an error policy leaves the page as it was (2026-12-31): the pending policy, or the content from
+  before. It is reported once with `reportError`, and asked for again after 1 s, 2 s and at most 30 s where that can help
+  (`canHeal`), or at once when the network is back (`data/src/unshown-failure.ts`; `presentSourceValue` for an ordinary
+  site, the `unshown` parameter of `createPreparedRegion` for a `suspend` region). It was thrown before, which emptied a
+  suspended page: on a phone away from its server a chat slid in with its "Back", and the failure took both away. A server
+  still throws. Cases: `tests/cases/sources.unshown.test.ts`.
 - An ordinary `Group` adds no DOM and keeps static content mounted. Each consuming
   site settles independently. `pending` and `error` inherit separately through
   groups and component calls; an empty group passes both through.

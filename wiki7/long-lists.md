@@ -61,7 +61,7 @@ page is drawn (`firstLook`) it looks at whether the app has asked for a frame:
 
 - **It has not**: the first screenful is made at once.
 - **It has**: that frame comes before anything is drawn. If it sends the list to its end, only the rows there are made (`showEnd`), as many
-  as fit by the height of the two that Lynx has laid out by now (`fitting`). If not, the first screenful comes right after it.
+  as fill the screen by the height of the two that Lynx has laid out by now (`fitting`). If not, the first screenful comes right after it.
 
 For that the page's effects must have run before the first flush. They run in microtasks, so a new page is flushed after the last of these
 (`afterMicrotasks`, [microtasks.ts](../packages/universal/lynx/web-platform/microtasks.ts)), as a browser draws only then.

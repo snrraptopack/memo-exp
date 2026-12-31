@@ -1734,6 +1734,8 @@ class Renderer {
 
   // --- One render ------------------------------------------------------------
 
+  private readonly askedAgain = new WeakSet<object>();
+
   /** The DOM nodes for one JSX value, at a position in the tree. */
   private renderNode(node: unknown, position: string, inSvg: boolean, policies: Policies = {}): Node[] {
     this.renderedSites.add(position);
@@ -1837,7 +1839,7 @@ class Renderer {
 
   /**
    * A site whose value is waiting shows, in order: the error policy if a source
-   * failed; the last value it showed, when every source it waits for replaces a
+   * failed and there is one (without it the site goes on waiting, and asks again); the last value it showed, when every source it waits for replaces a
    * loaded one (an input change is a refresh); the pending policy. A source that
    * never loaded is an initial load, even at a site that showed something else
    * before. `retain` is false inside a `suspend` region, which shows no partial
@@ -1852,8 +1854,9 @@ class Renderer {
     retryOverride?: () => unknown,
   ): Node[] {
     const failed = waiting.sources.filter((source) => source.error !== null);
-    if (failed.length > 0) {
-      if (!policies.error) return [];
+    const retry = retryOverride ?? (() => Promise.all(failed.map((source) => source.refresh())));
+    if (failed.length > 0 && !policies.error) this.askAgainLater(failed, retry);
+    if (failed.length > 0 && policies.error) {
       const cause = failed[0]!.error!;
       const error = {
         kind: 'request',
@@ -1862,7 +1865,6 @@ class Renderer {
         status: cause.status,
         cause,
       };
-      const retry = retryOverride ?? (() => Promise.all(failed.map((source) => source.refresh())));
       return this.renderNode($h(policies.error, { error, retry }), `${position}/error`, inSvg);
     }
     if (retain && waiting.replacing && this.lastReady.has(position)) {
@@ -1871,6 +1873,18 @@ class Renderer {
     return policies.pending
       ? this.renderNode($h(policies.pending, null), `${position}/pending`, inSvg)
       : [];
+  }
+
+  /** Once for each failure, a second later, where asking again can help. */
+  private askAgainLater(failed: Waiting['sources'], retry: () => unknown): void {
+    const first = failed[0]!;
+    const cause = first.error!;
+    if (this.askedAgain.has(cause)) return;
+    this.askedAgain.add(cause);
+    if (cause.kind !== 'network' && (cause.status ?? 500) < 500) return;
+    setTimeout(() => {
+      if (first.error === cause && !first.isDisposed) Promise.resolve(retry()).catch(() => {});
+    }, 1000);
   }
 
   private renderChildren(children: unknown[], position: string, inSvg: boolean, policies: Policies): Node[] {

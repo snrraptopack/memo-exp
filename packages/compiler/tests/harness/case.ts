@@ -16,6 +16,11 @@ export interface Case {
    * records the location, so a click on a route link must navigate to the same place.
    */
   url?: string;
+  /**
+   * The messages of the errors that compiled code reports with `reportError`, in order: a request that failed where no
+   * `error` is written. Any other report fails the case.
+   */
+  reports?: readonly string[];
   /** Additional assertions, on each renderer: 0 is mount, then one per step. */
   check?: (container: HTMLElement, observation: number) => void;
 }

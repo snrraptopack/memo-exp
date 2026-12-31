@@ -112,6 +112,10 @@ See [server-function forms](../server-functions.md#forms).
 
 `Group` adds no element. Inner `Group`s inherit the settings they don't set.
 
+Without an `error` in any `Group` around it, data that could not be loaded leaves the page as it was: `pending`, or the
+data from before. The failure is reported to the console, and a request that failed because of the network or the server is
+[sent again by itself](../data.md#without-an-error-component).
+
 ### `ErrorPolicyComponentProps`
 
 The props of an `error` component.

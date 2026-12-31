@@ -101,8 +101,15 @@ export function readAnswer(response: Response): unknown {
   return readAnswerText(response);
 }
 
-/** Whether a text starts as one written for people does: with space after its first bracket or name. */
 const SPACED = /^\s*[[{]?\s|^\s*\{"[^"]*":\s/;
+
+/**
+ * Whether a text starts as one written for people does: with space after its first bracket or name. Only its start is given to
+ * the expression: Lynx's engine makes a copy of the whole of what it looks at, 5 ms for a chat of 200 messages.
+ */
+function isSpaced(text: string): boolean {
+  return SPACED.test(text.slice(0, 200));
+}
 
 const texts = new WeakMap<SerializedSourceSnapshot, string>();
 
@@ -148,7 +155,7 @@ function serializeEntry(entry: FetchEntry): SerializedSourceRecord | undefined {
       serialized = answeredSnapshot(entry.directAnswerText, refreshing);
     } else {
       const text = data !== null && typeof data === 'object' ? answers.get(data) : undefined;
-      if (text !== undefined && !SPACED.test(text)) serialized = answeredSnapshot(text, refreshing);
+      if (text !== undefined && !isSpaced(text)) serialized = answeredSnapshot(text, refreshing);
       else {
         // One written for people is sent without its spaces.
         const sent = text === undefined ? data : JSON.parse(text) as unknown;

@@ -1029,10 +1029,20 @@ export class NativeNode extends TagMembers {
   /** The same, among what is made: for the page's own parts, which must not have a long list make all its rows. */
   madeElements(selector: string): NativeNode[] {
     const matches = matcher(selector);
-    const inside = (node: NativeNode): NativeNode[] => node.childNodes.flatMap((child) => (
-      child.nodeType === ELEMENT ? [...(matches(child) ? [child] : []), ...inside(child)] : inside(child)
-    ));
-    return inside(this);
+    const found: NativeNode[] = [];
+    const lookIn = (nodes: readonly NativeNode[]): void => {
+      for (let index = 0; index < nodes.length; index += 1) {
+        const node = nodes[index]!;
+        if (node.nodeType === ELEMENT && matches(node)) {
+          found.push(node);
+        }
+        if (node.childNodes.length > 0) {
+          lookIn(node.childNodes);
+        }
+      }
+    };
+    lookIn(this.childNodes);
+    return found;
   }
 
   /** Whether this element is one a selector asks for. */

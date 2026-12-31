@@ -230,9 +230,9 @@ function toRequestError(cause: unknown): RequestError {
 export class Waiting {
   constructor(readonly sources: readonly Source[]) {}
 
-  /** Every source it waits for replaces a loaded one: old content stays on screen. */
+  /** Every source it waits for replaces a loaded one, or was loaded before it failed: old content stays on screen. */
   get replacing(): boolean {
-    return this.sources.every((source) => source.replacesLoaded);
+    return this.sources.every((source) => source.replacesLoaded || source.hasValue);
   }
 }
 

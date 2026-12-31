@@ -28,6 +28,7 @@ import {
 import type { ResolvedValue, ResourceSnapshot } from './types';
 import { knownSourceObjects, markKnownSourceObject, sourceOrigins } from './global-controllers';
 import { claimCreatedSource, currentSourceFrame, isSourceComputation } from './source-scope';
+import { askSourcesAgain, showsPage } from './unshown-failure';
 
 export interface SourcePresentation {
   readonly pending?: unknown;
@@ -856,11 +857,14 @@ export function presentSourceValue(value: unknown, policy: SourcePresentation = 
     return undefined;
   }
 
-  if (error !== null) {
-    if (policy.error === undefined) {
+  if (error !== null && policy.error === undefined) {
+    if (!showsPage()) {
       throw error;
     }
 
+    // It shows what it showed while it waited (`unshown-failure.ts`).
+    askSourcesAgain(value.sources);
+  } else if (error !== null) {
     const retry = () => {
       const attempt = retryResolvedValues(value.sources);
 
@@ -873,7 +877,10 @@ export function presentSourceValue(value: unknown, policy: SourcePresentation = 
     return createPresentationValue(() => policy.error?.({ error: toPresentationError(error), retry }));
   }
 
-  const replacing = value.sources.length > 0 && value.sources.every((source) => replacements.has(source as object));
+  // One whose later request failed still has its data (`setFailure`).
+  const replacing = value.sources.length > 0 && value.sources.every((source) => {
+    return replacements.has(source as object) || resolvedValueSnapshot(source).status === 'success';
+  });
 
   return createPresentationValue(() => resolvePendingPresentation(policy.pending), replacing);
 }

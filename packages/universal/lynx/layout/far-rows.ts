@@ -54,9 +54,6 @@ const SCREENFUL = 60;
 /** How many rows a new list has until the page is about to be drawn: enough to know how much one of them holds. */
 const TO_BEGIN = 2;
 
-/** How many rows a list has at least that opens at its end, where those it began with are tall. */
-const AT_END = 8;
-
 /** How many items may come to an end or a start that has its rows, and have theirs at once. */
 const FEW_NEW = 12;
 
@@ -327,19 +324,17 @@ export class FarRows implements ListWindow {
   }
 
   /**
-   * How many rows show about a screenful, by how tall those are that Lynx has laid out, with a quarter more: others may be less
-   * tall. Never more than the first look has by what they hold, and where that turns out too few, the next frame has the rest.
+   * How many rows fill the screen if all are as low as the lowest that Lynx has laid out. Never more than the first look has by
+   * what they hold. A few rows too many cost less than too few: the rest then need a layout of their own, 35 ms on a phone.
    */
   private fitting(): number {
     const most = Math.max(this.atFirst, FEW_NEW);
     const seen = this.seen(0);
-    const places = this.rowsMade().map((row) => placeNow(row.outerElement!));
-    const [top, bottom] = [places[0], places.at(-1)];
-    if (seen === undefined || top === undefined || bottom === undefined || bottom.top + bottom.height <= top.top) {
+    const heights = this.rowsMade().map((row) => placeNow(row.outerElement!)?.height ?? 0).filter((height) => height > 0);
+    if (seen === undefined || heights.length === 0) {
       return most;
     }
-    const perRow = (bottom.top + bottom.height - top.top) / places.length;
-    return Math.min(most, Math.max(AT_END, Math.ceil(((seen.bottom - seen.top) / perRow) * 1.25)));
+    return Math.min(most, Math.max(FEW_NEW, Math.ceil((seen.bottom - seen.top) / Math.min(...heights))));
   }
 
   /** Have the rows from `from` up to `to`, beside those there are. In a far place, a list of rows without state has only them. */

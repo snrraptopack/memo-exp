@@ -138,7 +138,71 @@ pending and if it fails, for everything inside it:
 
 Both are optional. A `Group` inside another one replaces only the settings it
 sets, and passes the rest down, including into child components in other files.
-So one `Group` near the top of your app can set defaults for everything.
+So one `Group` around your app can set defaults for everything, as the next part shows.
+
+### One `Group` around the whole app
+
+Put a `Group` with both `pending` and `error` around everything your app shows. Every page and component inside then has
+something to show while it waits and when its request fails, also one you add next month and forget about.
+
+```tsx
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
+import { ChatPage } from './ChatPage';
+import { ChatsPage } from './ChatsPage';
+import { Sidebar } from './Sidebar';
+
+function Loading() {
+  return <p role="status">"Loading…"</p>;
+}
+
+function Failed({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <div role="alert">
+      <p>error.message</p>
+      <button @click=retry>"Try again"</button>
+      <a href="/">"Home"</a>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <Group pending=Loading error=Failed>
+      <Sidebar />
+      <ChatsPage route="/" />
+      <ChatPage route="/chats/:id" />
+    </Group>
+  );
+}
+```
+
+Then give a place its own `Group` where it should look different, and set only what differs:
+
+```tsx
+import { Group } from '@auwla/data';
+
+export function Sidebar() {
+  const people = $fetch<{ id: string; name: string }[]>('/api/people');
+
+  return (
+    <aside>
+      <Group pending={() => <p>"Loading people…"</p>}>
+        <ul suspend>
+          for (const person of people) {
+            <li key={person.id}>person.name</li>
+          }
+        </ul>
+      </Group>
+    </aside>
+  );
+}
+```
+
+While the people load, the sidebar shows "Loading people…". If that request fails, the sidebar shows `Failed`, because its
+own `Group` says nothing about errors. The rest of the page stays as it is.
+
+`Failed` takes the place of what could not be loaded. If that is a whole page with `suspend`, the page's own "Back" link
+isn't there, which is why the `Failed` above has a link too.
 
 ## Errors
 
@@ -167,6 +231,17 @@ export function Weather() {
 
 A failed request, including any response that isn't 2xx, shows the `error`
 component where the data is read. `retry` sends the request again.
+
+### Without an `error` component
+
+If no `Group` around the data has an `error`, the page keeps what it showed: the `pending` component, or the data from
+before. The error goes to the browser's console, and to any error reporting you have set up.
+
+When the network or the server had a problem, the request is sent again by itself: after about a second, then two, then
+four, and at most every 30 seconds. It is sent at once when the device is online again or the page is shown again. An
+answer such as 404 or 401 would be the same the next time, so it isn't asked for again, and the page goes on showing
+`pending`. That is why your app should have [a `Group` with an `error`](#one-group-around-the-whole-app) around it: only
+then does someone see what went wrong and get a way to try again.
 
 ## Requests that depend on state
 

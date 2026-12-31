@@ -1,4 +1,5 @@
 import '@auwla/runtime/transitions.css';
+import { Group, type ErrorPolicyComponentProps } from '@auwla/data';
 import { navigate, route } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
 import { ChatPage } from './src/ChatPage.auwla';
@@ -14,6 +15,17 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', () => console.log('BENCH press'), true);
 }
 
+/** For every page: each says only how it waits. */
+function Failed({ error, retry }: ErrorPolicyComponentProps) {
+  return (
+    <main class="page">
+      <header class="bar"><a href="/chats">"Back"</a><h1>"Not loaded"</h1></header>
+      <p class="soft failed">error.message</p>
+      <button class="again" onClick=retry>"Try again"</button>
+    </main>
+  );
+}
+
 export function App() {
   $effect(() => {
     if (route.pathname === '/') {
@@ -23,12 +35,14 @@ export function App() {
 
   return (
     <div class="whole">
-      <Transition class="rooms" name="page" look="push" change=page types=way>
-        <ChatsPage route="/chats" />
-        <FeedPage route="/all/feed" />
-        <PeoplePage route="/all/people" />
-        <ChatPage route="/chat/:id" />
-      </Transition>
+      <Group error=Failed>
+        <Transition class="rooms" name="page" look="push" change=page types=way>
+          <ChatsPage route="/chats" />
+          <FeedPage route="/all/feed" />
+          <PeoplePage route="/all/people" />
+          <ChatPage route="/chat/:id" />
+        </Transition>
+      </Group>
       <span class="clockwork" />
     </div>
   );
@@ -49,5 +63,7 @@ export function App() {
   .bar h1 { flex: 1; margin: 0px; font-size: 20px; line-height: 26px; }
   .bar a { padding: 12px; font-size: 16px; font-weight: 600; }
   .scroller { flex: 1; min-height: 0px; overflow-y: auto; }
+  .failed { padding: 12px 24px; }
+  .again { margin: 0px 24px; padding: 12px; font-size: 16px; }
   .soft { font-size: 13px; line-height: 17px; color: #6a6358; }
 </style>
