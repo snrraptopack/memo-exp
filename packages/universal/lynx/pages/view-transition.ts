@@ -298,6 +298,8 @@ class Stage {
   private oldPage(one: Captured, box: Box, classes: string): { readonly element: ElementRef; readonly empty: () => void } | undefined {
     const page = one.node.pageId!;
     const element = view(page, classes, box.style);
+    // Before the region, unless it lies over the new page (`play`).
+    const isBefore = !oldLiesOver(classes);
     if (one.behind !== undefined) {
       __AppendElement(element, coverOf(page, one.behind, box));
     }
@@ -310,7 +312,7 @@ class Stage {
       const whole = ownParent === undefined ? one.copy! : one.node;
       const outer = whole.outerElement!;
       const holder = view(page, '', at(one.place));
-      whole.showApart(holder);
+      whole.showApart(holder, isBefore);
       __AddInlineStyle(outer, 'margin', '0px');
       __AddInlineStyle(outer, 'width', `${one.place.width}px`);
       __AddInlineStyle(outer, 'height', `${one.place.height}px`);
@@ -333,7 +335,7 @@ class Stage {
     }
     const [parent, nodes] = gone;
     const holder = view(page, parent.shownClasses, `${parent.getAttribute('style') ?? ''}; ${at(one.within.get(parent) ?? one.place)}`);
-    nodes.forEach((node) => node.showApart(holder));
+    nodes.forEach((node) => node.showApart(holder, isBefore));
     __AppendElement(element, holder);
     return { element, empty: () => nodes.forEach((node) => node.hideApart(holder)) };
   }

@@ -27,6 +27,7 @@ import {
 } from '@auwla/runtime/client';
 import { whenStill } from '../pages/still';
 import { afterDrawing } from '../tree/after-drawing';
+import { nativePage } from '../tree/attached-page';
 import { afterFlush, flushPage, pageChanged } from '../tree/flush';
 import { placeNow, type Place } from '../tree/measure';
 import { offMoves, onMoves } from '../tree/moves';
@@ -209,7 +210,8 @@ export class FarRows implements ListWindow {
       const holder = holders[index]!;
       const known = holder.gap;
       const perRow = known === undefined ? this.rowHeight : known.height / known.count;
-      const gap = known ?? { element: __CreateView(this.first!.pageId!), from, count, height: 0 };
+      // A row may begin with a mark of the runtime's, and only an element knows its page.
+      const gap = known ?? { element: __CreateView(this.first!.pageId ?? nativePage().pageId), from, count, height: 0 };
       changed ||= known === undefined || known.count !== count || known.from !== from;
       holder.gap = gap;
       gap.from = from;

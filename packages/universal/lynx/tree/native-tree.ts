@@ -1565,12 +1565,20 @@ export class NativeNode extends TagMembers {
     return saidIn(own, 'z-index') !== undefined || (isPhone() && /^(?:fixed|sticky)$/.test(saidIn(own, 'position') ?? ''));
   }
 
-  /** Show this node, which has left the page, in `place`: a Lynx element that no node stands for (`pages/view-transition.ts`). */
-  showApart(place: ElementRef): void {
+  /**
+   * Show this node, which has left the page, in `place`: a Lynx element that no node stands for (`pages/view-transition.ts`).
+   * `isBefore` says whether that comes before the box it has left. Lynx comes to the place first then, and passes over what the
+   * box still has (`moved-elements.ts`): it is laid out, and nothing of it is drawn.
+   */
+  showApart(place: ElementRef, isBefore: boolean): void {
     const element = this.outerElement!;
     removeNow(element);
     this.showAgain();
-    __AppendElement(place, element);
+    if (isBefore) {
+      putIn(place, element, undefined);
+    } else {
+      __AppendElement(place, element);
+    }
   }
 
   /** And no more. It may still come back to the page. */

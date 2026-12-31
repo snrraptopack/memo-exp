@@ -4,7 +4,7 @@
  * `screenrecord` gives each picture as plain points, 180 by 400 of them, which is enough to tell a message from nothing. It has
  * no times, so each has the one it came in at.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { png } from './pictures.ts';
 
 export const WIDTH = 180;
@@ -24,7 +24,8 @@ export class Film {
   private readonly recorder: ChildProcess;
   private rest = Buffer.alloc(0);
 
-  constructor(adb: string, device: readonly string[]) {
+  constructor(private readonly adb: string, private readonly device: readonly string[]) {
+    this.endRecorders();
     this.recorder = spawn(adb, [...device, 'exec-out', `screenrecord --output-format=frames --size ${WIDTH}x${HEIGHT} --time-limit 5 -`], { stdio: ['ignore', 'pipe', 'ignore'] });
     this.recorder.stdout!.on('data', (data: Buffer) => {
       this.rest = Buffer.concat([this.rest, data]);
@@ -37,6 +38,12 @@ export class Film {
 
   stop(): void {
     this.recorder.kill();
+    this.endRecorders();
+  }
+
+  /** One goes on on the phone after its reader is gone, and while it does, the next gives no pictures. */
+  private endRecorders(): void {
+    spawnSync(this.adb, [...this.device, 'shell', 'pkill screenrecord'], { timeout: 4000 });
   }
 }
 

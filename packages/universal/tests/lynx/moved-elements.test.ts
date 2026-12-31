@@ -176,6 +176,34 @@ it('draws what comes out of a box that leaves the page', () => {
   expect(page.children).toHaveLength(count);
 });
 
+// The old page of a transition stays under the new one, so its box stands before the region that it left.
+it('draws a page that left in a box that Lynx comes to first, and in one that it comes to last', () => {
+  const region = box(app, 'old');
+  const old = region.childNodes[0]!;
+  shown();
+  const boxFor = (isBefore: boolean): FakeElement => {
+    const place = fakeElement('view');
+    old.showApart(place as never, isBefore);
+    insert(app.outerElement as never, place, isBefore ? region.outerElement as never : undefined);
+    return place;
+  };
+  region.removeChild(old);
+  row(region, 'new');
+  const under = boxFor(true);
+  expect(shown()).toBe('old new, 2');
+
+  old.hideApart(under as never);
+  __RemoveElement(app.outerElement!, under as never);
+  region.replaceChildren(old);
+  expect(shown()).toBe('old, 1');
+
+  region.removeChild(old);
+  row(region, 'new');
+  const over = boxFor(false);
+  expect(shown()).toBe('new old, 1');
+  __RemoveElement(app.outerElement!, over as never);
+});
+
 it('draws what is taken over later from a box that left the page, or was taken out of it before that', () => {
   row(app, 'before');
   const [left, emptied] = [box(app, 'one', 'two'), box(app, 'three')];

@@ -1583,7 +1583,10 @@ its second window), and makes it the active one. The app's compiled route table 
   ([css-transitions.ts](../packages/universal/src/css/css-transitions.ts)), which the box and the new page have until their
   animations end. The two are not in a layer above all else, so a bar beside them stays over them. A page has seldom a background of
   its own, and with `push` one lies over the other. So each has a box under it, as large as the region, with the background of the
-  nearest box around it that has one (`CssNotes.backs`). Where the app's `<Transition>` has nothing for two pages, nothing moves, and
+  nearest box around it that has one (`CssNotes.backs`). The box of an old page that lies under the new one stands before the region it
+  left, so Lynx passes over what is put in it ([moved-elements.ts](../packages/universal/lynx/tree/moved-elements.ts)). Until 2026-12-31 it was put in
+  only once: with `push`, the old page was gone at the press, and the new one slid in over an empty screen for up to half a second. A bench that
+  only times the frames does not see that, so `bench/native --only film` looks at the pictures. Where the app's `<Transition>` has nothing for two pages, nothing moves, and
   Android's own motion does not either.
 - **Someone who turned animations off.** Both hosts say so (`DeviceState.reducedMotion`), and `(prefers-reduced-motion)` answers by it:
   in the app's CSS, in `matchMedia`, and in `<Transition>`. Lynxtron does not tell, so the desktop asks Windows and the Mac for the

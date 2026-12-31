@@ -148,7 +148,13 @@ export function startPage(platform = 'Linux'): void {
   setWindowSize({ width: 400, height: WINDOW });
   stubGlobal('requestAnimationFrame', (call: () => void) => frames.push(call));
   for (const [name, tag] of Object.entries({ __CreateView: 'view', __CreateText: 'text', __CreateScrollView: 'scroll-view', __CreateImage: 'image' })) {
-    stubGlobal(name, () => make(tag));
+    stubGlobal(name, (page: unknown) => {
+      if (typeof page !== 'number') {
+        // As Lynx does, but that only logs it and gives nothing.
+        throw new Error(`${name} param 0 should be Number`);
+      }
+      return make(tag);
+    });
   }
   stubGlobal('__CreateElement', make);
   stubGlobal('__CreateRawText', (text: string) => Object.assign(make('raw-text'), { text }));

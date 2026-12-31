@@ -7,6 +7,8 @@
  *     bun bench/native/run.ts --save before         keep the numbers in results/before.json
  *     bun bench/native/run.ts --against before      show them beside those
  *     bun bench/native/run.ts --device <serial>     one of several phones
+ *     bun bench/native/run.ts --only film --page mixed-200 --from 150 --step 25
+ *                                                   the pictures of a film closer together, from so long after the press
  *
  * The times come from the phone's compositor (`dumpsys SurfaceFlinger --latency`): when each frame of the app reached the
  * screen. A small square on the page turns all the time, so that a frame is due at every tick. **A gap between two frames is
@@ -242,7 +244,7 @@ async function filming(): Promise<void> {
       film.stop();
       const pressed = marks('press').at(-1)! + ahead;
       report(`film ${name}${which}`, shownAfter(film.pictures, pressed));
-      writeFileSync(join(RESULTS, `film-${`${name}${which}`.replaceAll(/[^a-z0-9]+/gi, '-')}.png`), strip(film.pictures, pressed, 100, 14));
+      writeFileSync(join(RESULTS, `film-${`${name}${which}`.replaceAll(/[^a-z0-9]+/gi, '-')}.png`), strip(film.pictures, pressed + Number(value("from") ?? 0), Number(value("step") ?? 100), 14));
       press(30, 32);
       await wait(1800);
     }
