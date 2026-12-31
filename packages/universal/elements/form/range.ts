@@ -9,18 +9,13 @@ import { listen } from '../../lynx/tree/listeners';
 import { placeNow } from '../../lynx/tree/measure';
 import { holdMouse } from '../../lynx/tree/mouse';
 import { touchOf } from '../../lynx/tree/native-events';
+import { numberIn } from './number-in';
 
 /** What the slider reads of its `<input>`: as text, as attributes are. */
 export interface RangeLimits {
   readonly min: string | null;
   readonly max: string | null;
   readonly step: string | null;
-}
-
-/** A number written in an attribute, or `otherwise`. */
-function numberIn(text: string | null, otherwise: number): number {
-  const number = text === null || text.trim() === '' ? Number.NaN : Number(text);
-  return Number.isFinite(number) ? number : otherwise;
 }
 
 /** `value` as the slider may have it: within its limits, on one of its steps. */

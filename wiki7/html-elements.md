@@ -152,6 +152,20 @@ goes first:
   (`areAlike`, [flow.ts](../packages/universal/lynx/layout/flow.ts)). This holds for all elements, and without it a table would be measured at
   each move of the mouse.
 
+## Progress bars and meters
+
+[elements/progress/](../packages/universal/elements/progress/) makes a `<progress>` and a `<meter>` on every platform, from two views: the
+bar (`aw-bar`), and as much of it as is full (`aw-bar-fill`). [reading.ts](../packages/universal/elements/progress/reading.ts) has the rules of the
+HTML standard for `value`, `max`, `low`, `high` and `optimum`, with nothing of Lynx in it.
+
+- The full part is as wide as a percent of the bar, so an app's own `transition: width` moves it.
+- An app's rule for a browser's part of the bar, `::-webkit-progress-value`, becomes one for that view
+  ([css-bars.ts](../packages/universal/src/css/css-bars.ts)). In Firefox `::-moz-progress-bar` is the full part, not the bar.
+- A `<progress>` without a `value` waits: `aw-bar-waits` moves the full part from side to side. So `value={undefined}` has to take the
+  attribute away, which compiled code does on the web too (`isProperty`, in the compiler's `core/plan/jsx.ts`).
+- An element that has no `flow` shows nothing of its children, so the words in a `<progress>`, for browsers without one, are not there.
+- Only an app with one of the two has the code (`BROWSER_PARTS`).
+
 ## Forms
 
 [fields.ts](../packages/universal/elements/form/fields.ts) holds the state of each control and what pressing it does, and
@@ -318,7 +332,7 @@ Android ask for a layout. All further ones got zeros until the next frame. What 
 **Selectors** are read by [select.ts](../packages/universal/lynx/tree/select.ts), for `querySelector`, `matches()` and `closest()`: tags, classes, ids,
 attribute tests, descendants and children.
 
-**A tag without a counterpart**, such as `<meter>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/shared/html-tags.ts)). It used to
+**A tag without a counterpart**, such as `<embed>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/shared/html-tags.ts)). It used to
 end the page. The build names where an app has one (`tagsWithoutNative`).
 
 **The app's modules load inside the app, once the page has the host's data** (`App: () => require(…)`, `prepareApp`). They used to load with the

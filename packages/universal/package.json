@@ -13,6 +13,7 @@
     "./elements/webgl/context.ts",
     "./elements/webgl/context-2.ts",
     "./elements/webgl/uploads.ts",
+    "./elements/progress/progress.ts",
     "./elements/svg/desktop-words.ts",
     "./elements/svg/drawing-styles.ts",
     "./elements/svg/path-measure.ts",

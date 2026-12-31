@@ -42,6 +42,7 @@ import { movesTogether } from '../css/css-moves.ts';
 import { smoothShadows } from '../css/css-shadows.ts';
 import { withLastSteps } from '../css/css-steps.ts';
 import { writesSums } from '../css/css-sums.ts';
+import { HAS_BAR } from '../css/css-bars.ts';
 import { HAS_TABLE } from '../css/css-tables.ts';
 import { withoutLayers } from '../css/css-cascade.ts';
 import { dropOtherSteps, movesShapes } from '../css/css-drawings.ts';
@@ -295,13 +296,13 @@ export function writeFonts(fonts: readonly FontFile[], work: string, fontsGo: Fo
 export const PAGE_ENTRY = 'page.js';
 export const LOCALES_MODULE = 'locales.js';
 
-/** A tag that is no more than a box here, in a compiled template: `["table",0,…`. */
-const PLAIN_IN_TEMPLATE = new RegExp(`\\[["'](${PLAIN_TAGS.join('|')})["'],\\s*(?:\\d|null)`, 'g');
+/** A tag that is no more than a box here, in a compiled template: `["optgroup",0,…`, or with attributes, `["embed",["src",…`. */
+const PLAIN_IN_TEMPLATE = new RegExp(`\\[["'](${PLAIN_TAGS.join('|')})["'],\\s*(?:\\d|null|\\[)`, 'g');
 /** Where the build has said so already: it builds again after each change. */
 const toldOf = new Set<string>();
 
 /**
- * Where an app has a tag that a native page has no counterpart for, as `src/Prices.auwla:12: <table>`. What is in it
+ * Where an app has a tag that a native page has no counterpart for, as `src/Prices.auwla:12: <embed>`. What is in it
  * shows all the same, one below the other.
  */
 export function tagsWithoutNative(output: Readonly<Record<string, string>>, root: string): string[] {
@@ -342,6 +343,7 @@ const BROWSER_PARTS: readonly { readonly file: string; readonly usedAs: RegExp; 
   // By what it asks a canvas for. A library such as three.js looks at the names of the classes too.
   { file: WEBGL_PART, usedAs: /["'`](?:experimental-)?webgl2?["'`]|\bWebGL2?RenderingContext\b/ },
   { file: 'elements/table/table.ts', usedAs: HAS_TABLE },
+  { file: 'elements/progress/progress.ts', usedAs: HAS_BAR },
   { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
   { file: 'lynx/window/observers/intersection-observer.ts', usedAs: /\bIntersectionObserver\b/ },

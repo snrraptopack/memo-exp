@@ -37,7 +37,6 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | --- | --- | --- |
 | In a table with `border-collapse: collapse`, the wider of two different edges that meet | both | the later cell's edge lies over the other; give both cells the same edge, or an edge to one side only, such as `border-bottom` |
 | `table.rows`, `insertRow()`, `row.cells` and `insertCell()` | both | they are not there; write the rows with `for`, or use `querySelectorAll('tr')` and `append()` |
-| `<meter>` and `<progress>` | both | nothing is drawn; use a box in a box, with a `width` in percent |
 | `scroll-snap-type` on the page as a whole | both | put it on a [box that scrolls](../writing/scrolling.md#pages-to-swipe-between) |
 | An element that moves from its place in one page to its place in the next, by a `view-transition-name` of its own | both | it goes with its page |
 | A [Google font](../writing/html.md#google-fonts) whose cut follows the size of the text, `opsz,wght@12..96,400..800` | both | name one cut in its address: `opsz,wght@48,400;48,800` |
@@ -117,7 +116,6 @@ The small ones first.
 - **A film from the app's own files.** Put the file in the Android app, and hand the player its address there.
 - **Edges in a table that differ.** `spacesOf` (`elements/table/table.ts`) knows how wide the edges of each cell are. For two that meet it could
   take away the narrower one.
-- **`<meter>` and `<progress>`.** Two boxes, one in the other, made as `<select>` makes its own, with the width from `value`, `min` and `max`.
 - **Emoji in colour.** The emoji font of Windows keeps each one as layers, with a colour for each (`COLR`, `CPAL`). Read them in
   `apis/letters/font-file.js`, and paint a shape for each layer. The font of a Mac keeps pictures instead.
 - **`drawImage()` of an `<svg>`.** On the desktop its text can go into the drawing as it is. Android has to make a picture of it

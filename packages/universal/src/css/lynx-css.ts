@@ -46,6 +46,7 @@
 import { generate, parse, walk, type CssNode, type List, type ListItem, type Rule } from 'css-tree';
 import { Features, transform } from 'lightningcss';
 import { dropNames, gridByPart, numberPlaces, rowPlaces } from './css-areas.ts';
+import { barsAsElements } from './css-bars.ts';
 import { withFirstValues } from './css-cascade.ts';
 import { dropLostSelectors, idsAsClasses, nativeSelector, starsForTags, weighClasses, writeOutChoices } from './css-classes.ts';
 import { cssContext, type CssContext } from './css-context.ts';
@@ -132,6 +133,7 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
     notes.insets = insets;
   }
   writeOutChoices(ast);
+  barsAsElements(ast);
   mediaAsClasses(ast, notes);
   containersAsClasses(ast, notes);
   gatherRules(ast);

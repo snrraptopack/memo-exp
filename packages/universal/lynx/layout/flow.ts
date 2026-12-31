@@ -55,7 +55,7 @@ import { keepSticky } from './sticky-box';
 const FLOW_TAGS: ReadonlySet<string> = new Set([...BLOCK_TAGS, ...INLINE_TAGS, 'button']);
 /** Those that stand in a line with the words beside them: words themselves, and what stands there as one piece. */
 const LINE_TAGS: ReadonlySet<string> = new Set([
-  ...INLINE_TAGS, BREAK_TAG, 'button', 'canvas', 'iframe', 'img', 'input', 'select', 'svg', 'textarea', 'video',
+  ...INLINE_TAGS, BREAK_TAG, 'button', 'canvas', 'iframe', 'img', 'input', 'meter', 'progress', 'select', 'svg', 'textarea', 'video',
 ]);
 
 /** The pieces Lynx has no room for in a text: a line with one is a row of pieces, words among them. */

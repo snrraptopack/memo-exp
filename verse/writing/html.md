@@ -28,12 +28,13 @@ text, laid out as a browser would.
 | Pressing | `button`, `a` |
 | Pictures | [`img`, `svg`](./pictures.md), [`canvas`](#draw-on-a-canvas) |
 | Forms | [`form`, `fieldset`, `legend`, `label`, `select`, `option`](#forms), [`input`, `textarea`](./text-fields.md) |
+| How far, how much | [`progress`, `meter`](#progress-bars-and-meters) |
 | Opening and closing | `details`, `summary`. With the same `name`, one of them is open at a time |
 | Over the page | [`dialog`](./dialogs.md) |
 | Films, sound and web pages | [`video`, `audio`, `iframe`](./video-and-web-pages.md) |
 | The desktop window | [`menu` and `menuitem`](../running/desktop.md#the-windows-title-and-menus) in a `<head>` |
 
-Any other tag, such as `<meter>` or `<progress>`, is a plain box that shows what is in it. The build names each place where your app
+Any other tag, such as `<embed>` or `<object>`, is a plain box that shows what is in it. The build names each place where your app
 has one.
 
 One attribute is Auwla's own: `onRefresh`, for [pulling a list down](./scrolling.md#pull-to-refresh).
@@ -110,6 +111,61 @@ export function Prices() {
 ```
 
 **Rows that become cards on a phone** work as well: give the `<table>`, its rows and its cells `display: block` in a `@media (max-width: 600px)`.
+
+## Progress bars and meters
+
+A `<progress>` shows how far something has come. Give it the `value` that is done and the `max` there is to do, which is 1 if
+you leave it out. Without a `value` nobody knows how far it is, and the bar moves until you give it one:
+
+```auwla
+export function Upload() {
+  let sent: number | undefined;
+  let total = 1;
+
+  return (
+    <section class="upload">
+      <label>"Your photos" <progress class="sent" value={sent} max={total} /></label>
+      <p>sent === undefined ? "Getting ready" : `${sent} of ${total} sent`</p>
+      <button onClick={() => { total = 12; sent = (sent ?? 0) + 1; }}>"Send one"</button>
+    </section>
+  );
+}
+
+<style>
+  .upload { display: flex; flex-direction: column; gap: 8px; }
+  .sent { width: 100%; accent-color: #1098ad; }
+</style>
+```
+
+A `<meter>` shows how much there is of something, such as the space used on a disk. `min` and `max` are its ends, 0 and 1 if you
+leave them out. `low` and `high` part it in three, and `optimum` is a number in the part that is best. The bar is green
+there, yellow one part further, and red in the third:
+
+```auwla
+export function Disk() {
+  let used = 0.82;
+
+  return <p>"Used " <meter value={used} low={0.5} high={0.8} optimum={0} /> ` ${Math.round(used * 100)} percent`</p>;
+}
+```
+
+A width, a height and `accent-color` work as in a browser. For a look of your own, take away the browser's with
+`appearance: none` and style the two parts of the bar. Chrome and Safari have other names for them than Firefox, so a web app
+writes both. On a phone and on the desktop either will do:
+
+```css
+.sent { appearance: none; height: 12px; border: none; border-radius: 6px; background: #e9ecf4; overflow: hidden; }
+/* All of the bar, in Chrome and Safari. In Firefox it is the element itself. */
+.sent::-webkit-progress-bar { background: #e9ecf4; }
+/* As much of it as is done. */
+.sent::-webkit-progress-value { background: #7048e8; transition: width 300ms; }
+.sent::-moz-progress-bar { background: #7048e8; }
+```
+
+For a `<meter>` the parts are `::-webkit-meter-bar`, and `::-webkit-meter-optimum-value`, `::-webkit-meter-suboptimum-value` and
+`::-webkit-meter-even-less-good-value` for the green, the yellow and the red bar. Firefox has `::-moz-meter-bar`.
+
+Words between `<progress>` and `</progress>` are for browsers that have no such bar. They don't show.
 
 ## Forms
 

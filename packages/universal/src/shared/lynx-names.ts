@@ -17,6 +17,12 @@ export const HOVER_CLASS = 'aw-hover';
 /** The class every HTML element has on a native page, for the first styles a browser gives them (`lynx/styles/html.css`). */
 export const HTML_CLASS = 'aw-html';
 
+/** The two boxes that make a `<progress>` or a `<meter>`: all of its bar, and in it as much as is full (`elements/progress/`). */
+export const BAR_CLASS = 'aw-bar';
+export const FILL_CLASS = 'aw-bar-fill';
+/** Beside `FILL_CLASS` in a `<meter>`, with `good`, `fair` or `poor` behind it. */
+export const VERDICT_CLASS_PREFIX = 'aw-bar-';
+
 /** What the class of a component's own styles begins with. */
 export const SCOPE_CLASS_PREFIX = 'aw-s-';
 

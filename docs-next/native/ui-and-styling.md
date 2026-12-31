@@ -8,9 +8,9 @@ For core authoring guides, refer to [Styling](../styling.md), [Two-way bindings]
 
 ## Standard HTML works out of the box
 
-You never import `<View>` or `<Text>` wrappers. Semantic HTML — layout containers, typography, lists (with `list-style` and `::marker`), buttons, links, [`<table>`](../../verse/writing/html.md#tables), `<details>`/`<summary>`, `<dialog>`, forms, `<img>`, inline `<svg>`, 2D `<canvas>`, and (on phones) `<video>`, `<audio>`, and `<iframe>` — all compile directly to native elements.
+You never import `<View>` or `<Text>` wrappers. Semantic HTML — layout containers, typography, lists (with `list-style` and `::marker`), buttons, links, [`<table>`](../../verse/writing/html.md#tables), [`<progress>` and `<meter>`](../../verse/writing/html.md#progress-bars-and-meters), `<details>`/`<summary>`, `<dialog>`, forms, `<img>`, inline `<svg>`, 2D `<canvas>`, and (on phones) `<video>`, `<audio>`, and `<iframe>` — all compile directly to native elements.
 
-A few tags, such as `<meter>` and `<progress>`, have no native counterpart yet. If you use one, the build prints the exact file and line.
+A few tags, such as `<embed>` and `<object>`, have no native counterpart yet. If you use one, the build prints the exact file and line.
 
 ---
 

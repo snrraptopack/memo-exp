@@ -46,15 +46,21 @@ it('says what it needs when the entry mounts nothing, or a component of its own'
 });
 
 it('says where the app has a tag that a native page shows as a plain box', () => {
-  const root = projectWith('src/Prices.auwla', 'component Prices() {\n  <main>\n    <table><tr><td><meter value={1} /></td></tr></table>\n    <progress />\n  </main>\n}\n');
-  const compiled = 'const $t0 = ["main",0,["table",0,["tr",0,["td",0,["meter",0]]]],["progress",0]];\n';
+  const root = projectWith('src/Prices.auwla', 'component Prices() {\n  <main>\n    <table><tr><td><embed src="/a.pdf" /></td></tr></table>\n    <object />\n  </main>\n}\n');
+  const compiled = 'const $t0 = ["main",0,["table",0,["tr",0,["td",0,["embed",["src","/a.pdf"]]]]],["object",0]];\n';
   expect(tagsWithoutNative({ './src/Prices.auwla': compiled }, root)).toEqual([
-    './src/Prices.auwla:3: <meter>',
-    './src/Prices.auwla:4: <progress>',
+    './src/Prices.auwla:3: <embed>',
+    './src/Prices.auwla:4: <object>',
   ]);
 
   // A list of words in the app's own code is no template.
-  expect(tagsWithoutNative({ './src/words.ts': 'const kinds = ["meter", "chair"];\n' }, root)).toEqual([]);
+  expect(tagsWithoutNative({ './src/words.ts': 'const kinds = ["object", "chair"];\n' }, root)).toEqual([]);
+});
+
+it('gives only an app with a <progress> or a <meter> what draws one', () => {
+  expect(usedBrowserParts('const $t0 = ["main",0,["progress",0]];')).toEqual(['elements/progress/progress.ts']);
+  expect(usedBrowserParts('const $t0 = ["main",0,["meter",["max","5"]]];')).toEqual(['elements/progress/progress.ts']);
+  expect(usedBrowserParts('const $t0 = ["main",0]; const kinds = ["progress", "done"]; let progress = 1;')).toEqual([]);
 });
 
 it('gives only an app with a <table> what lays one out', () => {

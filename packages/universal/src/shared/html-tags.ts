@@ -7,7 +7,7 @@
  * Tags that a browser makes something of that a native page has no counterpart for. Each is a plain box here, one below
  * the other, so what is in it still shows. The build says so where an app has one (`tagsWithoutNative`).
  */
-export const PLAIN_TAGS = ['datalist', 'embed', 'meter', 'object', 'optgroup', 'progress'] as const;
+export const PLAIN_TAGS = ['datalist', 'embed', 'object', 'optgroup'] as const;
 
 /** The tags of a table and its parts (`elements/table/`). */
 const TABLE_TAGS = ['caption', 'col', 'colgroup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr'] as const;
@@ -29,7 +29,7 @@ export const INLINE_TAGS = [
 export const SILENT_TAGS: ReadonlySet<string> = new Set(['source', 'track', 'wbr']);
 
 /** Tags the person does something with, or that show something of their own. They stand in a line too. */
-export const CONTROL_TAGS = ['audio', 'button', 'canvas', 'iframe', 'img', 'input', 'option', 'select', 'textarea', 'video'] as const;
+export const CONTROL_TAGS = ['audio', 'button', 'canvas', 'iframe', 'img', 'input', 'meter', 'option', 'progress', 'select', 'textarea', 'video'] as const;
 
 /** A tag that breaks the line. */
 export const BREAK_TAG = 'br';
