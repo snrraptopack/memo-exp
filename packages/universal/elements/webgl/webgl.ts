@@ -15,6 +15,7 @@
 import { isAndroid } from '../../lynx/platform';
 import { onPage } from '../../lynx/tree/attached-page';
 import { defineMissing } from '../../lynx/web-platform/define';
+import { holdFramesWhile } from '../../lynx/web-platform/frames';
 import type { Place } from '../canvas/board';
 import { addContext, type Canvas, type OtherDrawing } from '../canvas/canvas';
 import { Commands } from './commands';
@@ -96,6 +97,8 @@ function install(device: Device): void {
   addContext('webgl', (canvas, place, given) => begin(device, WebGLRenderingContext, canvas, place, given));
   addContext('experimental-webgl', (canvas, place, given) => begin(device, WebGLRenderingContext, canvas, place, given));
   addContext('webgl2', (canvas, place, given) => begin(device, WebGL2RenderingContext, canvas, place, given));
+
+  holdFramesWhile(() => device.isBehind());
 
   defineMissing('WebGLRenderingContext', WebGLRenderingContext);
   defineMissing('WebGL2RenderingContext', WebGL2RenderingContext);

@@ -55,13 +55,18 @@ public final class GlUI extends LynxUI<View> {
     public void auwlaGl(ReadableMap question, Callback callback) {
         String canvas = question.getString("canvas");
         String ask = question.getString("ask");
+        if (ask.equals("behind")) {
+            // Answered here: the thread that draws is busy.
+            callback.invoke(DONE, behind(canvas));
+            return;
+        }
         GlWork work = new GlWork(
             bytes(question.getString("commands")), strings(question.getArray("texts")), pictures(question.getArray("pictures")),
             question.getBoolean("isFrame"), ask, numbers(question.getArray("numbers")), strings(question.getArray("words")));
 
         if (ask.isEmpty()) {
             GlThread.tell(canvas, work);
-            callback.invoke(DONE, new JavaOnlyMap());
+            callback.invoke(DONE, work.isFrame ? behind(canvas) : new JavaOnlyMap());
             return;
         }
         if (ask.equals("begin")) {
@@ -79,6 +84,13 @@ public final class GlUI extends LynxUI<View> {
             answer.putString("json", (String) said);
         }
         callback.invoke(DONE, answer);
+    }
+
+    /** `1` where a frame of this canvas waits for the one before it. */
+    private static JavaOnlyMap behind(String canvas) {
+        JavaOnlyMap answer = new JavaOnlyMap();
+        answer.putString("json", GlThread.isBehind(canvas) ? "1" : "0");
+        return answer;
     }
 
     /** The bytes that the page wrote as a text, one in the low bits of each character. */

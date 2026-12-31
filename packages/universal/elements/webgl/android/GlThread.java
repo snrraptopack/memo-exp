@@ -7,6 +7,7 @@ import android.util.Log;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -14,8 +15,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * The thread that draws for all WebGL contexts, in the order that the page asked for it. The page goes on meanwhile.
  *
- * It is at most one frame behind. When the next one comes before the last is drawn, the page waits, as a browser would not
- * ask it for the next one yet.
+ * A page whose canvas has a frame waiting asks for no other until the one before that is drawn (`isBehind`), as in a browser.
+ * It does so by not running `requestAnimationFrame` (`lynx/web-platform/frames.ts`), so that it has time for the person. One
+ * that draws at other times, as from a timer, is stopped here once too many wait: they would fill the phone's memory.
  */
 final class GlThread {
 
@@ -27,8 +29,11 @@ final class GlThread {
     /** The contexts, by the names of their canvases. Only that thread uses this. */
     private static final Map<String, GlContext> CONTEXTS = new HashMap<>();
 
-    /** Taken while a frame is on its way. */
-    private static final Semaphore FRAME = new Semaphore(1);
+    /** How many frames of a canvas there can be, with the one being drawn. */
+    private static final int MOST_FRAMES = 3;
+
+    /** For each canvas, how many more frames it can have. */
+    private static final Map<String, Semaphore> ROOM = new ConcurrentHashMap<>();
 
     private GlThread() {}
 
@@ -42,8 +47,9 @@ final class GlThread {
     }
 
     static void tell(String canvas, GlWork work) {
-        if (work.isFrame) {
-            waitFor(() -> FRAME.tryAcquire(LONGEST_WAIT, TimeUnit.SECONDS));
+        Semaphore room = work.isFrame ? ROOM.computeIfAbsent(canvas, name -> new Semaphore(MOST_FRAMES)) : null;
+        if (room != null) {
+            waitFor(() -> room.tryAcquire(LONGEST_WAIT, TimeUnit.SECONDS));
         }
         run(() -> {
             try {
@@ -51,11 +57,17 @@ final class GlThread {
             } catch (RuntimeException error) {
                 Log.e("Auwla", "WebGL could not draw.", error);
             } finally {
-                if (work.isFrame) {
-                    FRAME.release();
+                if (room != null) {
+                    room.release();
                 }
             }
         });
+    }
+
+    /** Whether a frame of this canvas waits for the one before it. */
+    static boolean isBehind(String canvas) {
+        Semaphore room = ROOM.get(canvas);
+        return room != null && MOST_FRAMES - room.availablePermits() > 1;
     }
 
     /** What it says to the question in `work`: a `String` with JSON, a `byte[]`, or null. `picture` is what the canvas shows. */
@@ -83,6 +95,7 @@ final class GlThread {
     }
 
     private static void loseOne(String canvas) {
+        ROOM.remove(canvas);
         GlContext context = CONTEXTS.remove(canvas);
         if (context != null) {
             context.lose();

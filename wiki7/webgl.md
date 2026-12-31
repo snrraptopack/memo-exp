@@ -34,7 +34,12 @@ the app ─▶ context.ts ─▶ commands.ts ─▶ a Device ─▶ the platform
   first tells what is written and then waits, so whatever can be answered on the page is. A program is asked about once after its link.
 - **A command's number is its place in `LIST`.** Add new ones at the end. [webgl-players.test.ts](../packages/universal/tests/webgl-players.test.ts)
   holds every player against that list, its numbers and what each command takes.
-- **Android draws in a thread of its own,** at most one frame behind. The canvas is shown as a picture of the canvas element, so round
+- **A page asks for no new frame while the one before the last is still being drawn** (`Device.isBehind`, `holdFramesWhile` in
+  [frames.ts](../packages/universal/lynx/web-platform/frames.ts)), as in a browser. Its `requestAnimationFrame` callback waits, and the page has time
+  for a touch. Before, the page's own thread waited for the graphics chip, and a phone said that the app does not respond.
+- **Take the place in the list before writing into it** (`Commands.add`). `start` may give the list more memory, and what was written into the old one is
+  lost: from 4,096 words in a frame, some commands were missing.
+- **Android draws in a thread of its own.** The canvas is shown as a picture of the canvas element, so round
   corners, borders, opacity and what lies over it work as with any element.
 
 ## What Lynx 4.3 does not let through
@@ -69,9 +74,10 @@ of size. A frame of that scene is one call with 1.3 kB, which takes 1 ms, after 
 
 **Not checked yet**: a real phone, Android before 10 (`glReadPixels` instead of a shared picture), and compressed textures.
 
-## Slow inside a component
+## A scene inside a component
 
-The same three.js loop written **inside a component's module** took about 400 ms a frame on the emulator. Auwla's runtime compares what
-`renderer`, `scene` and `camera` hold before and after each call, to see whether a view has to change. It is not about WebGL, and a website
-pays for it too. In a file that Auwla does not compile the loop takes 3 to 6 ms. See
-[Large library objects](../wiki/compiler/handlers.md#large-library-objects).
+Write the scene where you like: in a component, at the top of its file, or in a file of its own. Until 2026-12-31 the same three.js loop
+took about 400 ms a frame on the emulator inside a component's module, and 3 to 6 ms in a file that Auwla does not compile. Auwla's
+runtime compared what `renderer`, `scene` and `camera` held before and after each call, to see whether a view has to change. It now
+compares only what the page shows, and a scene is shown by its canvas alone. It was never about WebGL: a map or an editor had the same
+cost, on the web too. See [Large library objects](../wiki/compiler/handlers.md#large-library-objects).

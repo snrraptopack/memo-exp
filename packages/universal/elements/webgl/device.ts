@@ -32,6 +32,11 @@ export interface Device {
    */
   tell(canvas: string, batch: Batch, isFrame: boolean): boolean;
   /**
+   * Whether some canvas has a frame that still waits for the one before it to be drawn. The page then runs no
+   * `requestAnimationFrame` until it has caught up, as a browser does, and has time for the person meanwhile.
+   */
+  isBehind(): boolean;
+  /**
    * Carry out these, and answer something after them. WebGL answers at once, `gl.getUniformLocation(…)`, so this returns
    * with the answer. Undefined when there is none.
    */

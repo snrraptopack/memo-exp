@@ -109,7 +109,9 @@ export class Commands {
 
   /** A command of whole numbers alone, for those that are not in a hurry. */
   add(number: number, ...values: number[]): void {
-    this.ints.set(values, this.start(number, values.length));
+    // First: there may be more room, in other memory, after it.
+    const at = this.start(number, values.length);
+    this.ints.set(values, at);
   }
 
   /** The same with the number of `bytes` after the values, and then those. */

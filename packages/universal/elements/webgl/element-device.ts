@@ -45,10 +45,16 @@ function textOf(bytes: Uint8Array): string {
   return parts.join('').split('\0').join('\u0100');
 }
 
+/** For a question alone. */
+const NOTHING: Batch = { commands: new ArrayBuffer(0), texts: [], pictures: [] };
+
 export class ElementDevice implements Device {
   private element: ElementRef | undefined;
+  /** The canvases whose last frame came before the one before it was drawn, as far as the page knows. */
+  private readonly behind = new Set<string>();
 
   open(): void {
+    this.behind.clear();
     const { element: page, pageId } = nativePage();
     this.element = __CreateElement('auwla-webgl', pageId);
     __SetInlineStyles(this.element, 'position: absolute; left: 0px; top: 0px; width: 1px; height: 1px; opacity: 0;');
@@ -57,7 +63,26 @@ export class ElementDevice implements Device {
   }
 
   tell(canvas: string, batch: Batch, isFrame: boolean): boolean {
-    return this.call(canvas, batch, isFrame, { ask: '' }) !== undefined;
+    const answer = this.call(canvas, batch, isFrame, { ask: '' });
+    if (isFrame) {
+      this.noteBehind(canvas, answer);
+    }
+    return answer !== undefined;
+  }
+
+  isBehind(): boolean {
+    for (const canvas of this.behind) {
+      this.noteBehind(canvas, this.call(canvas, NOTHING, false, { ask: 'behind' }));
+    }
+    return this.behind.size > 0;
+  }
+
+  private noteBehind(canvas: string, answer: Answer | undefined): void {
+    if (answer?.json === '1') {
+      this.behind.add(canvas);
+    } else {
+      this.behind.delete(canvas);
+    }
   }
 
   ask(canvas: string, batch: Batch, question: Question): Answer | undefined {
