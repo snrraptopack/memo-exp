@@ -61,7 +61,10 @@ drag 0.5 0.8 0.5 0.4
 tap "Share"
 wait 4
 picture 8-share
-tap "Close"
+# It has no button to close it with. A press beside it does.
+tap 0.5 0.15
+gone "dismiss popup"
+see "nobody to share it with"
 tap "Save"
 wait 4
 picture 10-save
