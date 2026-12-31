@@ -141,6 +141,7 @@ command.
 - [Routing, data, server and storage](./native/routing-and-data.md)
 - [Device and native APIs](./native/device-apis.md)
 - [News from your server (push)](./native/push.md)
+- [Links that open your app](./native/links.md)
 - [Your own native code (plugins)](./native/plugins.md)
 - [Web APIs, DOM and npm packages](./native/web-apis-and-packages.md)
 - [Running and publishing](./native/running-and-publishing.md)

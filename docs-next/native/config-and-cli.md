@@ -21,6 +21,7 @@ export default defineNative({
     development: 'https://staging.yourapp.com',
     release: 'https://api.yourapp.com',
   },
+  links: ['https://yourapp.com/alert/:id'],
   background: { light: '#ffffff', dark: '#18181b' },
   edgeToEdge: false,
   keepData: true,
@@ -42,6 +43,7 @@ export default defineNative({
 | `version` | `string` | `'1.0.0'` | Semver string (`major.minor.patch`); bump for each store update |
 | `icon` | `string` | Auwla icon | Path to a square PNG (≥ 512×512); keep important artwork away from corners for circular icon masks |
 | `server` | `string \| { development?: string; release?: string }` | Local PC server in dev | Server URL for native requests and server functions. A single string applies to `--release` only; `--server <url>` overrides both |
+| `links` | `readonly string[]` | `[]` | Your pages that [a link of the web opens in the app](./links.md), written as your routes are: `['/alert/:id', '/invite/*']`. They are on `server`'s website; write a whole `https://` address for another one |
 | `background` | `string \| { light: string; dark: string }` | `'#ffffff'` | Launch splash & system bar backdrop (`#rrggbb`). Provide `{ light, dark }` for dark-mode apps |
 | `edgeToEdge` | `boolean` | `false` | Draw behind status and navigation bars (use `env(safe-area-inset-*)` in CSS; ignored if `safe-area-inset-top` is never referenced) |
 | `keepData` | `boolean` | `true` | Persist last read server data and keep up to 5 visited pages alive for instant back navigation and offline startup |
@@ -90,7 +92,7 @@ Most of the web platform already works natively. This short table covers the **f
 | --- | --- | --- |
 | Platforms | No iOS build command yet; desktop window is dev-only (no standalone installer) | Ship the web app for iOS and desktop users today |
 | Dynamic imports | Computed `import(variablePath)` fails to bundle | Use literal paths: `import('./feature')` |
-| Device APIs | No deep/app links or file sharing yet; no [news from your server](./push.md) on desktop; desktop stays in light mode | Text/URL `navigator.share` on Android; local `Notification` while running on desktop; in-app theme toggle for desktop |
+| Device APIs | No file sharing yet; no [links that open the app](./links.md) and no [news from your server](./push.md) on desktop; desktop stays in light mode | Text/URL `navigator.share` on Android; local `Notification` while running on desktop; in-app theme toggle for desktop |
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |
 | CSS effects | No `mix-blend-mode`, `@starting-style`, `border-image`, `perspective`, `::first-letter`, `counter()`, or runtime `document.head.append(style)` | Use `@keyframes`, imported CSS files, explicit `<span>` / `<ol>`, and `backdrop-filter: blur()` on Android |
 | Media | `<video>`, `<audio>`, and `<iframe>` work on Android only (empty on desktop); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |

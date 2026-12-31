@@ -61,6 +61,11 @@ public/
 Refer to them by that address, `<link rel="icon" href="/favicon.ico" />`. Don't import
 them.
 
+Files in `public/.well-known/` are served too. Other sites and programs look there for
+what your website says about itself, such as `security.txt`, or the file that lets
+[links open your app](./native/links.md). Auwla's server doesn't serve any other name that
+begins with a dot, but another host may. **Never put a secret in `public/`**.
+
 ## `robots.txt` and a sitemap
 
 A `robots.txt` that never changes goes in `public/`:

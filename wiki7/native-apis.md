@@ -195,6 +195,25 @@ none of its permissions.
 - **It ends with the page.** The code that hears the places is the page's, so nothing is left to do once the person swipes the app away.
 - Tried on Android 16: with the app in front, behind another, the screen off, and `dumpsys deviceidle force-idle`. Each place reached a server.
 
+## Links that open the app
+
+`links: ['/alert/:id']` in `native.config.ts`. No API of the page: a setting, and what the build writes from it
+([app-links.ts](../packages/universal/src/android/app-links.ts)). [The guide](../docs-next/native/links.md) is for an app's developer.
+
+- **They come in at a screen of their own** ([LinkScreen.java](../packages/universal/android/app/src/main/java/dev/auwla/host/LinkScreen.java)),
+  which shows nothing and opens the app as a notification does (`AppScreen.opening`). On the app's own screen each link started a second app
+  over the first: four links, four apps in one task. `launchMode="singleTask"` cures that too, but then the app's icon closes a camera or a
+  file picker that the app has opened.
+- **A filter for each website**, as Android mixes the paths and hosts within one.
+- **`:id` is `..*`**, which reaches over a slash. `pathAdvancedPattern` can stop there, from Android 12 on only.
+- **The website's address alone has an empty path** for Android, so `/` is written twice.
+- **The release prints `assetlinks.json`** with the fingerprint of its key. Google Play signs with another one.
+- **`/.well-known/`** is the one name with a dot that the built server serves ([assets.ts](../packages/adapters/src/assets.ts)).
+
+Tried on an emulator (Android 16, 2026-12-30), with the links allowed by `pm set-app-links`: from Chrome and from `adb`, the app open, behind,
+swiped away and stopped; a query and a fragment; an address with two slashes; a page not named, which Chrome opens. Not tried: a website that
+Android has checked itself, and Android older than 16.
+
 ## The device's state and cookies
 
 These need no call to the host, so every app has them.
@@ -225,12 +244,6 @@ These need no call to the host, so every app has them.
   [cookie-rules.js](../packages/universal/desktop/cookie-rules.js); on Android the host has OkHttp's rules. Only an app
   that names `document.cookie` gets the page's part.
 
-## First: what almost every app needs
-
-| What | What the app writes | On Android | On the desktop |
-| --- | --- | --- | --- |
-| Links that open the app | the router: `https://yourapp.com/r/…` opens `/r/…` | app links | a protocol of its own |
-
 ## Next: what makes an app feel native
 
 | What | What the app writes | Notes |
@@ -259,5 +272,5 @@ Without a name there, each a small module: a local database, calendars, payments
 
 ## Order
 
-1. Links that open the app.
+1. WebGL, for maps ([elements/canvas](../packages/universal/elements/canvas)).
 2. The table above, from the top.

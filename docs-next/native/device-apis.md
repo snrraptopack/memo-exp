@@ -27,6 +27,7 @@ You write `navigator.share()`, `navigator.clipboard`, `navigator.geolocation`, `
 | Battery | `navigator.getBattery()` | Chromium | No | Yes |
 | Haptic vibration | `navigator.vibrate()` | Some | No | Yes |
 | External links (`https:`, `mailto:`, `tel:`) | `<a href="…">` | Yes | Yes | Yes |
+| [Links that open the app](./links.md) | `links` in `native.config.ts` | — | No | Yes |
 | Online / offline status | `navigator.onLine`, `online` / `offline` | Yes | Yes | Yes |
 | Foreground / background | `document.visibilityState`, `visibilitychange` | Yes | Yes | Yes |
 | Dark mode | `@media (prefers-color-scheme: dark)` | Yes | Light only | Yes |

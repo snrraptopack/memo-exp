@@ -19,7 +19,7 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 
 | Missing | Where | What to do instead |
 | --- | --- | --- |
-| Links that open the app | both | they open in the browser |
+| [Links that open the app](../features/links-out.md#links-into-the-app) | desktop | they open in the browser |
 | [News from your server](../features/notifications.md#from-your-server-while-the-app-is-closed) while the app is closed | desktop, and Android without Google Play | the app's own notifications work while it runs |
 | Pictures in a notification: `icon`, `image`, `badge` | Android | it shows the app's own icon |
 | A button of a notification that opens a website takes the notification away | Android | it stays until the person swipes it away; one that opens a page of the app takes it away |
@@ -129,8 +129,9 @@ The small ones first.
 - **Arabic, pairs of letters and `.otf` fonts.** Three things are missing: the order of a text that runs from right to left, the
   font's own rules for joining and for pairs (`GSUB`, `GPOS`), and `CFF` outlines. Try HarfBuzz in the host first, which may do all
   but the order. Weigh its size against reading the tables ourselves.
-- **Links that open the app, recording sound.** Their order and what each needs is in the
-  [plan of the native APIs](../../wiki7/native-apis.md#first-what-almost-every-app-needs).
+- **Links that open the app, on the desktop.** They need an app that is installed, which `auwla desktop` is not. See "An app for the
+  desktop that others can install" below.
+- **Recording sound.** What it needs is in the [plan of the native APIs](../../wiki7/native-apis.md#later).
 - **Pictures in a notification.** `PushReceiver` could load `image` before it shows one, with a short limit of time, and `icon` as the large
   one. Show it without at first, so that a slow picture never holds up the news.
 - **A notification's button to a website.** Let it open a screen of ours that is never seen, which takes the notification away and opens

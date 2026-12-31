@@ -19,6 +19,7 @@
 | know how full the battery is | [The battery](./battery.md) | some | no | yes |
 | buzz | [Buzz](./vibration.md) | some | no | yes |
 | open a website, a mail or a call | [Links out of the app](./links-out.md) | yes | yes | yes |
+| open the app from a link in a message | [Links into the app](./links-out.md#links-into-the-app) | the website | no | yes |
 | keep people signed in | [Signing in](./sign-in.md) | yes | yes | yes |
 | know if there is a network | [Being offline](./offline.md) | yes | yes | yes |
 | know if the app is in front | [Leaving and coming back](./app-lifecycle.md) | yes | yes | yes |
@@ -61,4 +62,4 @@ Write it yourself, in a folder of your app: [Your own native code](../../docs-ne
 
 ## What is coming
 
-Links that open the app. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).
+How the phone is held and moved, scanning a code, and the camera inside your page. The full list, and the order, is in the [plan](../../wiki7/native-apis.md).

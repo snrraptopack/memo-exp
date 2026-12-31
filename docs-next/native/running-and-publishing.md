@@ -159,6 +159,7 @@ The build outputs two artifacts in `dist/`:
 | `dist/<name>.aab` | Upload to Google Play Console |
 
 - **Google Play 16 KB page-size compliance:** Supported automatically out of the box (emulator-only libraries are excluded from release builds).
+- **Links that open the app:** With `links` in `native.config.ts`, the build also prints the file your website needs. See [Links that open your app](./links.md#step-3-tell-the-phones-that-the-app-is-yours).
 - **Updating an existing app:** Bump `version` (and optionally `android.versionCode`) in `native.config.ts`, then run `npx auwla android --release` again.
 
 ### Building releases in CI (non-interactive)
