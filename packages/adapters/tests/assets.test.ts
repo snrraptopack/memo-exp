@@ -38,6 +38,20 @@ describe.each([['bun', bunAssets], ['node', nodeAssets]] as const)('%s productio
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
 
+  it('serves /.well-known/, which others look for by that name, and nothing hidden in it', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'auwla-assets-'));
+    try {
+      const files = ['.well-known/assetlinks.json', '.well-known/apple-app-site-association', '.well-known/.env', '.well-known/a/.git/config', '.git/.well-known/x.txt', 'a/.well-known/x.txt'];
+      for (const file of files) {
+        await mkdir(join(directory, file, '..'), { recursive: true });
+        await writeFile(join(directory, file), '[]');
+      }
+      const assets = createAssets(pathToFileURL(directory + '/'), { files });
+      const served = await Promise.all(files.map(async (file) => (await assets(new Request(`http://localhost/${file}`)))?.headers.get('content-type')));
+      expect(served).toEqual(['application/json; charset=utf-8', 'application/json; charset=utf-8', undefined, undefined, undefined, undefined]);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
   // FINALIZE P2: validation, ranges, precompressed copies and the types a site serves.
   it('answers 304 to a copy the browser has, by ETag', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'auwla-assets-'));

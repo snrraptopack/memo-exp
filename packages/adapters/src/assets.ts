@@ -25,10 +25,26 @@ export interface ResolvedAsset {
 
 export const PLAIN_PATH = /^https?:\/\/[^/?#\\]+(\/(?!\.)[\w-]*(?:[/.][\w-]+)*\/?)(?:\?[^#]*)?$/;
 
-/** Only serve files declared by the build; HTML is always application-owned. */
+/**
+ * Whether the server gives out a file of the build. HTML is always application-owned, and a name that begins with a dot is
+ * one to hide, `.env`. Only `/.well-known/` is a folder that others look for by that name: Android's `assetlinks.json`,
+ * `security.txt` (https://www.rfc-editor.org/rfc/rfc8615).
+ */
+export function isServed(file: string): boolean {
+  const inside = file.startsWith('.well-known/') ? file.slice('.well-known/'.length) : file;
+  return !file.endsWith('.html') && !inside.split('/').some((segment) => segment.startsWith('.'));
+}
+
+/** What a browser is told a file is. Apple looks for one that has no ending, and wants it as JSON. */
+export function contentTypeOf(file: string): string {
+  return file === '.well-known/apple-app-site-association'
+    ? mimeTypes.json!
+    : mimeTypes[file.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream';
+}
+
+/** Only serve files declared by the build. */
 export function assetResolver(options: AssetOptions) {
-  const files = new Set(options.files.filter(file => !file.endsWith('.html') &&
-    !file.split('/').some(segment => segment.startsWith('.'))));
+  const files = new Set(options.files.filter(isServed));
   const base = options.base ?? '/';
   const assetsDir = (options.assetsDir ?? 'assets').replace(/\/$/, '') + '/';
   if (!base.startsWith('/') || !base.endsWith('/')) throw new TypeError('Asset base must be an absolute URL path ending in /');
@@ -44,7 +60,7 @@ export function assetResolver(options: AssetOptions) {
     const file = pathname.slice(base.length);
     if (!files.has(file)) return file.startsWith(assetsDir) ? null : undefined;
     const headers = new Headers({
-      'content-type': mimeTypes[file.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream',
+      'content-type': contentTypeOf(file),
       'x-content-type-options': 'nosniff',
       'cache-control': file.startsWith(assetsDir) && /-[\w-]{8,}\.[^.]+$/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache',
     });

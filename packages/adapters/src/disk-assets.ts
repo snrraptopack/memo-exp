@@ -13,7 +13,8 @@
 import { readFileSync, statSync, type Stats } from 'node:fs';
 import {
   acceptedEncoding,
-  mimeTypes,
+  contentTypeOf,
+  isServed,
   notModified,
   PLAIN_PATH,
   requestedRange,
@@ -92,8 +93,7 @@ export function createDiskAssetHandler(
   options: AssetOptions,
   runtime: DiskAssetRuntime,
 ) {
-  const fileSet = new Set(options.files.filter((file) => !file.endsWith('.html')
-    && !file.split('/').some((segment) => segment.startsWith('.'))));
+  const fileSet = new Set(options.files.filter(isServed));
   const base = options.base ?? '/';
   const assetsDir = (options.assetsDir ?? 'assets').replace(/\/$/, '') + '/';
   if (!base.startsWith('/') || !base.endsWith('/')) {
@@ -102,14 +102,13 @@ export function createDiskAssetHandler(
 
   const declared = new Map<string, DeclaredAsset>();
   for (const file of fileSet) {
-    const ext = file.split('.').at(-1)!.toLowerCase();
     const immutable = file.startsWith(assetsDir) && HASHED_ASSET.test(file);
     const br = fileSet.has(file + '.br') ? file + '.br' : undefined;
     const gzip = fileSet.has(file + '.gz') ? file + '.gz' : undefined;
     declared.set(file, {
       file,
       path: assetUrl(file, root),
-      contentType: mimeTypes[ext] ?? 'application/octet-stream',
+      contentType: contentTypeOf(file),
       cacheControl: immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       immutable,
       compressed: {

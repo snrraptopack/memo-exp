@@ -15,7 +15,8 @@ export function createAssetHandler(binding: () => AssetsBinding, options: AssetO
     const file = asset?.file ?? decodeURIComponent(url.pathname).slice(base.length);
     // Additional Worker-imported chunks are moved into the client output after
     // the server build, so the assets binding can resolve these generated paths.
-    if (file.split('/').some(segment => segment.startsWith('.'))) return new Response('Not Found', { status: 404 });
+    // One the resolver knows has been checked there.
+    if (asset === null && file.split('/').some(segment => segment.startsWith('.'))) return new Response('Not Found', { status: 404 });
     url.pathname = '/' + file.split('/').map(encodeURIComponent).join('/');
     const response = await binding().fetch(new Request(url, request));
     if (response.status === 404) return new Response('Not Found', { status: 404 });
