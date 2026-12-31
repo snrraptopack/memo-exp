@@ -148,9 +148,17 @@ jobs:
           unzip -q /tmp/xcodegen.zip -d /tmp
           mkdir -p Page
           /tmp/xcodegen/bin/xcodegen generate --quiet
-          xcodebuild build-for-testing -project Host.xcodeproj -scheme Host -derivedDataPath build \
-            -destination "id=$PHONE" -clonedSourcePackagesDirPath ~/Library/Caches/auwla/swift-packages \
-            | grep -E "(error|warning): |BUILD|TEST BUILD|Undefined|ld: " | sort -u
+          build() {
+            xcodebuild build-for-testing -project Host.xcodeproj -scheme Host -derivedDataPath build \
+              -destination "id=$PHONE" -clonedSourcePackagesDirPath ~/Library/Caches/auwla/swift-packages 2>&1 \
+              | tee build/xcodebuild.log | grep -E "(error|warning): |BUILD|TEST BUILD|Undefined|ld: " | sort -u
+          }
+          # Now and then Xcode sees no simulator at all while one starts, and does a little later.
+          for try in 1 2 3; do
+            build && break
+            if [ "$try" = 3 ] || ! grep -q "Unable to find a device" build/xcodebuild.log; then exit 1; fi
+            sleep 20
+          done
 
       - uses: actions/cache/save@v4
         if: always() && steps.app.outputs.cache-hit != 'true' && steps.lynx.outputs.cache-hit != 'true'
