@@ -250,8 +250,8 @@ final class GlCommands {
             case DEPTH_FUNC: glDepthFunc(i(0)); break;
             case DEPTH_MASK: glDepthMask(is(0)); break;
             case DEPTH_RANGE: glDepthRangef(f(0), f(1)); break;
-            case DISABLE: glDisable(i(0)); break;
-            case ENABLE: glEnable(i(0)); break;
+            case DISABLE: context.enable(i(0), false); break;
+            case ENABLE: context.enable(i(0), true); break;
             case FINISH: glFinish(); break;
             case FLUSH: glFlush(); break;
             case FRONT_FACE: glFrontFace(i(0)); break;
@@ -278,7 +278,7 @@ final class GlCommands {
             case READ_PIXELS_TO_BUFFER: context.reading(() -> glReadPixels(i(0), i(1), i(2), i(3), i(4), i(5), i(6))); break;
             case RENDERBUFFER_STORAGE: glRenderbufferStorage(i(0), i(1), i(2), i(3)); break;
             case RENDERBUFFER_STORAGE_MULTISAMPLE: glRenderbufferStorageMultisample(i(0), i(1), i(2), i(3), i(4)); break;
-            case READ_BUFFER: glReadBuffer(i(0)); break;
+            case READ_BUFFER: glReadBuffer(context.part(GL_READ_FRAMEBUFFER, i(0), GL_BACK)); break;
             case COPY_BUFFER_SUB_DATA: glCopyBufferSubData(i(0), i(1), i(2), i(3), i(4)); break;
             case CLEAR_BUFFERFI: glClearBufferfi(i(0), i(1), f(2), i(3)); break;
             case CLEAR_BUFFERFV: glClearBufferfv(i(0), i(1), floats(2)); break;
@@ -328,9 +328,9 @@ final class GlCommands {
             case FRAMEBUFFER_RENDERBUFFER: glFramebufferRenderbuffer(i(0), i(1), GL_RENDERBUFFER, name(2)); break;
             case FRAMEBUFFER_TEXTURE2_D: glFramebufferTexture2D(i(0), i(1), i(2), name(3), i(4)); break;
             case FRAMEBUFFER_TEXTURE_LAYER: glFramebufferTextureLayer(i(0), i(1), name(2), i(3), i(4)); break;
-            case DRAW_BUFFERS: glDrawBuffers(i(0), list(1, i(0)), 0); break;
-            case INVALIDATE_FRAMEBUFFER: glInvalidateFramebuffer(i(0), i(1), list(2, i(1)), 0); break;
-            case INVALIDATE_SUB_FRAMEBUFFER: glInvalidateSubFramebuffer(i(0), i(5), list(6, i(5)), 0, i(1), i(2), i(3), i(4)); break;
+            case DRAW_BUFFERS: glDrawBuffers(i(0), context.parts(GL_DRAW_FRAMEBUFFER, list(1, i(0)), GL_BACK), 0); break;
+            case INVALIDATE_FRAMEBUFFER: glInvalidateFramebuffer(i(0), i(1), context.parts(i(0), list(2, i(1)), GL_COLOR), 0); break;
+            case INVALIDATE_SUB_FRAMEBUFFER: glInvalidateSubFramebuffer(i(0), i(5), context.parts(i(0), list(6, i(5)), GL_COLOR), 0, i(1), i(2), i(3), i(4)); break;
 
             case ATTACH_SHADER: glAttachShader(name(0), name(1)); break;
             case DETACH_SHADER: glDetachShader(name(0), name(1)); break;

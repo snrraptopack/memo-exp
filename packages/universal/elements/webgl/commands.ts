@@ -107,7 +107,24 @@ export class Commands {
     return at;
   }
 
-  /** A command of whole numbers alone, for those that are not in a hurry. */
+  /** A command of one whole number. */
+  one(number: number, value: number): void {
+    const at = this.start(number, 1);
+    this.ints[at] = value;
+  }
+
+  /** A command of two. */
+  two(number: number, first: number, second: number): void {
+    const at = this.start(number, 2);
+    const { ints } = this;
+    ints[at] = first;
+    ints[at + 1] = second;
+  }
+
+  /**
+   * A command of whole numbers alone, for those that are not in a hurry. The list for `values` and the call that copies it cost
+   * more than all the rest where JavaScript is only interpreted, so what a scene calls for each of its shapes does without.
+   */
   add(number: number, ...values: number[]): void {
     // First: there may be more room, in other memory, after it.
     const at = this.start(number, values.length);

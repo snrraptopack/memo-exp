@@ -29,8 +29,12 @@ const [FRAMEBUFFER, READ_FRAMEBUFFER, DRAW_FRAMEBUFFER, RENDERBUFFER] = [0x8d40,
 const [DEPTH_ATTACHMENT, STENCIL_ATTACHMENT, DEPTH_STENCIL_ATTACHMENT] = [0x8d00, 0x8d20, 0x821a];
 const [DEPTH_STENCIL, DEPTH24_STENCIL8] = [0x84f9, 0x88f0];
 const TEXTURE0 = 0x84c0;
-/** A framebuffer of its own has no `BACK`. The canvas's has nothing else, and is one of its own to the device. */
 const [BACK, COLOR_ATTACHMENT0] = [0x405, 0x8ce0];
+/**
+ * What the canvas calls its parts, by the names that a framebuffer has for them. A command always has those, as the canvas may be
+ * a framebuffer like any other to the device: `BACK` and `COLOR`, `DEPTH`, `STENCIL`.
+ */
+const OWN_PARTS: Readonly<Record<number, number>> = { [BACK]: COLOR_ATTACHMENT0, 0x1800: COLOR_ATTACHMENT0, 0x1801: DEPTH_ATTACHMENT, 0x1802: STENCIL_ATTACHMENT };
 
 /** So many words are not kept until the page is flushed: the device can begin with them. */
 const MANY_WORDS = 2_000_000;
@@ -204,7 +208,7 @@ export abstract class WebGLContext {
 
   /** Something was drawn, or taken away, where the app draws now. @internal */
   drawn(): void {
-    if (this.framebuffer === null) {
+    if (this.framebuffer === null && !this.hasDrawn) {
       this.hasDrawn = true;
       this.showSoon();
     }
@@ -470,10 +474,7 @@ export abstract class WebGLContext {
     } else {
       this.buffers.set(target, buffer ?? null);
     }
-    const at = this.commands.start(code.bindBuffer, 2);
-    const { ints } = this.commands;
-    ints[at] = target;
-    ints[at + 1] = buffer?.id ?? 0;
+    this.commands.two(code.bindBuffer, target, buffer?.id ?? 0);
   }
 
   /** @internal */
@@ -491,7 +492,7 @@ export abstract class WebGLContext {
     if (target !== DRAW_FRAMEBUFFER) {
       this.readFramebuffer = framebuffer ?? null;
     }
-    this.commands.add(code.bindFramebuffer, target, framebuffer?.id ?? 0);
+    this.commands.two(code.bindFramebuffer, target, framebuffer?.id ?? 0);
   }
 
   bindRenderbuffer(target: number, renderbuffer: WebGLRenderbuffer | null): void {
@@ -503,7 +504,7 @@ export abstract class WebGLContext {
 
   activeTexture(texture: number): void {
     this.unit = texture - TEXTURE0;
-    this.commands.add(code.activeTexture, texture);
+    this.commands.one(code.activeTexture, texture);
   }
 
   bindTexture(target: number, texture: WebGLTexture | null): void {
@@ -511,10 +512,7 @@ export abstract class WebGLContext {
       return;
     }
     this.textures.set(target * 64 + this.unit, texture ?? null);
-    const at = this.commands.start(code.bindTexture, 2);
-    const { ints } = this.commands;
-    ints[at] = target;
-    ints[at + 1] = texture?.id ?? 0;
+    this.commands.two(code.bindTexture, target, texture?.id ?? 0);
   }
 
   // ---- Buffers ---------------------------------------------------------------------------------
@@ -696,7 +694,7 @@ export abstract class WebGLContext {
   useProgram(program: WebGLProgram | null): void {
     if (this.takes(program)) {
       this.program = program ?? null;
-      this.commands.add(code.useProgram, program?.id ?? 0);
+      this.commands.one(code.useProgram, program?.id ?? 0);
     }
   }
 
@@ -832,14 +830,23 @@ export abstract class WebGLContext {
 
   drawArrays(mode: number, first: number, count: number): void {
     if (this.canDraw()) {
-      this.commands.add(code.drawArrays, mode, first, count);
+      const at = this.commands.start(code.drawArrays, 3);
+      const { ints } = this.commands;
+      ints[at] = mode;
+      ints[at + 1] = first;
+      ints[at + 2] = count;
       this.drawn();
     }
   }
 
   drawElements(mode: number, count: number, type: number, offset: number): void {
     if (this.canDrawElements(count, type, offset)) {
-      this.commands.add(code.drawElements, mode, count, type, offset);
+      const at = this.commands.start(code.drawElements, 4);
+      const { ints } = this.commands;
+      ints[at] = mode;
+      ints[at + 1] = count;
+      ints[at + 2] = type;
+      ints[at + 3] = offset;
       this.drawn();
     }
   }
@@ -849,6 +856,11 @@ export abstract class WebGLContext {
   /** @internal */
   framebufferAt(target: number): WebGLFramebuffer | null {
     return target === READ_FRAMEBUFFER ? this.readFramebuffer : this.framebuffer;
+  }
+
+  /** What a command calls this part of `framebuffer`, or of the canvas for null. @internal */
+  partOf(framebuffer: WebGLFramebuffer | null, place: number): number {
+    return framebuffer === null ? OWN_PARTS[place] ?? place : place;
   }
 
   /** Note what is attached. False when there is nothing it can be attached to. @internal */
@@ -903,7 +915,7 @@ export abstract class WebGLContext {
       case 0x8cd4:
         return attachment?.layer ?? 0;
       default:
-        return this.asked<number>('attachment', target, framebuffer === null && place === BACK ? COLOR_ATTACHMENT0 : place, name) ?? null;
+        return this.asked<number>('attachment', target, this.partOf(framebuffer, place), name) ?? null;
     }
   }
 
@@ -1003,6 +1015,12 @@ export abstract class WebGLContext {
         const isCanvas = (name === 0xc02 ? this.readFramebuffer : this.framebuffer) === null;
         return isCanvas && value === COLOR_ATTACHMENT0 ? BACK : value;
       }
+      case 0xd56:
+      case 0xd57: {
+        // `DEPTH_BITS`, `STENCIL_BITS`. The device may draw the canvas with more than was asked for, and hides that.
+        const isHidden = this.framebuffer === null && !(name === 0xd56 ? this.attributes.depth : this.attributes.stencil);
+        return isHidden ? 0 : this.askedParameter(name);
+      }
       default:
         return this.beginning.limits[name] ?? this.askedParameter(name);
     }
@@ -1091,7 +1109,7 @@ export function createVertexArray(gl: WebGLContext): WebGLVertexArrayObject {
 export function bindVertexArray(gl: WebGLContext, array: WebGLVertexArrayObject | null): void {
   if (gl.takes(array)) {
     gl.vertexArray = array ?? gl.ownVertexArray;
-    gl.commands.add(code.bindVertexArray, gl.vertexArray.id);
+    gl.commands.one(code.bindVertexArray, gl.vertexArray.id);
   }
 }
 
@@ -1122,7 +1140,7 @@ export function drawElementsInstanced(gl: WebGLContext, mode: number, count: num
 }
 
 export function drawBuffers(gl: WebGLContext, places: readonly number[]): void {
-  gl.commands.add(code.drawBuffers, places.length, ...places.map((place) => (place === BACK ? COLOR_ATTACHMENT0 : place)));
+  gl.commands.add(code.drawBuffers, places.length, ...places.map((place) => gl.partOf(gl.framebuffer, place)));
 }
 
 // ---- The functions that only write down what they are given --------------------------------------------
@@ -1136,6 +1154,12 @@ export function writes(name: string, draws = false): Method {
   const count = shape.length;
   const isWhole = !shape.includes('f');
   const places = [...shape].map((kind) => kind === 'f');
+  if (isWhole && count === 1 && !draws) {
+    // `enable`, `depthMask` and their like, which a scene calls again and again.
+    return function write(this: WebGLContext, value: number) {
+      this.commands.one(number, value);
+    } as Method;
+  }
   return function write(this: WebGLContext, ...values: number[]) {
     const at = this.commands.start(number, count);
     const { ints, floats } = this.commands;
@@ -1228,7 +1252,7 @@ export function matrixOf(columns: number, rows: number): Method {
     ints[at + 1] = columns;
     ints[at + 2] = rows;
     ints[at + 3] = used / size;
-    ints[at + 4] = Number(Boolean(isTransposed));
+    ints[at + 4] = isTransposed ? 1 : 0;
     put(floats, at + 5, values, from, used);
   } as unknown as Method;
 }
@@ -1265,4 +1289,4 @@ addMethods(WebGLContext, {
   uniformMatrix4fv: matrixOf(4, 4),
 });
 
-export { ARRAY_BUFFER, BACK, COLOR_ATTACHMENT0, FRAMEBUFFER, READ_FRAMEBUFFER };
+export { ARRAY_BUFFER, FRAMEBUFFER, READ_FRAMEBUFFER };

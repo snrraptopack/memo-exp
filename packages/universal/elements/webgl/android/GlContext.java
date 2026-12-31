@@ -28,9 +28,13 @@ import java.util.Map;
 /**
  * One WebGL context: its own OpenGL ES 3, what the page made in it, and what it draws on. Only `GlThread` uses it.
  *
- * To OpenGL the canvas is a framebuffer of ours like any other. The page calls it "none". After a frame it is copied to a
- * picture that Android shows without taking it out of the graphics chip's memory, and the canvas's view draws that as any
- * other picture. So its corners, its place among other elements and its `opacity` are as CSS has them.
+ * A frame becomes a picture that Android shows without taking it out of the graphics chip's memory, and the canvas's view
+ * draws that as any other picture. So its corners, its place among other elements and its `opacity` are as CSS has them.
+ *
+ * Where it can, the page draws straight into that picture (`isDirect`): the chip smooths the edges as it goes, and nothing is
+ * copied. Otherwise the canvas is a framebuffer of ours like any other, which is copied to the picture after the frame. That is
+ * so when the page keeps what it drew, when its colours are yet to be multiplied by their alpha, before Android 10, and where
+ * the chip does not offer just the canvas that the page asked for.
  */
 final class GlContext {
 
@@ -76,10 +80,16 @@ final class GlContext {
     private int height;
     private int samples;
 
-    /** The canvas, and its colours with one sample for each pixel where it has several. */
+    /** Whether the page draws straight into the picture for the screen, which is OpenGL's own framebuffer, 0. */
+    private boolean isDirect;
+    /** What the page has switched on. */
+    private boolean testsDepth;
+    private boolean testsStencil;
+    /** The canvas. */
     private int canvas;
     private int colors;
     private int depths;
+    /** Its colours with one sample for each pixel where it has several. 0 until something has to read them. */
     private int whole;
     private int wholeColors;
 
@@ -111,18 +121,56 @@ final class GlContext {
         this.hasStencil = how[5] != 0;
         this.isMultiplied = how[6] != 0;
         this.isKept = how[7] != 0;
-        begin();
-        if (problem == null) {
-            int[] most = new int[1];
-            GLES30.glGetIntegerv(GLES30.GL_MAX_SAMPLES, most, 0);
-            samples = how[3] == 0 ? 0 : Math.min(MOST_SAMPLES, most[0]);
-            GLES30.glGetIntegerv(GLES30.GL_MAX_RENDERBUFFER_SIZE, most, 0);
-            width = Math.min(width, most[0]);
-            height = Math.min(height, most[0]);
-            makeCanvas();
-            GLES30.glViewport(0, 0, width, height);
-            GLES30.glScissor(0, 0, width, height);
+        this.samples = how[3] == 0 ? 0 : MOST_SAMPLES;
+        begin(canBeDirect());
+        if (problem != null && isDirect) {
+            // It was offered and does not work.
+            Log.w("Auwla", "WebGL draws on a framebuffer: " + problem);
+            leave();
+            problem = null;
+            samples = how[3] == 0 ? 0 : MOST_SAMPLES;
+            begin(false);
         }
+    }
+
+    private void begin(boolean mayBeDirect) {
+        makeContext(mayBeDirect);
+        if (problem != null) {
+            return;
+        }
+        int[] most = new int[1];
+        if (!isDirect) {
+            GLES30.glGetIntegerv(GLES30.GL_MAX_SAMPLES, most, 0);
+            samples = Math.min(samples, most[0]);
+        }
+        GLES30.glGetIntegerv(GLES30.GL_MAX_RENDERBUFFER_SIZE, most, 0);
+        width = Math.min(width, most[0]);
+        height = Math.min(height, most[0]);
+        makeCanvas();
+        if (isDirect && problem == null) {
+            tryDirect();
+        }
+        GLES30.glViewport(0, 0, width, height);
+        GLES30.glScissor(0, 0, width, height);
+    }
+
+    /**
+     * See that what is drawn there can be read back, as not every system does all that it offers. This is done once for each
+     * context, while the page waits for it anyway.
+     */
+    private void tryDirect() {
+        ByteBuffer read = ByteBuffer.allocateDirect(4);
+        GLES30.glClearColor(1, 0, 1, 1);
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+        GLES30.glClearColor(0, 0, 0, 0);
+        readWhole();
+        GLES30.glReadPixels(0, 0, 1, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, read);
+        bindAgain();
+        dropWhole();
+        if (GLES30.glGetError() != GLES30.GL_NO_ERROR || read.getInt(0) != 0xff00ffff) {
+            problem = "what is drawn straight into a picture cannot be read.";
+        }
+        empty();
     }
 
     /** Why it cannot be used, or null. */
@@ -130,23 +178,22 @@ final class GlContext {
         return problem;
     }
 
-    private void begin() {
+    private void makeContext(boolean mayBeDirect) {
         int[] version = new int[2];
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) {
             problem = "this device has no OpenGL.";
             return;
         }
-        int[] found = new int[1];
-        EGLConfig[] configs = new EGLConfig[1];
-        int[] wanted = {
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, 0x40, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE,
-        };
-        if (!EGL14.eglChooseConfig(display, wanted, 0, configs, 0, 1, found, 0) || found[0] == 0) {
-            problem = "this device has no OpenGL ES 3.";
-            return;
+        config = mayBeDirect ? directConfig() : null;
+        isDirect = config != null;
+        if (!isDirect) {
+            EGLConfig[] configs = configs(EGL14.EGL_ALPHA_SIZE, 8);
+            if (configs.length == 0) {
+                problem = "this device has no OpenGL ES 3.";
+                return;
+            }
+            config = configs[0];
         }
-        config = configs[0];
 
         // Asked to be careful, OpenGL reads nothing past the end of a buffer: a page can ask for that by a mistake.
         String extensions = EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS);
@@ -163,6 +210,55 @@ final class GlContext {
         }
         surface = onePixel();
         makeCurrent();
+    }
+
+    /** What the phone can draw with eight bits for each colour, the best first. `more` is what else is asked, by name and value. */
+    private EGLConfig[] configs(int... more) {
+        int[] wanted = {
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, 0x40, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT | EGL14.EGL_PBUFFER_BIT,
+        };
+        int[] all = Arrays.copyOf(wanted, wanted.length + more.length + 1);
+        System.arraycopy(more, 0, all, wanted.length, more.length);
+        all[all.length - 1] = EGL14.EGL_NONE;
+        EGLConfig[] configs = new EGLConfig[64];
+        int[] found = new int[1];
+        boolean isDone = EGL14.eglChooseConfig(display, all, 0, configs, 0, configs.length, found, 0);
+        return Arrays.copyOf(configs, isDone ? found[0] : 0);
+    }
+
+    private boolean canBeDirect() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !isKept && !needsMultiplying();
+    }
+
+    /**
+     * What draws a picture as the page asked for its canvas, or null. Few phones offer depths without a stencil, which is what
+     * most pages ask for. So more than was asked is taken, and `enable` hides it.
+     */
+    private EGLConfig directConfig() {
+        int fewest = samples == 0 ? 0 : 2;
+        EGLConfig best = null;
+        for (EGLConfig config : configs(EGL14.EGL_DEPTH_SIZE, hasDepth ? 24 : 0, EGL14.EGL_STENCIL_SIZE, hasStencil ? 8 : 0, EGL14.EGL_SAMPLES, fewest)) {
+            int has = valueOf(config, EGL14.EGL_SAMPLES);
+            boolean isIt = has <= samples && valueOf(config, EGL14.EGL_NATIVE_VISUAL_ID) == directFormat()
+                && valueOf(config, EGL14.EGL_RED_SIZE) == 8 && valueOf(config, EGL14.EGL_ALPHA_SIZE) == (hasAlpha ? 8 : 0);
+            if (isIt && (best == null || has > valueOf(best, EGL14.EGL_SAMPLES))) {
+                best = config;
+            }
+        }
+        if (best != null) {
+            samples = valueOf(best, EGL14.EGL_SAMPLES);
+        }
+        return best;
+    }
+
+    private int valueOf(EGLConfig config, int name) {
+        int[] value = new int[1];
+        return EGL14.eglGetConfigAttrib(display, config, name, value, 0) ? value[0] : 0;
+    }
+
+    private int directFormat() {
+        return hasAlpha ? PixelFormat.RGBA_8888 : PixelFormat.RGBX_8888;
     }
 
     private EGLSurface onePixel() {
@@ -216,18 +312,33 @@ final class GlContext {
     }
 
     private void dropCanvas() {
-        GLES30.glDeleteFramebuffers(2, new int[] {canvas, whole}, 0);
+        dropWhole();
+        GLES30.glDeleteFramebuffers(1, new int[] {canvas}, 0);
         GLES30.glDeleteRenderbuffers(2, new int[] {colors, depths}, 0);
+        canvas = colors = depths = 0;
+    }
+
+    private void dropWhole() {
+        GLES30.glDeleteFramebuffers(1, new int[] {whole}, 0);
         GLES30.glDeleteTextures(1, new int[] {wholeColors}, 0);
+        whole = wholeColors = 0;
     }
 
     private void makeCanvas() {
-        int[] bound = new int[2];
+        if (!isDirect) {
+            makeFramebuffer();
+        } else if (!openReader(directFormat())) {
+            problem = "a picture of " + width + " × " + height + " could not be made.";
+        }
+        empty();
+    }
+
+    private void makeFramebuffer() {
+        int[] bound = new int[1];
         GLES30.glGetIntegerv(GLES30.GL_RENDERBUFFER_BINDING, bound, 0);
         int[] made = new int[2];
-        GLES30.glGenFramebuffers(2, made, 0);
+        GLES30.glGenFramebuffers(1, made, 0);
         canvas = made[0];
-        whole = made[1];
         GLES30.glGenRenderbuffers(2, made, 0);
         colors = made[0];
         depths = made[1];
@@ -247,22 +358,24 @@ final class GlContext {
         if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
             problem = "a canvas of " + width + " × " + height + " could not be made.";
         }
+    }
 
-        wholeColors = 0;
-        if (needsWhole()) {
-            GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, bound, 0);
-            GLES30.glGenTextures(1, made, 0);
-            wholeColors = made[0];
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, wholeColors);
-            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, format, width, height);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST);
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bound[0]);
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, whole);
-            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, wholeColors, 0);
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, canvas);
-        }
-        empty();
+    /** Make `whole`. It is bound for drawing after this. */
+    private void makeWhole() {
+        int[] bound = new int[1];
+        int[] made = new int[1];
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, bound, 0);
+        GLES30.glGenTextures(1, made, 0);
+        wholeColors = made[0];
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, wholeColors);
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, hasAlpha ? GLES30.GL_RGBA8 : GLES30.GL_RGB8, width, height);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bound[0]);
+        GLES30.glGenFramebuffers(1, made, 0);
+        whole = made[0];
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, whole);
+        GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, wholeColors, 0);
     }
 
     /** Whether the canvas has to be copied before it can be read or shown. */
@@ -290,7 +403,8 @@ final class GlContext {
 
         GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, canvas);
         GLES30.glClearBufferfv(GLES30.GL_COLOR, 0, new float[] {0, 0, 0, hasAlpha ? 0 : 1}, 0);
-        if (hasDepth || hasStencil) {
+        // Also those that nobody asked for: what is not emptied, the chip may load from memory for the next frame.
+        if (hasDepth || hasStencil || isDirect) {
             GLES30.glClearBufferfi(GLES30.GL_DEPTH_STENCIL, 0, 1, 0);
         }
 
@@ -386,6 +500,37 @@ final class GlContext {
             readsFrom = id;
         }
         GLES30.glBindFramebuffer(target, id == 0 ? canvas : name(id));
+        testAgain();
+    }
+
+    /** `enable` and `disable`. What the page did not ask for its canvas to have does nothing while it draws there. */
+    void enable(int what, boolean isOn) {
+        if (what == GLES30.GL_DEPTH_TEST) {
+            testsDepth = isOn;
+        } else if (what == GLES30.GL_STENCIL_TEST) {
+            testsStencil = isOn;
+        }
+        boolean isHidden = drawsOn == 0 && (what == GLES30.GL_DEPTH_TEST && !hasDepth || what == GLES30.GL_STENCIL_TEST && !hasStencil);
+        if (isOn && !isHidden) {
+            GLES30.glEnable(what);
+        } else {
+            GLES30.glDisable(what);
+        }
+    }
+
+    /** The same after another framebuffer was bound. */
+    private void testAgain() {
+        if (!hasDepth && testsDepth) {
+            enable(GLES30.GL_DEPTH_TEST, true);
+        }
+        if (!hasStencil && testsStencil) {
+            enable(GLES30.GL_STENCIL_TEST, true);
+        }
+    }
+
+    /** Whether the page switched it on, for one that OpenGL calls `isOn`. */
+    boolean isEnabled(int what, boolean isOn) {
+        return isOn || what == GLES30.GL_DEPTH_TEST && testsDepth || what == GLES30.GL_STENCIL_TEST && testsStencil;
     }
 
     private void bindAgain() {
@@ -393,16 +538,43 @@ final class GlContext {
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, readsFrom == 0 ? canvas : name(readsFrom));
     }
 
+    /**
+     * What OpenGL calls this part of what the page draws on, or reads from. The page names the canvas's parts as a framebuffer
+     * has them, and OpenGL's own framebuffer has other names. `colors` is the one for its colours: `GL_BACK`, or `GL_COLOR`.
+     */
+    int part(int target, int place, int colors) {
+        if (!isDirect || (target == GLES30.GL_READ_FRAMEBUFFER ? readsFrom : drawsOn) != 0) {
+            return place;
+        }
+        switch (place) {
+            case GLES30.GL_COLOR_ATTACHMENT0: return colors;
+            case GLES30.GL_DEPTH_ATTACHMENT: return GLES30.GL_DEPTH;
+            case GLES30.GL_STENCIL_ATTACHMENT: return GLES30.GL_STENCIL;
+            default: return place;
+        }
+    }
+
+    int[] parts(int target, int[] places, int colors) {
+        for (int index = 0; index < places.length; index++) {
+            places[index] = part(target, places[index], colors);
+        }
+        return places;
+    }
+
     /** Copy the canvas to where it has one sample for each pixel, if it is not so itself, and read from there. */
     private void readWhole() {
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, canvas);
-        if (needsWhole()) {
-            boolean isCut = switchOff(GLES30.GL_SCISSOR_TEST);
-            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, whole);
-            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
-            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, whole);
-            switchOn(GLES30.GL_SCISSOR_TEST, isCut);
+        if (!needsWhole()) {
+            return;
         }
+        if (whole == 0) {
+            makeWhole();
+        }
+        boolean isCut = switchOff(GLES30.GL_SCISSOR_TEST);
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, whole);
+        GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+        switchOn(GLES30.GL_SCISSOR_TEST, isCut);
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, whole);
     }
 
     /** Do what reads from where the page reads from. OpenGL reads from no canvas with several samples for each pixel. */
@@ -422,42 +594,50 @@ final class GlContext {
     /** Show what is on the canvas. Then it is empty for the next frame, if the page did not ask to have it kept. */
     void show() {
         Bitmap frame = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? frame() : null;
-        if (frame == null) {
+        if (frame == null && !isDirect) {
             frame = pixels();
         }
         if (!isKept) {
             empty();
         }
         bindAgain();
-        Bitmap shown = frame;
-        screen.post(() -> picture.show(shown));
+        if (frame != null) {
+            Bitmap shown = frame;
+            screen.post(() -> picture.show(shown));
+        }
+    }
+
+    /** What the frames become pictures by, with `surface` to draw them on. Whether that worked. */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private boolean openReader(int format) {
+        closeReader();
+        reader = ImageReader.newInstance(width, height, format, FRAMES_KEPT + 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
+        EGLSurface next = EGL14.eglCreateWindowSurface(display, config, reader.getSurface(), new int[] {EGL14.EGL_NONE}, 0);
+        if (next == null || next.equals(EGL14.EGL_NO_SURFACE)) {
+            Log.e("Auwla", "WebGL has no picture for the screen (" + EGL14.eglGetError() + ").");
+            return false;
+        }
+        EGLSurface old = surface;
+        surface = next;
+        makeCurrent();
+        EGL14.eglDestroySurface(display, old);
+        return true;
     }
 
     /** The canvas as a picture in the graphics chip's memory, or null when that did not work. */
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private Bitmap frame() {
-        if (reader == null || reader.getWidth() != width || reader.getHeight() != height) {
-            closeReader();
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, FRAMES_KEPT + 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT);
-            EGLSurface next = EGL14.eglCreateWindowSurface(display, config, reader.getSurface(), new int[] {EGL14.EGL_NONE}, 0);
-            if (next == null || next.equals(EGL14.EGL_NO_SURFACE)) {
-                Log.e("Auwla", "WebGL has no picture for the screen (" + EGL14.eglGetError() + ").");
-                return null;
-            }
-            EGLSurface old = surface;
-            surface = next;
-            makeCurrent();
-            EGL14.eglDestroySurface(display, old);
+        if (!isDirect && (reader == null || reader.getWidth() != width || reader.getHeight() != height) && !openReader(PixelFormat.RGBA_8888)) {
+            return null;
         }
-
-        readWhole();
-        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0);
-        if (needsMultiplying()) {
-            multiply();
-        } else {
-            boolean isCut = switchOff(GLES30.GL_SCISSOR_TEST);
-            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
-            switchOn(GLES30.GL_SCISSOR_TEST, isCut);
+        if (!isKept) {
+            // Nothing asks for the depths any more. The chip need not write them to memory.
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, canvas);
+            int[] unneeded = isDirect ? new int[] {GLES30.GL_DEPTH, GLES30.GL_STENCIL} : new int[] {GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_STENCIL_ATTACHMENT};
+            GLES30.glInvalidateFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 2, unneeded, 0);
+        }
+        if (!isDirect) {
+            copyToPicture();
         }
         // Android would draw the picture without waiting for what is still being drawn on it.
         GLES30.glFinish();
@@ -473,6 +653,18 @@ final class GlContext {
         images.add(image);
         try (HardwareBuffer buffer = image.getHardwareBuffer()) {
             return buffer == null ? null : Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB));
+        }
+    }
+
+    private void copyToPicture() {
+        readWhole();
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0);
+        if (needsMultiplying()) {
+            multiply();
+        } else {
+            boolean isCut = switchOff(GLES30.GL_SCISSOR_TEST);
+            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
+            switchOn(GLES30.GL_SCISSOR_TEST, isCut);
         }
     }
 
@@ -572,16 +764,20 @@ final class GlContext {
 
     /** Let go of everything. */
     void lose() {
+        leave();
+        names.clear();
+        closeReaderLater();
+    }
+
+    /** Let go of OpenGL, and with it of all that was made there. */
+    private void leave() {
         if (context != EGL14.EGL_NO_CONTEXT) {
-            // What the page made goes with the context.
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
             EGL14.eglDestroySurface(display, surface);
             EGL14.eglDestroyContext(display, context);
             context = EGL14.EGL_NO_CONTEXT;
         }
         entered = null;
-        names.clear();
-        closeReaderLater();
     }
 
     /** The view may still show the last frame, and draws it before this is done. */

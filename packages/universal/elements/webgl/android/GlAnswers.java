@@ -126,6 +126,7 @@ final class GlAnswers {
                 case "booleans": {
                     boolean[] values = new boolean[16];
                     glGetBooleanv((int) numbers[0], values, 0);
+                    values[0] = context.isEnabled((int) numbers[0], values[0]);
                     JSONArray said = new JSONArray();
                     for (int index = 0; index < numbers[1]; index++) {
                         said.put(values[index]);
@@ -149,7 +150,7 @@ final class GlAnswers {
                 case "framebufferStatus":
                     return String.valueOf(glCheckFramebufferStatus((int) numbers[0]));
                 case "attachment":
-                    glGetFramebufferAttachmentParameteriv((int) numbers[0], (int) numbers[1], (int) numbers[2], one, 0);
+                    glGetFramebufferAttachmentParameteriv((int) numbers[0], context.part((int) numbers[0], (int) numbers[1], GL_BACK), (int) numbers[2], one, 0);
                     return String.valueOf(one[0]);
                 case "renderbuffer":
                     glGetRenderbufferParameteriv((int) numbers[0], (int) numbers[1], one, 0);

@@ -6,7 +6,7 @@
 import { numberOf } from './commands';
 import { addConstants } from './constants';
 import {
-  addMethods, ARRAY_BUFFER, BACK, bindVertexArray, bytesOf, COLOR_ATTACHMENT0, createVertexArray, deleteVertexArray, drawArraysInstanced, drawBuffers,
+  addMethods, ARRAY_BUFFER, bindVertexArray, bytesOf, createVertexArray, deleteVertexArray, drawArraysInstanced, drawBuffers,
   drawElementsInstanced, INVALID_ENUM, INVALID_OPERATION, matrixOf, uniformOf, uniformsOf, vertexAttribDivisor, WebGLContext, writes, type Numbers,
 } from './context';
 import {
@@ -59,9 +59,6 @@ const code = {
   transformFeedbackVaryings: numberOf('transformFeedbackVaryings'), uniformBlockBinding: numberOf('uniformBlockBinding'),
   vertexAttribI4i: numberOf('vertexAttribI4i'), vertexAttribI4ui: numberOf('vertexAttribI4ui'), vertexAttribIPointer: numberOf('vertexAttribIPointer'),
 };
-
-/** What the canvas itself calls its parts, as the framebuffer it is to the device calls them. */
-const OWN_PARTS: Readonly<Record<number, number>> = { 0x1800: COLOR_ATTACHMENT0, 0x1801: 0x8d00, 0x1802: 0x8d20 };
 
 export class WebGL2RenderingContext extends WebGLContext {
   readonly isWebGL2 = true;
@@ -197,7 +194,7 @@ export class WebGL2RenderingContext extends WebGLContext {
   }
 
   readBuffer(place: number): void {
-    this.commands.add(code.readBuffer, place === BACK ? COLOR_ATTACHMENT0 : place);
+    this.commands.add(code.readBuffer, this.partOf(this.readFramebuffer, place));
   }
 
   clearBufferfv(part: number, index: number, values: Numbers, from = 0): void {
@@ -226,7 +223,7 @@ export class WebGL2RenderingContext extends WebGLContext {
   }
 
   private partsOf(target: number, places: readonly number[]): number[] {
-    return this.framebufferAt(target) === null ? places.map((place) => OWN_PARTS[place] ?? place) : [...places];
+    return places.map((place) => this.partOf(this.framebufferAt(target), place));
   }
 
   invalidateFramebuffer(target: number, places: readonly number[]): void {

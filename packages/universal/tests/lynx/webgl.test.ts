@@ -167,6 +167,71 @@ it('knows a program after one question, however much is asked of it', () => {
   expect(one!.slice(0, 4)).toEqual(['uniformFloats', 8, 1, 1]);
 });
 
+it('writes what a scene calls for each of its shapes as anything else', () => {
+  const gl = begun();
+  const [program, texture, buffer, array, framebuffer] = [gl.createProgram(), gl.createTexture(), gl.createBuffer(), gl.createVertexArray(), gl.createFramebuffer()];
+  flushPage();
+  told = [];
+  gl.useProgram(program);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.bindVertexArray(array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.depthMask(false);
+  gl.depthMask(true);
+  gl.drawArrays(gl.TRIANGLES, 3, 6);
+  gl.useProgram(null);
+  gl.bindVertexArray(null);
+  flushPage();
+  const id = (object: unknown) => (object as { readonly id: number }).id;
+  expect(commands()).toEqual([
+    ['useProgram', id(program)], ['activeTexture', gl.TEXTURE3], ['bindTexture', gl.TEXTURE_2D, id(texture)], ['bindFramebuffer', gl.FRAMEBUFFER, id(framebuffer)],
+    ['bindVertexArray', id(array)], ['bindBuffer', gl.ARRAY_BUFFER, id(buffer)], ['depthMask', 0], ['depthMask', 1], ['drawArrays', gl.TRIANGLES, 3, 6],
+    ['useProgram', 0], ['bindVertexArray', expect.any(Number)],
+  ]);
+  // What was drawn on something else than the canvas is no frame.
+  expect(told[0]!.isFrame).toBe(false);
+});
+
+it('shows each frame again, though it noted the one before only once', () => {
+  const gl = begun();
+  gl.useProgram(gl.createProgram());
+  for (let frame = 0; frame < 2; frame++) {
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.drawArrays(gl.TRIANGLES, 3, 3);
+    flushPage();
+  }
+  expect(told.map(({ isFrame }) => isFrame)).toEqual([true, true]);
+});
+
+it("names the canvas's own parts as a framebuffer has them, and those of a framebuffer as the app does", () => {
+  const gl = begun();
+  answers = { attachment: json(24) };
+  gl.drawBuffers([gl.BACK]);
+  gl.readBuffer(gl.BACK);
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR, gl.DEPTH, gl.STENCIL]);
+  expect(gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.DEPTH, gl.FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE)).toBe(24);
+  expect(commands()).toEqual([
+    ['drawBuffers', 1, gl.COLOR_ATTACHMENT0], ['readBuffer', gl.COLOR_ATTACHMENT0],
+    ['invalidateFramebuffer', gl.FRAMEBUFFER, 3, gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT, gl.STENCIL_ATTACHMENT],
+  ]);
+  told = [];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+  gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1]);
+  gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+  flushPage();
+  expect(commands().slice(2)).toEqual([['drawBuffers', 2, gl.NONE, gl.COLOR_ATTACHMENT1], ['invalidateFramebuffer', gl.FRAMEBUFFER, 1, gl.DEPTH_ATTACHMENT]]);
+});
+
+it('has no bits for the stencil that a canvas did not ask for, whatever the phone draws it with', () => {
+  const gl = begun();
+  answers = { ints: json([8]) };
+  expect([gl.getParameter(gl.DEPTH_BITS), gl.getParameter(gl.STENCIL_BITS)]).toEqual([8, 0]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+  expect(gl.getParameter(gl.STENCIL_BITS)).toBe(8);
+});
+
 it('refuses what OpenGL ES would crash by, or read past the end for', () => {
   const gl = begun();
   gl.drawArrays(gl.TRIANGLES, 0, 3);

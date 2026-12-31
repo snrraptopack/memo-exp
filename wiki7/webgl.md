@@ -48,6 +48,16 @@ the app ─▶ context.ts ─▶ commands.ts ─▶ a Device ─▶ the platform
   `preserveDrawingBuffer`, or with something drawn that is yet to be shown, does not rest.
 - **Android draws in a thread of its own.** The canvas is shown as a picture of the canvas element, so round
   corners, borders, opacity and what lies over it work as with any element.
+- **The page draws straight into that picture where it can** (`isDirect` in `GlContext.java`), which is OpenGL's own framebuffer, 0. The
+  chip smooths the edges as it draws, and nothing is copied. Until 2026-12-31 every canvas was a framebuffer of ours, copied twice after
+  each frame. That way is still there for `preserveDrawingBuffer`, for `premultipliedAlpha: false`, before Android 10, and where a
+  context finds at its beginning that it cannot read back what it drew (`tryDirect`). A command names the canvas's parts as a
+  framebuffer has them, `COLOR_ATTACHMENT0` for `BACK`, and the player turns that back where the canvas has other names (`part`).
+- **A canvas may have more than was asked for, and hides it.** Phones hardly offer depths without a stencil, and that is what three.js
+  asks for. So `enable(STENCIL_TEST)` waits until something else than the canvas is drawn on, and `STENCIL_BITS` is 0, as in a browser.
+- **What a scene calls for each of its shapes takes no list of arguments.** `Commands.add(number, ...values)` made an array and called
+  `set` for a single number. `one`, `two` and the draws write their words themselves. Of the time that three.js takes for a frame of 150
+  shapes, our part went from 2.1 to 1.7 ms on a PC without a JIT; three.js's own is 5.2.
 
 ## What Lynx 4.3 does not let through
 
@@ -75,11 +85,14 @@ Also, an element can answer only after Lynx's first flush. So an app that has We
 
 ## Checked
 
-On the Android emulator (Android 16, graphics in software): 79 checks that draw and read pixels back, with and without `antialias`, in both
-versions, and after a rest. And a scene of three.js 0.180 with lights, shadows, a `CanvasTexture`, 40 instances, `drawImage()` of it, `toBlob()` and changes
+On the Android emulator (Android 16, graphics in software): 521 checks that draw and read pixels back, in both versions, after a rest, and
+for 16 kinds of canvas: with and without `antialias`, `alpha`, `depth`, `stencil`, `premultipliedAlpha` and `preserveDrawingBuffer`, each read
+by `readPixels`, into a buffer, by `copyTexImage2D`, `blitFramebuffer` and `drawImage`, and with another size. And a scene of three.js 0.180 with lights, shadows, a `CanvasTexture`, 40 instances, `drawImage()` of it, `toBlob()` and changes
 of size. A frame of that scene is one call with 1.3 kB, which takes 1 ms, after 3 to 6 ms in three.js.
 
-On a phone (Nokia G21, Android 13, 720 × 1600), a three.js box of falling shapes, each drawn by itself:
+On a phone (Nokia G21, Android 13, 720 × 1600), a three.js box of falling shapes, each drawn by itself. This was before the page drew
+straight into the picture. A trial of that gave 38 instead of 30 for 60 shapes with shadows, as the chip took 15 ms for a frame instead of 26,
+and changed little from 150 shapes on, where JavaScript takes the time. **The final code is still to be measured there.**
 
 | Shapes | Look | Pictures a second |
 | --- | --- | --- |
