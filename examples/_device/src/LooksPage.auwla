@@ -1,0 +1,92 @@
+/** A square of four colors, 40 by 40 pixels. */
+const SQUARE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="20" height="20" fill="#ef476f"/><rect x="20" width="20" height="20" fill="#ffd166"/><rect y="20" width="20" height="20" fill="#06d6a0"/><rect x="20" y="20" width="20" height="20" fill="#118ab2"/></svg>')}`;
+
+/** A gray picture, 24 pixels wide and 12 high. */
+const GRAY = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAMCAAAAABdWyKpAAAAFUlEQVR4nGPQwAEYNKZhBSNBAgcAAMebi4kvFH9EAAAAAElFTkSuQmCC';
+
+const WRITTEN = '<body style="margin:0;padding:12px;font:16px sans-serif;background:#073b4c;color:#fff"><b>A page</b> in the page</body>';
+
+const FILM = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
+
+/** What the phone draws with elements of its own, and what a finger does that the page never sees. */
+export function LooksPage() {
+  let asked = 0;
+  let framed = 'waits';
+  let played = 'waits';
+  let film: HTMLVideoElement | undefined;
+  let list: HTMLElement | undefined;
+  let moves = 0;
+  let farthest = 0;
+
+  async function ask() {
+    await new Promise((resolve) => { setTimeout(resolve, 1500); });
+    asked += 1;
+  }
+
+  return (
+    <div class="looks" ref=list onRefresh={ask} onScroll={() => { farthest = Math.max(farthest, Math.round(list!.scrollTop)); }}>
+      <a class="back" href="/">"Back"</a>
+      <p class="text">`Asked for news ${asked} times`</p>
+
+      <div class="stripes">
+        <div class="bar dark">"Blurred behind, dark"</div>
+        <div class="bar light">"Blurred behind, light"</div>
+        <div class="bar leaf">"Two round corners"</div>
+      </div>
+
+      <div class="beside">
+        <div class="tile checks" />
+        <div class="tile dots" />
+        <div class="tile lines" />
+      </div>
+
+      <div class="beside">
+        <img src={GRAY} alt="A picture as large as it is" />
+        <img src={SQUARE} alt="A drawing as large as it is" />
+        <svg class="drawing" viewBox="0 0 160 60" role="img" aria-label="A drawing with words">
+          <rect x="1" y="1" width="158" height="58" rx="10" fill="#fff" stroke="#17181c" stroke-width="2" />
+          <text x="12" y="26" font-size="16" fill="#17181c">"Left"</text>
+          <text x="148" y="26" font-size="16" font-weight="700" text-anchor="end" fill="#ef476f">"Right"</text>
+          <image href={SQUARE} x="70" y="34" width="20" height="20" />
+        </svg>
+      </div>
+      <img class="wide" src={GRAY} alt="A picture as wide as the page" />
+
+      <div class="pad" onPointerMove={() => { moves += 1; }} aria-label="A pad to draw on">`Here a finger draws. The page stood ${farthest} down.`</div>
+      <p class="text">moves > 3 ? 'The finger drew' : 'Nobody drew'</p>
+
+      <iframe class="framed" srcdoc={WRITTEN} onLoad={() => { framed = 'is there'; }} title="A page in the page" />
+      <p class="text">`The page in it ${framed}`</p>
+
+      <video class="film" ref=film src={FILM} muted playsinline onTimeUpdate={() => { if (film!.currentTime > 1) played = `plays, ${Math.round(film!.duration)} seconds long`; }} />
+      <button class="play" onClick={() => film!.play()}>"Play the film"</button>
+      <p class="text">`The film ${played}`</p>
+    </div>
+  );
+}
+
+<style>
+  .looks { display: flex; flex-direction: column; gap: 8px; height: 100vh; overflow-y: auto; padding: 8px 16px 24px 16px; }
+  .back { padding: 8px 0px; color: #118ab2; }
+  .text { margin: 0px; font-size: 13px; line-height: 17px; }
+  .beside { display: flex; flex-direction: row; align-items: center; gap: 12px; }
+
+  .stripes { display: flex; flex-direction: column; flex-shrink: 0; gap: 10px; padding: 10px; border-radius: 12px; background-image: linear-gradient(90deg, #ef476f 0% 20%, #ffd166 20% 40%, #06d6a0 40% 60%, #118ab2 60% 80%, #073b4c 80% 100%); }
+  .bar { padding: 10px 14px; font-size: 14px; line-height: 18px; backdrop-filter: blur(8px); }
+  .dark { border-radius: 10px; background-color: rgba(20, 22, 28, 0.55); color: #ffffff; }
+  .light { border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 19px; background-color: rgba(255, 255, 255, 0.4); }
+  .leaf { border-radius: 24px 0px 24px 0px; }
+
+  .tile { width: 96px; height: 56px; flex-shrink: 0; border-radius: 8px; background-color: #ffffff; }
+  .checks { background-image: linear-gradient(135deg, #17181c 50%, #ffd166 50%); background-size: 14px 14px; }
+  .dots { background-image: radial-gradient(circle at 5px 5px, #ef476f 3px, transparent 3.5px); background-size: 12.5% 10px; }
+  .lines { background-image: linear-gradient(#118ab2 1px, transparent 1px), linear-gradient(90deg, #118ab2 1px, transparent 1px); background-size: 16px 16px; }
+
+  .drawing { width: 160px; height: 60px; }
+  .wide { width: 100%; }
+
+  .pad { flex-shrink: 0; height: 130px; padding: 12px; border: 2px dashed #17181c; border-radius: 12px; font-size: 13px; line-height: 17px; touch-action: none; }
+  .framed { flex-shrink: 0; width: 100%; height: 60px; border: none; border-radius: 12px; }
+  .film { flex-shrink: 0; width: 100%; height: 180px; border-radius: 12px; background-color: #17181c; object-fit: cover; }
+  .play { padding: 10px; border: none; border-radius: 10px; background-color: #17181c; color: #ffffff; }
+</style>

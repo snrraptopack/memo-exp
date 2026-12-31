@@ -38,7 +38,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   NativeElements: { notYet: 'an app has every element the iPhone has, used or not' },
   PageHost: { in: 'PageScreen.swift' },
   PageNetwork: { in: 'Network/PageNetwork.swift' },
-  PageView: { notYet: '`touch-action` is not seen yet' },
+  PageView: { in: 'Elements/TouchAction.m' },
   Part: { notNeeded: 'a help for the Java of the elements' },
   PartsBody: { in: 'Network/PageNetwork.swift' },
   PickedFiles: { in: 'PickedFiles.swift' },
@@ -79,7 +79,7 @@ export const FEATURES: Readonly<Record<string, Compared>> = {
 
 /** The elements with a class for Android (`elements/<name>/android/`), by name. */
 export const ELEMENTS: Readonly<Record<string, Compared>> = {
-  blur: { notYet: 'Lynx has it, and it is not seen yet' },
+  blur: { in: 'Elements/Blur.m' },
   canvas: { in: 'Elements/Canvas.m' },
   refresh: { notYet: 'Lynx has it, and it is not seen yet' },
   svg: { notNeeded: 'Lynx has it' },

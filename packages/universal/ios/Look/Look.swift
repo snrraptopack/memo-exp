@@ -58,8 +58,10 @@ final class Look: XCTestCase {
         case "picture":
             keepPicture(rest)
         case "type":
+            keepFocus()
             app.typeText(rest)
         case "keys":
+            keepFocus()
             rest.forEach(press)
         case "enter":
             app.typeText("\n")
@@ -78,7 +80,9 @@ final class Look: XCTestCase {
         case "tap" where rest.hasPrefix("\""):
             find(words(rest)).map(middle)?.tap()
         case "tap" where rest.hasPrefix("field ") && numbers.count == 1:
-            fields.element(boundBy: Int(numbers[0]) - 1).tap()
+            let field = fields.element(boundBy: Int(numbers[0]) - 1)
+            field.tap()
+            touchedField = field
         case "tap" where numbers.count == 2:
             at(numbers[0], numbers[1]).tap()
         case "drag" where rest.hasPrefix("\""):
@@ -101,6 +105,19 @@ final class Look: XCTestCase {
     private var fields: XCUIElementQuery {
         let types: [XCUIElement.ElementType] = [.textField, .secureTextField, .textView]
         return app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", types.map(\.rawValue)))
+    }
+
+    /** The field that was touched last. */
+    private var touchedField: XCUIElement?
+
+    /**
+     * Touch the field again if it has lost the focus, as a person does. On a slow Mac the simulator takes ten seconds for its first
+     * keyboard, then finds the connection to that gone (`KeyboardArbiter … failedConnection`), and closes it.
+     */
+    private func keepFocus() {
+        if let touchedField, touchedField.exists, touchedField.value(forKey: "hasKeyboardFocus") as? Bool == false {
+            touchedField.tap()
+        }
     }
 
     /** Press the key for a letter or the space, whether the keyboard shows its letters large or small. */

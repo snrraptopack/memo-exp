@@ -140,6 +140,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         page.preferredLayoutHeight = frame.height
         page.backgroundColor = .clear
         page.addLifecycleClient(self)
+        page.addGestureRecognizer(TouchAction(target: nil, action: nil))
         view.addSubview(page)
         self.page = page
         keyboard.follow(page)

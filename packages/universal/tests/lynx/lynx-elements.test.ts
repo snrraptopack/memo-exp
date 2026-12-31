@@ -193,6 +193,23 @@ it('puts pull to refresh around a box that scrolls, in its place', async () => {
   expect(drawn(fake(view))).toBe(pulled);
 });
 
+it('has the iPhone pull a box down as well, whose scroll view knows itself where it stands', async () => {
+  stubGlobal('SystemInfo', { platform: 'iOS' });
+  const view = styled('.list{overflow-y:auto}');
+  const list = html('div', 'list', view);
+  html('section', '', list);
+  list.addEventListener('refresh', (() => {}) as never);
+  flushPage();
+
+  expect(drawn(fake(view))).toBe('view(refresh(refresh-header(view), scroll-view(view(view))))');
+  const outer = fake(view).children[0]!;
+  // The ring takes no room of the page.
+  expect(outer.children[0]!.styles).toContain('position: absolute');
+  happen(fake(list), 'scroll', { scrollTop: 40 });
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  expect(outer.attributes).not.toHaveProperty('enable-refresh');
+});
+
 /**
  * As Lynx does it: what goes in a line of words is part of a line from then on, wherever it goes next. Gives the faults
  * that leaves on the screen: such an element outside of a line, or a text that went straight from or to a line.
@@ -373,13 +390,30 @@ it('shows a web page in an <iframe>, by its address or written out', async () =>
   expect(drawn(fake(view))).toBe('view(webview)');
   expect(fake(frame).attributes.src).toBe('https://example.com/');
   expect(fake(frame).styles).toContain('300px');
+  // The page that is written out goes before the address, which Lynx has the other way round.
   frame.setAttribute('srcdoc', '<p>Hello</p>');
-  expect(fake(frame).attributes.html).toBe('<p>Hello</p>');
+  expect(fake(frame).attributes).toMatchObject({ html: '<p>Hello</p>', src: '' });
+  frame.removeAttribute('srcdoc');
+  expect(fake(frame).attributes).toMatchObject({ html: '', src: 'https://example.com/' });
+  frame.removeAttribute('src');
+  expect(fake(frame).attributes.src).toBe('about:blank');
+  // A page of the app's own server.
+  stubGlobal('location', new URL('https://shop.example/orders/4'));
+  frame.setAttribute('src', '/help');
+  expect(fake(frame).attributes.src).toBe('https://shop.example/help');
   let loaded = 0;
   frame.addEventListener('load', () => { loaded += 1; });
   happen(fake(frame), 'load');
   await new Promise((resolve) => { setTimeout(resolve, 20); });
   expect(loaded).toBe(1);
+
+  for (const [platform, tag] of [['iOS', 'webview'], ['windows', 'x-webview']] as const) {
+    stubGlobal('SystemInfo', { platform });
+    const other = made('iframe', { srcdoc: '<p>Hello</p>' });
+    view.appendChild(other);
+    flushPage();
+    expect(fake(other).tag).toBe(tag);
+  }
 });
 
 it('drives a film as the web does', async () => {

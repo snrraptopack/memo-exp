@@ -1,7 +1,7 @@
 /**
  * `onRefresh` on a box that scrolls (`overflow-y: auto`): pulled down at its top, it asks the app for what is new.
  *
- * Lynx's own `<refresh>` does the pulling, on Android. It goes around the scroll view that such a box is, and above that it
+ * Lynx's own `<refresh>` does the pulling, on a phone. It goes around the scroll view that such a box is, and above that it
  * holds what the pull uncovers, here a turning ring:
  *
  *     <refresh>
@@ -19,7 +19,7 @@
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { commit, runWithApplicationRuntime } from '@auwla/runtime/client';
-import { isAndroid } from '../../lynx/platform';
+import { isAndroid, isPhone } from '../../lynx/platform';
 import type { Listener } from '../../lynx/tree/event-delivery';
 import { flushPage } from '../../lynx/tree/flush';
 import type { Frame } from '../../lynx/tree/frame';
@@ -50,7 +50,7 @@ export function forgetRefresh(node: NativeNode, listener: Listener): void {
 
 /** Whether an element is to be pulled down, where it scrolls down (`Flow.become`). A dialog has a layer around it already. */
 export function isPulled(node: NativeNode): boolean {
-  return isAndroid() && node.modal === undefined && (listeners.get(node)?.size ?? 0) > 0;
+  return isPhone() && node.modal === undefined && (listeners.get(node)?.size ?? 0) > 0;
 }
 
 /** What `scrollView`, the Lynx element that `node` is to have, is pulled down in. */
@@ -79,6 +79,11 @@ export class PullToRefresh implements Frame {
     this.element = __CreateElement('refresh', pageId);
     const header = __CreateElement('refresh-header', pageId);
     __SetClasses(header, 'auwla-refresh');
+    if (!isAndroid()) {
+      // Android's `<refresh>` places the two itself. The iPhone's hangs the ring over the scroll view's top, and leaves the
+      // room it had: the scroll view would begin below that.
+      __SetInlineStyles(header, 'position: absolute; top: 0px; left: 0px');
+    }
     const ring = __CreateView(pageId);
     __SetClasses(ring, 'auwla-refresh-ring');
     __AppendElement(header, ring);
@@ -112,9 +117,11 @@ export class PullToRefresh implements Frame {
    * Let it be pulled only while the scroll view stands `atTop`. Lynx asks the innermost thing under the
    * finger whether it can still scroll up, and a web page in a list answers for itself: pulled there, the
    * list would refresh wherever it stood. Gives whether that changed anything.
+   *
+   * The iPhone's scroll view knows itself where it stands. Told this, its `<refresh>` would make the ring anew at each change.
    */
   allow(atTop: boolean): boolean {
-    if (atTop === this.allowed) {
+    if (atTop === this.allowed || !isAndroid()) {
       return false;
     }
     this.allowed = atTop;

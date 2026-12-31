@@ -101,6 +101,11 @@ describe('touch-action', () => {
     expect(told(put(NativeNode.element('div', 0), 'touch-pan-x'))).toBe('pan-x');
   });
 
+  it('is told on the iPhone, too', () => {
+    stubGlobal('SystemInfo', { platform: 'iOS' });
+    expect(told(put(NativeNode.element('div', 0), 'board'))).toBe('none');
+  });
+
   it('says nothing on the desktop, where no finger scrolls', () => {
     stubGlobal('SystemInfo', { platform: 'windows' });
     expect(told(put(NativeNode.element('div', 0), 'board'))).toBeUndefined();

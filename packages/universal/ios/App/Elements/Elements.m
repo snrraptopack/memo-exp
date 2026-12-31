@@ -1,4 +1,5 @@
 #import "Elements.h"
+#import "Blur.h"
 #import "Canvas.h"
 #import "Fields.h"
 #import "Mask.h"
@@ -33,6 +34,7 @@ ELEMENT(AuwlaText, LynxUIText)
   [Words addTo:config];
   [Fields addTo:config];
   [Canvas addTo:config];
+  [Blur addTo:config];
   // Not `image`: Lynx puts its own in the place of any other.
 }
 

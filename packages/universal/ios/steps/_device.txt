@@ -28,6 +28,30 @@ see "The copy of 320 × 400 has 239,71,111"
 picture 9-painted
 tap "Back"
 
+# What the iPhone draws with elements of its own. A finger draws on the pad and leaves the page where it is, and moves the page
+# anywhere else. Pulled down at its top, the page asks for news.
+tap "Looks"
+see "The page in it is there"
+wait 2
+picture 11-looks
+drag "Here a finger draws" 0 -0.2
+see "The finger drew"
+see "The page stood 0 down"
+drag "Asked for news 0 times" 0 0.4
+picture 12-pulled
+see "Asked for news 1 times"
+wait 1
+drag 0.5 0.3 0.5 0.1
+gone "The page stood 0 down"
+drag 0.03 0.8 0.03 0.1
+tap "Play the film"
+see "The film plays, 5 seconds long"
+picture 13-film
+drag 0.03 0.2 0.03 0.9
+drag 0.03 0.2 0.03 0.9
+wait 2
+tap "Back"
+
 # The iPhone's own questions, which the person answers.
 tap "Place"
 phone "Allow While Using App"
