@@ -14,6 +14,7 @@
  */
 
 import { readPicked } from '../apis/files/picked-files.js';
+import { textChunks } from './text-chunks.js';
 
 /** The channels of `lynx/network/messages.ts`. */
 const NETWORK_REQUEST = 'network-request';
@@ -97,9 +98,11 @@ async function makeRequest(request, cookies, signal, send) {
   });
 
   if (response.body !== null) {
+    const chunks = textChunks((bytes) => send({ id: request.id, kind: 'chunk', ...bytes }));
     for await (const chunk of response.body) {
-      send({ id: request.id, kind: 'chunk', base64: Buffer.from(chunk).toString('base64') });
+      chunks.add(chunk);
     }
+    chunks.end();
   }
 
   send({ id: request.id, kind: 'end' });

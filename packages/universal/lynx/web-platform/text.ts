@@ -98,6 +98,58 @@ function writeUtf8(text: string, bytes: Uint8Array): { read: number; written: nu
   return { read, written };
 }
 
+/**
+ * The bytes at the start of `bytes` that end where a character does: all of them, or all but the one to three with which
+ * a longer character begins.
+ */
+export function endOfCharacters(bytes: Uint8Array): number {
+  for (let back = 1; back <= 3 && back <= bytes.length; back++) {
+    const byte = bytes[bytes.length - back]!;
+    if (byte < 0x80) {
+      return bytes.length;
+    }
+    if (byte >= 0xc0) {
+      const size = byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : 4;
+      return size > back ? bytes.length - back : bytes.length;
+    }
+  }
+  return bytes.length;
+}
+
+/** Any character that takes more than one byte, in a string whose characters are bytes. */
+const LONGER = /[\x80-\xff]/;
+
+/**
+ * The text that the first `end` bytes are, or null if they are not UTF-8. The engine's own functions do all of it: each
+ * byte becomes a character, `escape` writes the ones that ASCII has not as `%C3`, and `decodeURIComponent` reads those as
+ * the UTF-8 that they are, or throws. Lynx only interprets what is written here, a step for each byte: that took a phone
+ * more than two milliseconds for a thousand of them.
+ */
+function textOfUtf8(bytes: Uint8Array, end: number): string | null {
+  if (typeof escape !== 'function') {
+    return null;
+  }
+  let text = '';
+  for (let from = 0; from < end;) {
+    let to = Math.min(end, from + STRING_GROUP);
+    if (to < end) {
+      to = from + endOfCharacters(bytes.subarray(from, to));
+    }
+    const group = String.fromCharCode.apply(null, bytes.subarray(from, to) as unknown as number[]);
+    if (LONGER.test(group)) {
+      try {
+        text += decodeURIComponent(escape(group));
+      } catch {
+        return null;
+      }
+    } else {
+      text += group;
+    }
+    from = to;
+  }
+  return text;
+}
+
 export interface TextDecoderOptions {
   /** Throw a `TypeError` on bytes that are not UTF-8, instead of writing U+FFFD. */
   readonly fatal?: boolean;
@@ -151,6 +203,17 @@ export class TextDecoder {
 
     const units: number[] = [];
     const parts: string[] = [];
+    let index = 0;
+    if (this.bytesNeeded === 0) {
+      // All but a character that these bytes end in the middle of. The engine reads that in one go, if it is UTF-8.
+      const whole = endOfCharacters(bytes);
+      const text = whole === 0 ? '' : textOfUtf8(bytes, whole);
+      if (text !== null && text !== '') {
+        parts.push(!this.started && !this.ignoreBOM && text.charCodeAt(0) === BOM ? text.slice(1) : text);
+        this.started = true;
+        index = whole;
+      }
+    }
     const emit = (codePoint: number) => {
       if (!this.started) {
         // Only the text's first character can be a byte order mark to drop.
@@ -181,7 +244,6 @@ export class TextDecoder {
       emit(REPLACEMENT);
     };
 
-    let index = 0;
     while (index < bytes.length) {
       const byte = bytes[index]!;
 

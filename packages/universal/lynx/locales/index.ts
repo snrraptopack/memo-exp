@@ -7,7 +7,7 @@
  */
 import { defineMissing } from '../web-platform/define';
 import type { RequestedLocales } from './data';
-import { DateTimeFormat, type DateOptions, type Shows } from './dates';
+import { DateTimeFormat, writeDate, type DateOptions, type Shows } from './dates';
 import { NumberFormat, type NumberOptions } from './numbers';
 import { PluralRules, RelativeTimeFormat } from './words';
 
@@ -53,7 +53,7 @@ export function installIntl(): void {
     if (Number.isNaN(this.getTime())) {
       return 'Invalid Date';
     }
-    return new DateTimeFormat(locales, options, shows).format(this);
+    return writeDate(this, locales, options, shows);
   };
   replaceMethod(Date.prototype, 'toLocaleString', formatDate('all'));
   replaceMethod(Date.prototype, 'toLocaleDateString', formatDate('date'));

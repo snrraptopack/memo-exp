@@ -85,12 +85,14 @@ export interface NetworkResponseHead {
   readonly redirected: boolean;
 }
 
-/** Some of the body's bytes, as base64. */
-export interface NetworkResponseChunk {
+/**
+ * Some of the body's bytes. A host sends them as text wherever they are, and never splits a character between two chunks
+ * of it: the page then has its text without a letter of work (`web-platform/arriving.ts`).
+ */
+export type NetworkResponseChunk = {
   readonly id: number;
   readonly kind: 'chunk';
-  readonly base64: string;
-}
+} & EncodedBytes;
 
 /** The body has ended: every chunk has been sent. */
 export interface NetworkResponseEnd {

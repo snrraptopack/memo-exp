@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { localeData } from '../apis/locales/locale-data.js';
 import { findLocale, setBundledLocales, setHostLocales } from '../lynx/locales/data';
 import { chacha20 } from '../lynx/web-platform/chacha20';
-import { DateTimeFormat } from '../lynx/locales/dates';
+import { DateTimeFormat, writeDate, type DateOptions, type Shows } from '../lynx/locales/dates';
 
 setBundledLocales(localeData(['en-US', 'en-GB', 'de-DE']));
 
@@ -28,6 +28,38 @@ it("writes in the person's language unless the app names one the page has", () =
   expect(new DateTimeFormat().resolvedOptions().timeZone).toBe('America/Toronto');
   expect(() => new DateTimeFormat('en', { timeZone: 'Asia/Tokyo' }).format()).toThrow("device's own time zone");
   setHostLocales({ languages: [], timeZone: 'UTC' });
+});
+
+it('writes a date as if it had written none before, also where the clocks change', () => {
+  const zone = process.env.TZ;
+  const looks: readonly [Shows, DateOptions | undefined][] = [
+    ['date', { weekday: 'long', day: 'numeric', month: 'long' }], ['date', undefined], ['time', { hour: '2-digit', minute: '2-digit' }],
+    ['time', undefined], ['all', undefined], ['date', { dateStyle: 'full', timeZone: 'UTC' }], ['date', { month: 'short', timeZoneName: 'short' }],
+  ];
+  try {
+    for (const timeZone of ['America/New_York', 'Asia/Kolkata', 'Australia/Lord_Howe', 'America/Sao_Paulo', 'Africa/Accra']) {
+      process.env.TZ = timeZone;
+      setHostLocales({ languages: [], timeZone });
+      let seed = 11;
+      const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+      // Around both changes of a year, some of them again and again, and a few long ago.
+      const starts = [Date.UTC(2026, 2, 8), Date.UTC(2026, 10, 1), Date.UTC(2017, 9, 15), Date.UTC(2017, 1, 18), Date.UTC(2026, 3, 4), Date.UTC(1921, 5, 1)];
+      for (let time = 0; time < 700; time += 1) {
+        const date = new Date(starts[random(starts.length)]! + random(3 * 24 * 60) * 60_000 + random(60) * 1000);
+        for (const [shows, options] of looks) {
+          const parts = new DateTimeFormat('en-GB', options, shows).formatToParts(date).map(({ value }) => value).join('');
+          expect(writeDate(date, 'en-GB', options, shows)).toBe(parts.replace(/[\u202f\u2009]/g, ' '));
+        }
+      }
+    }
+  } finally {
+    if (zone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = zone;
+    }
+    setHostLocales({ languages: [], timeZone: 'UTC' });
+  }
 });
 
 it('makes random bytes as ChaCha20 does', () => {

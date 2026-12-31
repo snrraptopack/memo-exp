@@ -75,14 +75,23 @@ export class DateTimeFormat {
   }
 
   format(date: Date | number = Date.now()): string {
-    const { data, pieces } = this.#planned();
-    const fields = fieldsOf(validTime(date), this.#utc);
+    const plan = this.#planned();
+    const time = typeof date === 'number' ? date : date.getTime();
+    const known = plan.written.get(time);
+    if (known !== undefined) {
+      return known;
+    }
+    const { data, pieces } = plan;
+    const at = validTime(time);
+    const fields = fieldsOf(at, this.#utc);
     let text = '';
     for (const { letter, count, literal } of pieces) {
       text += letter === undefined ? literal : write(letter, count, fields, data);
     }
     // With plain spaces, as Chrome writes it: code that takes the text apart expects them.
-    return text.replace(/[\u202f\u2009]/g, ' ');
+    text = text.replace(/[\u202f\u2009]/g, ' ');
+    plan.written.keep(time, fields, this.#utc, text);
+    return text;
   }
 
   formatToParts(date: Date | number = Date.now()): Part[] {
@@ -122,6 +131,23 @@ export class DateTimeFormat {
   }
 }
 
+/** The formatters of `toLocaleDateString` and its like, which are given their options anew at each call. */
+const formats = new Map<string, DateTimeFormat>();
+
+/** `date` as `new DateTimeFormat(locales, options, shows)` writes it. */
+export function writeDate(date: Date, locales: RequestedLocales, options: DateOptions | undefined, shows: Shows): string {
+  const asked = JSON.stringify([shows, locales, options]);
+  let format = formats.get(asked);
+  if (format === undefined) {
+    if (formats.size === MOST_PLANS) {
+      formats.clear();
+    }
+    format = new DateTimeFormat(locales, options, shows);
+    formats.set(asked, format);
+  }
+  return format.format(date);
+}
+
 function validTime(date: Date | number): Date {
   const time = new Date(date);
   if (Number.isNaN(time.getTime())) {
@@ -141,6 +167,7 @@ interface Piece {
 interface Plan {
   readonly data: LocaleData;
   readonly pieces: readonly Piece[];
+  readonly written: Written;
   /** The host's languages it was made with. */
   readonly of: HostLocales;
 }
@@ -162,10 +189,71 @@ function planFor(locale: RequestedLocales, options: DateOptions): Plan {
       plans.clear();
     }
     const data = findLocale(locale);
-    plan = { data, pieces: piecesOf(patternFor(options, data)), of: hostLocales() };
+    const pieces = piecesOf(patternFor(options, data));
+    plan = { data, pieces, written: new Written(pieces), of: hostLocales() };
     plans.set(asked, plan);
   }
   return plan;
+}
+
+/** The letters of a pattern whose text differs within a day, and the one whose does within a minute. */
+const WITHIN_DAY = 'hHkKmabBz';
+const WITHIN_MINUTE = 's';
+const MINUTE = 60_000;
+
+/** Of a pattern of whole days, how many days are remembered, and of one of minutes, how many of those. */
+const MOST_DAYS = 6;
+const MOST_MINUTES = 300;
+
+/** Before this, some places were some seconds off from the others, so that a minute did not begin with a minute. */
+const EVEN_MINUTES_SINCE = Date.UTC(1973, 0, 1);
+
+/**
+ * What a plan wrote lately. A chat writes the day and the time of each of its messages, and most of the days are the same one.
+ * On a phone, 400 dates took 50 ms of opening one with 200 messages.
+ */
+class Written {
+  private readonly by: 'day' | 'minute' | undefined;
+  private readonly days: { readonly from: number; readonly to: number; readonly text: string }[] = [];
+  private readonly minutes = new Map<number, string>();
+
+  constructor(pieces: readonly Piece[]) {
+    const letters = pieces.map(({ letter }) => letter ?? '').join('');
+    this.by = letters.includes(WITHIN_MINUTE) ? undefined : [...WITHIN_DAY].some((letter) => letters.includes(letter)) ? 'minute' : 'day';
+  }
+
+  get(time: number): string | undefined {
+    if (this.by === 'minute') {
+      return this.minutes.get(Math.floor(time / MINUTE));
+    }
+    const { days } = this;
+    for (let i = 0; i < days.length; i++) {
+      const day = days[i]!;
+      if (time >= day.from && time < day.to) {
+        return day.text;
+      }
+    }
+    return undefined;
+  }
+
+  keep(time: number, { year, month, day }: Fields, utc: boolean, text: string): void {
+    if (this.by === undefined || time < EVEN_MINUTES_SINCE) {
+      return;
+    }
+    if (this.by === 'minute') {
+      if (this.minutes.size === MOST_MINUTES) {
+        this.minutes.clear();
+      }
+      this.minutes.set(Math.floor(time / MINUTE), text);
+      return;
+    }
+    if (this.days.length === MOST_DAYS) {
+      this.days.shift();
+    }
+    this.days.push(utc
+      ? { from: Date.UTC(year, month, day), to: Date.UTC(year, month, day + 1), text }
+      : { from: new Date(year, month, day).getTime(), to: new Date(year, month, day + 1).getTime(), text });
+  }
 }
 
 function piecesOf(pattern: string): Piece[] {

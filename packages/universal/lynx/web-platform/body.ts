@@ -7,6 +7,7 @@
  *
  * https://fetch.spec.whatwg.org/#body-mixin
  */
+import { bytesOfParts, textOfParts, type ArrivingBody } from './arriving';
 import { Blob, type Piece } from './blob';
 import { concatBytes, copyBytes, isBinary } from './bytes';
 import { FormData, decodeMultipart, decodeUrlEncoded, encodeMultipart } from './form-data';
@@ -25,11 +26,12 @@ export type BodyInit =
   | ReadableStream<Uint8Array>;
 
 /**
- * A body's content: its whole bytes when they are known, a blob some of whose bytes the host keeps, or a stream of
- * them. A body made from bytes or a blob makes its stream only when asked for one (`Body.body`).
+ * A body's content: its whole bytes when they are known, a blob some of whose bytes the host keeps, what comes from the
+ * network, or a stream of them. A body makes its stream only when asked for one (`Body.body`).
  */
 export interface BodyContent {
   readonly blob?: Blob;
+  readonly arriving?: ArrivingBody;
   bytes: Uint8Array | null;
   stream: ReadableStream<Uint8Array> | null;
 }
@@ -108,7 +110,7 @@ export abstract class Body {
       return null;
     }
 
-    content.stream ??= content.blob?.stream() ?? streamOf(content.bytes!);
+    content.stream ??= content.arriving?.stream() ?? content.blob?.stream() ?? streamOf(content.bytes!);
     return content.stream;
   }
 
@@ -127,6 +129,12 @@ export abstract class Body {
   }
 
   async text(): Promise<string> {
+    const content = this.bodyContent;
+    if (content?.arriving !== undefined && content.stream === null && !this.bodyUsed) {
+      // What the host sent as text is that text already.
+      this.consumed = true;
+      return textOfParts(await content.arriving.whole());
+    }
     return utf8Decoder.decode(await this.consumeBytes());
   }
 
@@ -170,7 +178,9 @@ export abstract class Body {
       return new Uint8Array(0);
     }
     if (content.stream === null) {
-      return content.bytes ?? await content.blob!.bytes();
+      return content.arriving !== undefined
+        ? bytesOfParts(await content.arriving.whole())
+        : content.bytes ?? await content.blob!.bytes();
     }
     if (content.stream.locked) {
       throw new TypeError('auwla: the body\'s stream is locked to a reader.');
@@ -217,11 +227,11 @@ export abstract class Body {
     if (content === null) {
       return null;
     }
-    if (content.stream === null) {
+    if (content.stream === null && content.arriving === undefined) {
       return { ...content };
     }
 
-    const [kept, copy] = content.stream.tee();
+    const [kept, copy] = this.body!.tee();
     content.stream = kept;
     return { bytes: null, stream: copy };
   }

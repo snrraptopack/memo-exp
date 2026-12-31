@@ -9,6 +9,9 @@ import com.lynx.react.bridge.ReadableMap;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -248,13 +251,60 @@ final class PageNetwork {
             BufferedSource source = body.source();
             Buffer arrived = new Buffer();
             while (source.read(arrived, CHUNK_SIZE) != -1) {
-                JavaOnlyMap chunk = part(id, "chunk");
-                chunk.putString("base64", arrived.readByteString().base64());
-                sendPart(call, chunk);
+                byte[] bytes = arrived.readByteArray();
+                int whole = endOfCharacters(bytes);
+                // The start of a character waits for the rest of it.
+                arrived.write(bytes, whole, bytes.length - whole);
+                sendChunk(id, call, bytes, whole);
             }
+            byte[] left = arrived.readByteArray();
+            sendChunk(id, call, left, left.length);
         }
 
         sendPart(call, part(id, "end"));
+    }
+
+    /**
+     * Send the first `length` of `bytes`: as text if they are UTF-8, which costs the page nothing to read, and as base64
+     * if they are not. So does a text with a NUL in it, where the way to the page would take it for the end.
+     */
+    private void sendChunk(int id, Call call, byte[] bytes, int length) {
+        if (length == 0) {
+            return;
+        }
+        JavaOnlyMap chunk = part(id, "chunk");
+        String text = textOf(bytes, length);
+        if (text != null && text.indexOf('\0') == -1) {
+            chunk.putString("text", text);
+        } else {
+            chunk.putString("base64", ByteString.of(bytes, 0, length).base64());
+        }
+        sendPart(call, chunk);
+    }
+
+    /** The text that these bytes are, or null if they are not UTF-8. */
+    private static String textOf(byte[] bytes, int length) {
+        try {
+            // A new decoder refuses what is no UTF-8, where `new String` would write U+FFFD for it.
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, 0, length)).toString();
+        } catch (CharacterCodingException error) {
+            return null;
+        }
+    }
+
+    /** How many of `bytes` end where a character does: all, or all but the one to three with which a longer one begins. */
+    private static int endOfCharacters(byte[] bytes) {
+        for (int back = 1; back <= 3 && back <= bytes.length; back++) {
+            int value = bytes[bytes.length - back] & 0xff;
+            if (value < 0x80) {
+                return bytes.length;
+            }
+            if (value >= 0xc0) {
+                int size = value < 0xe0 ? 2 : value < 0xf0 ? 3 : 4;
+                return size > back ? bytes.length - back : bytes.length;
+            }
+        }
+        return bytes.length;
     }
 
     /** Each header as `[name, value]`, the name in lower case. Each cookie is a pair of its own. */

@@ -20,6 +20,8 @@ final class PageNetwork: NSObject, URLSessionDataDelegate {
         /** `include`, `same-origin` or `omit`. */
         let cookies: String
         var redirected = false
+        /** The first bytes of a character whose others are still to come. */
+        var waiting = Data()
 
         init(id: Int, url: URL, body: Data?, message: [String: Any]) {
             self.id = id
@@ -218,7 +220,27 @@ final class PageNetwork: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         if let asked = goingOn(dataTask) {
-            sendPart(asked.id, "chunk", ["base64": data.base64EncodedString()])
+            let bytes = asked.waiting + data
+            let whole = endOfCharacters(bytes)
+            asked.waiting = Data(bytes.suffix(bytes.count - whole))
+            sendChunk(asked.id, Data(bytes.prefix(whole)))
+        }
+    }
+
+    /**
+     * Send some of a body: as text if it is UTF-8, which costs the page nothing to read, and as base64 if it is not. So does
+     * a text with a NUL in it, where the way to the page may take it for the end.
+     */
+    private func sendChunk(_ id: Int, _ bytes: Data) {
+        guard !bytes.isEmpty else {
+            return
+        }
+        // Foundation's own reading leaves out a byte order mark at the start, which the page should have.
+        let marked = bytes.starts(with: [0xEF, 0xBB, 0xBF])
+        if !marked, !bytes.contains(0), let text = String(data: bytes, encoding: .utf8) {
+            sendPart(id, "chunk", ["text": text])
+        } else {
+            sendPart(id, "chunk", ["base64": bytes.base64EncodedString()])
         }
     }
 
@@ -230,6 +252,7 @@ final class PageNetwork: NSObject, URLSessionDataDelegate {
         if let error {
             fail(asked.id, error)
         } else {
+            sendChunk(asked.id, asked.waiting)
             sendPart(asked.id, "end")
         }
     }
@@ -271,6 +294,20 @@ func bytes(in sent: [String: Any]) -> Data {
         return Data(text.utf8)
     }
     return (sent["base64"] as? String).flatMap { Data(base64Encoded: $0) } ?? Data()
+}
+
+/** How many of `bytes` end where a character does: all, or all but the one to three with which a longer one begins. */
+private func endOfCharacters(_ bytes: Data) -> Int {
+    for (back, byte) in zip(1..., bytes.suffix(3).reversed()) {
+        if byte < 0x80 {
+            return bytes.count
+        }
+        if byte >= 0xC0 {
+            let size = byte < 0xE0 ? 2 : byte < 0xF0 ? 3 : 4
+            return size > back ? bytes.count - back : bytes.count
+        }
+    }
+    return bytes.count
 }
 
 private func isSameOrigin(_ one: URL, _ other: URL) -> Bool {

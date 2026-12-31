@@ -139,7 +139,7 @@ function describe(part: NetworkResponsePart): string {
     case 'head':
       return `head ${part.status} ${part.headers.find(([name]) => name === 'content-type')?.[1] ?? ''}`;
     case 'chunk':
-      return `chunk of ${base64ToBytes(part.base64).length} bytes`;
+      return 'text' in part ? `chunk of ${part.text.length} characters` : `chunk of ${base64ToBytes(part.base64).length} bytes`;
     case 'end':
       return 'end';
     case 'error':

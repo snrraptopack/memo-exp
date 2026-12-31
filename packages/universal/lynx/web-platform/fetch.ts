@@ -19,13 +19,13 @@ import type {
   NetworkRequest,
   NetworkResponseHead,
 } from '../network/messages';
+import { ArrivingBody } from './arriving';
 import { HostPiece, type Piece } from './blob';
 import { currentLanguages } from '../window/device';
-import { base64ToBytes, bytesToBase64 } from './bytes';
+import { bytesToBase64 } from './bytes';
 import { currentLocation } from '../window/location';
 import { Request, type RequestInfo, type RequestInit } from './request';
 import { networkResponse, type Response } from './response';
-import { ReadableStream, type ReadableStreamController } from './streams';
 import { TextDecoder } from './text';
 
 export type { NetworkChannel };
@@ -37,8 +37,8 @@ interface Exchange {
   /** Settle the `fetch` promise. Only the first call counts. */
   resolve(response: Response): void;
   reject(reason: unknown): void;
-  /** The body's stream, once the head has arrived. */
-  body: ReadableStreamController<Uint8Array> | null;
+  /** The body, once the head has arrived. */
+  body: ArrivingBody | null;
   /** Stop listening to the request's signal. */
   stopListening(): void;
 }
@@ -75,10 +75,10 @@ export function createFetch(channel: NetworkChannel): Fetch {
         }));
         break;
       case 'chunk':
-        exchange.body?.enqueue(base64ToBytes(part.base64));
+        exchange.body?.add(part);
         break;
       case 'end':
-        exchange.body?.close();
+        exchange.body?.end();
         finish(part.id);
         break;
       case 'error': {
@@ -86,7 +86,7 @@ export function createFetch(channel: NetworkChannel): Fetch {
         if (exchange.body === null) {
           exchange.reject(error);
         } else {
-          exchange.body.error(error);
+          exchange.body.fail(error);
         }
         finish(part.id);
         break;
@@ -101,18 +101,12 @@ export function createFetch(channel: NetworkChannel): Fetch {
   }
 
   /**
-   * The response for `head`, whose body stream the following chunks fill. Canceling the stream
+   * The response for `head`, whose body the following chunks fill. Canceling the body's stream
    * calls the request off (`cancel`).
    */
   function responseFor(head: NetworkResponseHead, exchange: Exchange, cancel: () => void): Response {
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        exchange.body = controller;
-      },
-      cancel,
-    });
-
-    return networkResponse(head, { bytes: null, stream: body });
+    exchange.body = new ArrivingBody(cancel);
+    return networkResponse(head, { bytes: null, stream: null, arriving: exchange.body });
   }
 
   return async function fetch(input: RequestInfo, init?: RequestInit): Promise<Response> {
@@ -153,7 +147,7 @@ export function createFetch(channel: NetworkChannel): Fetch {
         channel.abort(id);
 
         if (exchange?.body !== null && exchange?.body !== undefined) {
-          exchange.body.error(reason);
+          exchange.body.fail(reason);
         } else if (!settled) {
           settled = true;
           reject(reason);

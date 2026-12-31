@@ -1445,7 +1445,15 @@ The response comes back in parts: the head (status and headers) as soon as it ar
 body a chunk at a time, then its end or an error. `fetch` resolves at the head, with the body as a
 stream that fills as the chunks come, so a reader sees each chunk as it arrives: Auwla's live
 data and streaming server functions read their responses that way. Bodies travel as text when
-they are UTF-8 and as base64 otherwise. Aborting a request's signal stops the request at the
+they are UTF-8 and as base64 otherwise, in both directions, and a host never splits a character
+between two chunks of text ([text-chunks.js](../packages/universal/desktop/text-chunks.js), and the
+same in `PageNetwork.java` and `PageNetwork.swift`). A response keeps its parts as they came until
+someone reads them ([arriving.ts](../packages/universal/lynx/web-platform/arriving.ts)):
+`response.text()` and `response.json()` join the text that is there, and only a reader of bytes or of
+the stream has bytes made of it. All of it came as base64 before 2026-12-31. Lynx interprets the
+page's script, so an answer of 400 kB took a phone about 1,000 ms to become text, and takes 8 ms now.
+Bytes that do become text (`TextDecoder`) go through the engine's own `escape` and
+`decodeURIComponent`, some thousands at a time. Aborting a request's signal stops the request at the
 host, as does canceling its body. A response's `Set-Cookie` headers arrive one by one
 (`headers.getSetCookie()`), and the host keeps them for later requests
 ([the device's state and cookies](native-apis.md#the-devices-state-and-cookies)).
@@ -1863,6 +1871,10 @@ were in `nSyncAndDrawFrame`. The browser engine took 3 to 4 s more the first tim
 **The phone's languages** ([LocalesApi.java](../packages/universal/apis/locales/android/LocalesApi.java)) take half a second to a whole one to read. They are
 saved, but for the app as it was installed, so each update and each `auwla android` read them again, on the main thread. Now they are kept
 until the languages, Android or what is read of them changes (`LocaleReader.VERSION`), and are read on a thread of their own while the screen is made.
+
+**Dates are written once** ([dates.ts](../packages/universal/lynx/locales/dates.ts)). A chat writes the day of each message, to
+see where the next one begins, and most of them are the same day. What a format gave for a day of the phone, or for a minute if it shows the
+time, is given again for any other moment in it. The last few are remembered, and a format with seconds is always worked out.
 
 **The app is not marked debuggable** ([build.gradle.kts](../packages/universal/android/app/build.gradle.kts)). A debug build is by default, and
 Android then runs its Java without the usual speed-ups, so that a debugger can stop it anywhere. Lynx makes and lays out every element in Java, so

@@ -65,6 +65,37 @@ describe('TextEncoder and TextDecoder', () => {
     }
   });
 
+  it('decodes long texts of all sorts of characters, and one bad byte anywhere in them', () => {
+    const native = new globalThis.TextDecoder();
+    // Characters of one to four bytes, so that a group of thousands ends at each place in one of them.
+    for (const text of ['plain "text" %41 ', 'é', 'ab✓', '😀', 'a😀é✓', '\0\u007f\u0080\u07ff\u0800\uffff\ufeff']) {
+      const long = new globalThis.TextEncoder().encode(text.repeat(9000));
+      for (const start of [0, 1, 2, 3]) {
+        const bytes = long.subarray(start);
+        expect(new TextDecoder().decode(bytes) === native.decode(bytes)).toBe(true);
+      }
+      const damaged = long.slice();
+      damaged[8193] = 0xff;
+      expect(new TextDecoder().decode(damaged) === native.decode(damaged)).toBe(true);
+      expect(() => new TextDecoder('utf-8', { fatal: true }).decode(damaged)).toThrow(TypeError);
+    }
+  });
+
+  it('decodes in pieces of any size as Bun does', () => {
+    const bytes = new Uint8Array([...new globalThis.TextEncoder().encode('\ufeffé✓😀 done \ufeff'), 0xe2, 0x82, 0x41, 0xf0, 0x9f, ...seededBytes(60, 5)]);
+    for (const options of [{}, { ignoreBOM: true }]) {
+      for (let size = 1; size < 12; size++) {
+        const ours = new TextDecoder('utf-8', options);
+        const native = new globalThis.TextDecoder('utf-8', options);
+        for (let from = 0; from < bytes.length; from += size) {
+          const piece = bytes.subarray(from, from + size);
+          expect(ours.decode(piece, { stream: true })).toBe(native.decode(piece, { stream: true }));
+        }
+        expect(ours.decode()).toBe(native.decode());
+      }
+    }
+  });
+
   it('keeps a character split between chunks when streaming', () => {
     const bytes = new TextEncoder().encode('é✓😀 done');
     const native = new globalThis.TextDecoder();
