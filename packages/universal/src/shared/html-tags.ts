@@ -7,16 +7,16 @@
  * Tags that a browser makes something of that a native page has no counterpart for. Each is a plain box here, one below
  * the other, so what is in it still shows. The build says so where an app has one (`tagsWithoutNative`).
  */
-export const PLAIN_TAGS = [
-  'caption', 'col', 'colgroup', 'datalist', 'embed', 'meter', 'object', 'optgroup', 'progress', 'table', 'tbody', 'td',
-  'tfoot', 'th', 'thead', 'tr',
-] as const;
+export const PLAIN_TAGS = ['datalist', 'embed', 'meter', 'object', 'optgroup', 'progress'] as const;
+
+/** The tags of a table and its parts (`elements/table/`). */
+const TABLE_TAGS = ['caption', 'col', 'colgroup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr'] as const;
 
 /** Tags that begin a line of their own. */
 export const BLOCK_TAGS = [
   'address', 'article', 'aside', 'blockquote', 'details', 'div', 'dd', 'dialog', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'legend', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'search', 'section', 'summary', 'ul',
-  ...PLAIN_TAGS,
+  ...PLAIN_TAGS, ...TABLE_TAGS,
 ] as const;
 
 /** Tags that are part of a line, as words are. */

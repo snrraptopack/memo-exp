@@ -53,6 +53,8 @@ const SAYS_NOTHING = new RegExp(`^(?:-.*|${[
   'osx-font-smoothing', 'tap-highlight-color', 'touch-callout', 'overflow-scrolling', 'box-orient',
   // Told by the rules of the elements in it (`css-areas.ts`).
   'grid-template-areas',
+  // Of a table, which the page lays out by them (`css-tables.ts`), and of nothing else.
+  'border-collapse', 'border-spacing', 'table-layout', 'caption-side',
 ].join('|')})$`);
 
 /** A value by which a property says no more than what is so without it. */
@@ -63,7 +65,7 @@ const NOT_AS_WRITTEN: readonly { readonly of: RegExp; readonly value: RegExp; re
   { of: /^(?:background|background-image|mask|mask-image)$/, value: /\burl\(\s*["']?(?:data:image\/svg|[^)"']*\.svg\b)/i },
   { of: /^background-attachment$/, value: /\bfixed\b/ },
   { of: /^grid-template-(?:columns|rows)$|^grid-template$|^grid$/, value: /\bsubgrid\b/ },
-  { of: /^display$/, value: /^(?:table-|ruby|grid-lanes)/ },
+  { of: /^display$/, value: /^(?:ruby|grid-lanes)/ },
   { of: /^content$/, value: /\bcounters?\(/ },
   { of: /^perspective$/, value: /^(?!none$)/ },
   { of: /^transform$/, value: /\bperspective\(/ },

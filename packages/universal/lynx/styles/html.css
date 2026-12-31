@@ -10,7 +10,7 @@
   box-sizing: content-box;
 }
 
-.aw-strong, .aw-b, .aw-h1, .aw-h2, .aw-h3, .aw-h4, .aw-h5, .aw-h6 {
+.aw-strong, .aw-b, .aw-th, .aw-h1, .aw-h2, .aw-h3, .aw-h4, .aw-h5, .aw-h6 {
   font-weight: bold;
   /* As the build writes it for the app's own styles (`weightByAxis` in `src/css/css-companions.ts`),
      with what its fonts need besides (`firstWeights`, `src/build/native-build.ts`). */
@@ -67,6 +67,66 @@
 .aw-marker {
   width: 9.5em;
   text-align: right;
+}
+
+/*
+  A table. Each row is a grid with the same columns, whose widths the page works out (`elements/table/table.ts`). Until
+  then each of its cells is as wide as its words on one line, for the page to see how wide that is. The variables are the
+  page's, on the table.
+*/
+.aw-table {
+  width: fit-content;
+  max-width: 100%;
+  --aw-cell-place: center;
+}
+
+.aw-caption {
+  text-align: center;
+  order: var(--aw-caption-place, 0);
+}
+
+.aw-col, .aw-colgroup {
+  display: none;
+}
+
+.aw-tr {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+
+.aw-row-laid {
+  grid-auto-flow: row;
+  grid-template-columns: var(--aw-columns);
+  width: auto !important;
+  min-width: var(--aw-row-least) !important;
+  margin: var(--aw-row-above) 0px 0px !important;
+  padding: 0px var(--aw-row-end) 0px var(--aw-row-side) !important;
+  column-gap: var(--aw-row-end) !important;
+}
+
+/* A row has no edge of its own where its cells stand apart. */
+.aw-row-bare {
+  border-width: 0px !important;
+}
+
+.aw-td, .aw-th {
+  display: flex;
+  flex-direction: column;
+  justify-content: var(--aw-cell-place, center);
+  padding: 1px;
+}
+
+.aw-th {
+  text-align: center;
+}
+
+/* Its width is its columns', whatever it asked for. */
+.aw-row-laid > .aw-td, .aw-row-laid > .aw-th {
+  width: auto !important;
+  min-width: 0px !important;
+  max-width: 10000000px !important;
+  margin: 0px 0px 0px var(--aw-cell-over) !important;
 }
 
 .aw-hr {

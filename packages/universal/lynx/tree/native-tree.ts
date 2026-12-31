@@ -504,6 +504,8 @@ export class NativeNode extends TagMembers {
   declare sizes: (() => void) | undefined;
   /** The classes for that size, and whether the mouse is over it (`hover.ts`). */
   declare private sizeClasses: string;
+  /** For a row of a table, those for how that is laid out (`elements/table/table.ts`). */
+  declare private rowClasses: string;
   declare private isHovered: boolean;
   /** For a box in a grid whose height comes from its `aspect-ratio`. */
   declare ratioBox: RatioBox | undefined;
@@ -611,6 +613,7 @@ export class NativeNode extends TagMembers {
     every.placeClasses = '';
     every.hasClasses = '';
     every.sizeClasses = '';
+    every.rowClasses = '';
     every.isHovered = false;
     every.hiddenAsItLeft = false;
     every.shownClasses = '';
@@ -2259,6 +2262,14 @@ export class NativeNode extends TagMembers {
     }
   }
 
+  /** The classes for how its table is laid out. */
+  setRowClasses(classes: string): void {
+    if (classes !== this.rowClasses) {
+      this.rowClasses = classes;
+      this.applyClasses();
+    }
+  }
+
   /** The mouse has come over it, or has left. */
   setHovered(is: boolean): void {
     if (is !== this.isHovered && this.element !== undefined) {
@@ -2346,6 +2357,9 @@ export class NativeNode extends TagMembers {
     }
     if (this.sizeClasses !== '') {
       classes += ` ${this.sizeClasses}`;
+    }
+    if (this.rowClasses !== '') {
+      classes += ` ${this.rowClasses}`;
     }
     if (this.isHovered) {
       classes += ` ${HOVER_CLASS}`;

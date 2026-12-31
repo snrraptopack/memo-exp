@@ -125,6 +125,33 @@ the window gets wider.
 - **Rsbuild's own Lightning CSS step is off.** It joins `top`, `right`, `bottom` and `left` into `inset`, which Lynx does not know.
   Such an element had no size at all.
 
+## Tables
+
+Lynx has no table. Each `<tr>` is a grid of its own, so it can have a background, an edge and a press as any box, and what makes a table of
+the rows is that all have the same columns: one variable on the `<table>`, `--aw-columns`
+([html.css](../packages/universal/lynx/styles/html.css)). [table.ts](../packages/universal/elements/table/table.ts) is only in apps with a
+`<table>` (`HAS_TABLE`, [css-tables.ts](../packages/universal/src/css/css-tables.ts)). It works before a frame is drawn, and the innermost table
+goes first:
+
+1. **`prepare`**, before the layout: rows with something new in them lose the class `aw-row-laid`, which gives a row the table's columns. Each cell
+   is then as wide as all its words on one line.
+2. **`look`**, after it: those cells are measured. Cells of other rows keep the sizes they had, so a new value costs one row and not the table.
+3. **`share`**: [columns.ts](../packages/universal/elements/table/columns.ts) shares the room out as CSS says for `table-layout: auto`. It has no
+   elements in it, so its tests are numbers only. `<col>`, a `width` in a cell and `table-layout: fixed` are read here, from what the build
+   noted (`tableHints`).
+4. **`stretch`**: a cell with a `rowspan` is as tall as its rows, which only this layout says. What it needs more is shared out among them.
+
+- **How narrow a column can get** is an estimate of its longest word (`leastOf`), and is only asked for where there is too little room. Lynx has no
+  `min-content`.
+- **Cells that share their edges** lie over each other by one edge (`--aw-cell-over`). All widths end on a pixel of the screen, or a line between
+  two cells is two lines at 150%. Two edges that differ aren't weighed against each other.
+- **A table in a box with `overflow-x: auto`** may be as wide as it wants to be. `scrollerAround` looks for that box, as the layout gives the
+  table the same width either way.
+- **Rows as cards.** With a `display` of its own that is no `table-*`, a row is left as it is (`asPart`).
+- **A class that changes nothing about how an element is made**, such as one for a hover, no longer has its surroundings laid out again
+  (`areAlike`, [flow.ts](../packages/universal/lynx/layout/flow.ts)). This holds for all elements, and without it a table would be measured at
+  each move of the mouse.
+
 ## Forms
 
 [fields.ts](../packages/universal/elements/form/fields.ts) holds the state of each control and what pressing it does, and
@@ -291,7 +318,7 @@ Android ask for a layout. All further ones got zeros until the next frame. What 
 **Selectors** are read by [select.ts](../packages/universal/lynx/tree/select.ts), for `querySelector`, `matches()` and `closest()`: tags, classes, ids,
 attribute tests, descendants and children.
 
-**A tag without a counterpart**, such as `<table>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/shared/html-tags.ts)). It used to
+**A tag without a counterpart**, such as `<meter>`, is a plain box (`PLAIN_TAGS` in [html-tags.ts](../packages/universal/src/shared/html-tags.ts)). It used to
 end the page. The build names where an app has one (`tagsWithoutNative`).
 
 **The app's modules load inside the app, once the page has the host's data** (`App: () => require(…)`, `prepareApp`). They used to load with the

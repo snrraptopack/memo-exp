@@ -11,6 +11,7 @@ import { asksPage, gradientVariables, HAS_PICTURE, type GradientVariables } from
 import { hasScrollers, needsSides } from './css-sides.ts';
 import { animationsIn, isAnimation, stepsOf } from './css-steps.ts';
 import { askedBySums, sumsOfSteps, variablesWithSums } from './css-sums.ts';
+import { HAS_TABLE } from './css-tables.ts';
 import { HAS_COVER } from './css-transitions.ts';
 import { COLOR_MIX, paintsOf, sameMix, valueOf, type Paint } from './css-values.ts';
 import { marksIn, notedScale, scaleOf, type CssScale } from './css-weights.ts';
@@ -96,6 +97,8 @@ export interface CssContext {
   readonly piles: boolean;
   /** Whether there may be one below 0. */
   readonly below: boolean;
+  /** Whether the app has a `<table>` (`css-tables.ts`). */
+  readonly hasTables: boolean;
 }
 
 /**
@@ -237,5 +240,6 @@ export function cssContext(files: readonly string[], fonts: readonly string[] = 
     snaps,
     piles: below || levels.size > 1,
     below,
+    hasTables: HAS_TABLE.test(code),
   };
 }

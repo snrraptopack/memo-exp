@@ -5,6 +5,7 @@
 import type { MeasuredImages } from './css-gradients.ts';
 import type { RowShares } from './css-rows.ts';
 import type { SideHints } from './css-sides.ts';
+import type { TableHints } from './css-tables.ts';
 import type { GeneratedPlace, LeastInset } from '../shared/lynx-names.ts';
 import type { Moves } from '../shared/moves.ts';
 import type { Places } from '../shared/places.ts';
@@ -80,7 +81,7 @@ export interface CssNotes {
  * What a rule says that decides how an HTML element is built, and not only how it looks: a `<span>` is
  * words in a line, unless its class makes it a box (`lynx/layout/flow.ts`).
  */
-export interface StyleHint extends SideHints {
+export interface StyleHint extends SideHints, TableHints {
   /** The classes of the element the rule selects. */
   readonly classes: readonly string[];
   /** How much the rule weighs, where that is not what its classes say (`noteWeights`, `css-weights.ts`). */

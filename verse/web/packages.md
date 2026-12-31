@@ -22,7 +22,7 @@ nothing to the size of the app, and go on smoothly while your code is busy.
 | to find, change, measure or move elements | it works, where the [members](./elements.md) and [styles](./window.md#how-an-element-looks) it asks for are there |
 | `document.head` for its styles | it runs without them; [import its CSS file](./document.md#head) |
 | WebGL, such as three.js | [on Android](../../docs-next/native/ui-and-styling.md#webgl-and-threejs), not on the desktop |
-| `innerHTML`, a `<table>`, to talk to the page in an `<iframe>`, or a `Worker` | it does not |
+| `innerHTML`, to talk to the page in an `<iframe>`, or a `Worker` | it does not |
 | React, Vue or another framework | not in an Auwla app |
 | Node, such as `fs` | only [on your server](../../docs-next/server.md) |
 

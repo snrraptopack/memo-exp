@@ -68,6 +68,7 @@ import { heightRules } from './css-rows.ts';
 import { gatherRules } from './css-rules.ts';
 import { siblingsAsClasses } from './css-siblings.ts';
 import { sidesOf } from './css-sides.ts';
+import { placeCells, tableHints } from './css-tables.ts';
 import { growWithWindow } from './css-sizes.ts';
 import { noteHovers, statesAsClasses } from './css-states.ts';
 import { holdSteps } from './css-steps.ts';
@@ -197,6 +198,13 @@ export function toLynxCss(css: string, context: CssContext = cssContext([css])):
       const sides = notes.sides === true ? sidesOf(rule, context.variables) : {};
       if (Object.keys(sides).length > 0) {
         pushHint(rule, media, sides, notes);
+      }
+      if (context.hasTables && !inSteps) {
+        const cells = tableHints(rule, context.variables);
+        if (Object.keys(cells).length > 0) {
+          pushHint(rule, media, cells, notes);
+        }
+        placeCells(rule);
       }
       const tile = tileOfRule(rule, context);
       noteImages(rule, media, tile, rewriteDeclarations(rule, context, paddedInsetRings, inSteps), context);

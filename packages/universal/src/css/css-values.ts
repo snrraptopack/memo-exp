@@ -141,6 +141,14 @@ export function nativeDeclarations(
     // block does: one under another, each as wide as the box.
     return [[property, 'linear']];
   }
+  if (property === 'display' && value.startsWith('table-')) {
+    // As `html.css` has the parts of a table (`elements/table/table.ts`): a class such as `hidden md:table-cell` shows one again.
+    if (value === 'table-row') {
+      // Its cells beside one another, which a grid that says nothing of it does not have (`stackPlainGrids`).
+      return [[property, 'grid'], ['grid-auto-flow', 'column']];
+    }
+    return [[property, value === 'table-cell' ? 'flex' : value.startsWith('table-column') ? 'none' : 'linear']];
+  }
   if (/^max-(?:width|height)$/.test(property) && value === 'none') {
     // Lynx has no such value, and kept the limit that a smaller window has.
     return [[property, NO_LIMIT]];

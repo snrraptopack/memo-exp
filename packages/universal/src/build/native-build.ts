@@ -42,6 +42,7 @@ import { movesTogether } from '../css/css-moves.ts';
 import { smoothShadows } from '../css/css-shadows.ts';
 import { withLastSteps } from '../css/css-steps.ts';
 import { writesSums } from '../css/css-sums.ts';
+import { HAS_TABLE } from '../css/css-tables.ts';
 import { withoutLayers } from '../css/css-cascade.ts';
 import { dropOtherSteps, movesShapes } from '../css/css-drawings.ts';
 import { scaleOf } from '../css/css-weights.ts';
@@ -340,6 +341,7 @@ const BROWSER_PARTS: readonly { readonly file: string; readonly usedAs: RegExp; 
   { file: CANVAS_PART, usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
   // By what it asks a canvas for. A library such as three.js looks at the names of the classes too.
   { file: WEBGL_PART, usedAs: /["'`](?:experimental-)?webgl2?["'`]|\bWebGL2?RenderingContext\b/ },
+  { file: 'elements/table/table.ts', usedAs: HAS_TABLE },
   { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
   { file: 'lynx/window/observers/intersection-observer.ts', usedAs: /\bIntersectionObserver\b/ },

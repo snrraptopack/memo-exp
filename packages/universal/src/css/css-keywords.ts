@@ -138,7 +138,7 @@ const OWN_LETTERS: Readonly<Record<string, RegExp>> = {
   'font-family': /^(?:code|kbd|samp|pre)$/,
   'font-size': /^(?:h[1-6]|small|sub|sup)$/,
   'line-height': /^input$/,
-  'text-align': /^button$/,
+  'text-align': /^(?:button|caption|th)$/,
   color: /^mark$/,
 };
 

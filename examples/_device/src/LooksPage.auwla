@@ -74,6 +74,19 @@ export function LooksPage() {
         <button class="play" onClick={() => sound!.play()}>"Play the sound"</button>
       </div>
       <p class="text">`The film ${played}. The sound ${heard}.`</p>
+
+      <table class="hours">
+        <caption>"Opening hours"</caption>
+        <colgroup><col class="days" /><col /><col /></colgroup>
+        <thead>
+          <tr><th>"Day"</th><th>"Morning"</th><th>"Afternoon"</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>"Monday"</td><td class="time">"8 to 12"</td><td class="time" rowspan="2">"14 to 18, and later for whoever calls first"</td></tr>
+          <tr><td>"Tuesday"</td><td class="time">"9 to 12"</td></tr>
+          <tr><td>"Sunday"</td><td class="time" colspan="2">"closed"</td></tr>
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -102,4 +115,11 @@ export function LooksPage() {
   .framed { flex-shrink: 0; width: 100%; height: 60px; padding: 4px; border: 3px solid #ef476f; border-radius: 16px; background-color: #ffd166; }
   .film { flex-shrink: 0; width: 100%; height: 180px; border-radius: 12px; background-color: #17181c; object-fit: cover; }
   .play { flex: 1; padding: 10px; border: none; border-radius: 10px; background-color: #17181c; color: #ffffff; }
+
+  .hours { flex-shrink: 0; width: 100%; border-collapse: collapse; background-color: #ffffff; font-size: 13px; line-height: 17px; }
+  .hours caption { padding: 4px; font-weight: 700; }
+  .hours th, .hours td { padding: 6px 8px; border: 1px solid #118ab2; }
+  .hours th { background-color: #073b4c; color: #ffffff; text-align: left; }
+  .days { width: 90px; }
+  .time { text-align: center; }
 </style>

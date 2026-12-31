@@ -65,6 +65,19 @@ const TEXT = 3;
 
 const NOBODY: readonly NativeNode[] = [];
 
+/** What lays out the tables, in an app that has one: it hears of each element that something changed in (`elements/table/table.ts`). */
+let tables: ((node: NativeNode) => void) | undefined;
+
+export function layTablesBy(changed: (node: NativeNode) => void): void {
+  tables = changed;
+}
+
+/** Whether these say the same of how an element is built. */
+function areAlike(one: Hints, other: Hints): boolean {
+  const names = Object.keys(one) as (keyof Hints)[];
+  return names.length === Object.keys(other).length && names.every((name) => one[name] === other[name]);
+}
+
 /** How many lines each text was told to have, of those that were. */
 const linesOf = new WeakMap<ElementRef, number | undefined>();
 
@@ -283,6 +296,7 @@ export class Flow implements GrowingBox {
       // All of it is looked at as the element is dressed.
       return;
     }
+    tables?.(this.node);
     if (child === undefined) {
       this.isAllTouched = true;
     } else if (child !== null) {
@@ -354,7 +368,9 @@ export class Flow implements GrowingBox {
     if (this.changed && this.isAllTouched && this.node.parentNode === null) {
       return;
     }
-    if (hintsOf(this.node) !== this.hints) {
+    const hints = hintsOf(this.node);
+    // Most classes only change how it looks, as for a row that the mouse comes over: then it is built as it was.
+    if (hints !== this.hints && (this.hints === UNSETTLED || !areAlike(hints, this.hints))) {
       this.update();
       this.node.parentNode?.flow?.update(this.node);
     }
@@ -378,6 +394,17 @@ export class Flow implements GrowingBox {
   /** Whether some of the children may stand beside one another. */
   get hasColumns(): boolean {
     return this.isFlex && this.hints.column !== true && this.hints.stack !== true;
+  }
+
+  /** What is in it now, line by line: the Lynx element of each, and the children that are in that. */
+  linesIn(): { readonly element: ElementRef; readonly nodes: readonly NativeNode[] }[] {
+    this.dropGone();
+    const childOf = new Map(this.node.childNodes.map((child) => [child.outerElement ?? child.element, child]));
+    const nodesIn = ({ element, inside }: Placed): NativeNode[] => {
+      const child = childOf.get(element);
+      return inside === undefined ? (child === undefined ? [] : [child]) : inside.flatMap(nodesIn);
+    };
+    return this.placed.map((placed) => ({ element: placed.element, nodes: nodesIn(placed) }));
   }
 
   /** The Lynx element that holds `element` now, if one of this node's does. */
@@ -463,6 +490,9 @@ export class Flow implements GrowingBox {
     }
     const { node } = this;
     const isNew = node.bare !== 0;
+    if (isNew) {
+      tables?.(node);
+    }
     if (asks.byPlace && !isNew) {
       node.generateByPlace();
     }
@@ -887,6 +917,10 @@ export class Flow implements GrowingBox {
   private canBeWords(shown: readonly NativeNode[], hasWords: boolean, flex: boolean): boolean {
     const { hints, node } = this;
     if (flex || hints.scroll !== undefined || Boolean(hints.blur) || (this.amongWords && hints.boxed === true)) {
+      return false;
+    }
+    if (node.localName === 'td' || node.localName === 'th') {
+      // What is in a cell stands in the middle of it, or where its `vertical-align` says.
       return false;
     }
     if (shown.length === 0) {

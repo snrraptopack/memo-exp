@@ -638,7 +638,8 @@ it('shows what is in a tag it has no counterpart for, and nothing for one that s
   html('source', '', picture);
   html('img', '', picture);
   flushPage();
-  expect(drawn(fake(view))).toBe('view(view(view(text(raw-text))), view(image))');
+  // The words of a cell stand in the middle of it, in a text of their own.
+  expect(drawn(fake(view))).toBe('view(view(view(view(text(raw-text)))), view(image))');
   expect(cell.closest('table tr')?.localName).toBe('tr');
   expect(cell.matches('tr > td')).toBe(true);
   expect(cell.closest('p')).toBeNull();

@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPagesWithTheApp, withNativeImports } from '../src/build/module-imports.ts';
-import { buildNative, findRootComponent, pageOf, tagsWithoutNative, type CompiledApp, stylesOf } from '../src/build/native-build.ts';
+import { buildNative, findRootComponent, pageOf, tagsWithoutNative, type CompiledApp, stylesOf, usedBrowserParts } from '../src/build/native-build.ts';
 
 const folders: string[] = [];
 afterAll(() => {
@@ -46,16 +46,20 @@ it('says what it needs when the entry mounts nothing, or a component of its own'
 });
 
 it('says where the app has a tag that a native page shows as a plain box', () => {
-  const root = projectWith('src/Prices.auwla', 'component Prices() {\n  <main>\n    <table><tr><td>1</td></tr></table>\n  </main>\n}\n');
-  const compiled = 'const $t0 = ["main",0,["table",0,["tr",0,["td",0,"1"]]]];\n';
+  const root = projectWith('src/Prices.auwla', 'component Prices() {\n  <main>\n    <table><tr><td><meter value={1} /></td></tr></table>\n    <progress />\n  </main>\n}\n');
+  const compiled = 'const $t0 = ["main",0,["table",0,["tr",0,["td",0,["meter",0]]]],["progress",0]];\n';
   expect(tagsWithoutNative({ './src/Prices.auwla': compiled }, root)).toEqual([
-    './src/Prices.auwla:3: <table>',
-    './src/Prices.auwla:3: <tr>',
-    './src/Prices.auwla:3: <td>',
+    './src/Prices.auwla:3: <meter>',
+    './src/Prices.auwla:4: <progress>',
   ]);
 
   // A list of words in the app's own code is no template.
-  expect(tagsWithoutNative({ './src/words.ts': 'const kinds = ["table", "chair"];\n' }, root)).toEqual([]);
+  expect(tagsWithoutNative({ './src/words.ts': 'const kinds = ["meter", "chair"];\n' }, root)).toEqual([]);
+});
+
+it('gives only an app with a <table> what lays one out', () => {
+  expect(usedBrowserParts('const $t0 = ["main",0,["table",0,["tr",0]]];')).toEqual(['elements/table/table.ts']);
+  expect(usedBrowserParts('const $t0 = ["main",0]; const kinds = { table: 1 };')).toEqual([]);
 });
 
 it('gives an app with a <canvas> the way to the host, and the half of it in the other thread, whatever else it uses', () => {

@@ -24,6 +24,7 @@ text, laid out as a browser would.
 | Boxes | `div`, `section`, `article`, `main`, `nav`, `header`, `footer`, `aside`, `figure`, `figcaption`, `blockquote`, `hr` |
 | Words | `p`, `h1` to `h6`, `span`, `strong`, `b`, `em`, `i`, `small`, `u`, `s`, `mark`, `code`, `pre`, `sub`, `sup`, `time`, `br` and the like |
 | Lists | `ul`, `ol`, `li`, `dl`, `dt`, `dd` |
+| Tables | [`table`, `caption`, `colgroup`, `col`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`](#tables) |
 | Pressing | `button`, `a` |
 | Pictures | [`img`, `svg`](./pictures.md), [`canvas`](#draw-on-a-canvas) |
 | Forms | [`form`, `fieldset`, `legend`, `label`, `select`, `option`](#forms), [`input`, `textarea`](./text-fields.md) |
@@ -32,10 +33,83 @@ text, laid out as a browser would.
 | Films, sound and web pages | [`video`, `audio`, `iframe`](./video-and-web-pages.md) |
 | The desktop window | [`menu` and `menuitem`](../running/desktop.md#the-windows-title-and-menus) in a `<head>` |
 
-Any other tag, such as `<table>`, is a plain box that shows what is in it: a table's cells stand one below the other. The
-build names each place where your app has one.
+Any other tag, such as `<meter>` or `<progress>`, is a plain box that shows what is in it. The build names each place where your app
+has one.
 
 One attribute is Auwla's own: `onRefresh`, for [pulling a list down](./scrolling.md#pull-to-refresh).
+
+## Tables
+
+Write a table as you would for a browser. All rows get the same columns, each as wide as what is in it asks for:
+
+```auwla
+interface Sale {
+  id: number;
+  day: string;
+  sold: number;
+}
+
+export function Sales({ sales }: { sales: Sale[] }) {
+  return (
+    <table class="sales">
+      <caption>"Sold this week"</caption>
+      <thead>
+        <tr><th>"Day"</th><th class="number">"Sold"</th></tr>
+      </thead>
+      <tbody>
+        for (const sale of sales) {
+          <tr key={sale.id}>
+            <td>sale.day</td>
+            <td class="number">sale.sold</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  );
+}
+
+<style>
+  .sales { width: 100%; border-collapse: collapse; }
+  .sales th, .sales td { padding: 8px 12px; border-bottom: 1px solid #d9dce3; text-align: left; }
+  .sales tr:nth-child(even) { background-color: #f4f5f8; }
+  .sales .number { text-align: right; }
+</style>
+```
+
+- **How wide a table is.** Without a `width` it is as wide as its columns need. With `width: 100%` it fills the box it is in, and the
+  room left over goes to its columns. Where there is too little room, the words go onto more lines, and a column stays wide enough
+  for its longest word.
+- **How wide a column is** you can say with a `width` on its cells or on its `<col>`, in pixels or in percent. With
+  `table-layout: fixed` only the first row counts, and all columns without a width are alike.
+- **A cell over several columns or rows** has a `colspan` or a `rowspan`.
+- **Edges and spaces** are as in a browser: `border-spacing`, or `border-collapse: collapse` for cells that share their edges.
+- **`vertical-align`** in a cell can be `top`, `middle` or `bottom`, and `caption-side: bottom` puts the title below.
+- **A cell that changes**, a new row and a row that goes away change the columns in the same frame.
+
+**A table wider than a phone** goes in a box that scrolls sideways. Give the box the scrolling, and say in the cells what has to stay on one
+line:
+
+```auwla
+export function Prices() {
+  return (
+    <div class="wide">
+      <table>
+        <tbody>
+          <tr><th>"Room"</th><th>"Monday to Thursday"</th><th>"Friday to Sunday"</th></tr>
+          <tr><td>"Garden"</td><td>"GHS 480 a night"</td><td>"GHS 620 a night"</td></tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+<style>
+  .wide { overflow-x: auto; }
+  .wide th, .wide td { padding: 8px 12px; white-space: nowrap; }
+</style>
+```
+
+**Rows that become cards on a phone** work as well: give the `<table>`, its rows and its cells `display: block` in a `@media (max-width: 600px)`.
 
 ## Forms
 
