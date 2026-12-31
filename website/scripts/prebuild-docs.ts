@@ -15,6 +15,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { posix, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import vsctm from 'vscode-textmate';
+import { SITE_ORIGIN } from '../src/site';
 
 const { parseRawGrammar } = vsctm;
 
@@ -112,6 +113,13 @@ interface DocLink {
 interface DocGroup {
   title: string;
   pages: DocLink[];
+}
+
+interface DocsModule {
+  code: string;
+  watchedFiles: string[];
+  /** The address of each page of the docs. */
+  paths: string[];
 }
 
 interface SearchSection {
@@ -250,7 +258,7 @@ async function listMarkdownFiles(directory: string): Promise<string[]> {
 }
 
 /** Pre-renders every doc page, navigation, search sections, and home code blocks at build time. */
-async function buildDocsModule(repoRoot: string): Promise<{ code: string; watchedFiles: string[] }> {
+async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
   const docsRoot = resolve(repoRoot, 'docs-next');
   const absoluteFiles = await listMarkdownFiles(docsRoot);
   const fileMap = new Map<string, string>();
@@ -405,14 +413,20 @@ async function buildDocsModule(repoRoot: string): Promise<{ code: string; watche
     `export const documentJson = ${JSON.stringify(documentJson)};`,
   ].join('\n') + '\n';
 
-  return { code, watchedFiles: absoluteFiles };
+  return { code, watchedFiles: absoluteFiles, paths: [...parsed.keys()] };
+}
+
+/** Every page of the website, for search engines. */
+function sitemap(docs: readonly string[]): string {
+  const pages = ['/', ...docs].map((path) => `  <url><loc>${new URL(path, SITE_ORIGIN).href}</loc></url>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.join('\n')}\n</urlset>\n`;
 }
 
 /** Vite plugin that pre-renders docs and home code samples at build time (zero Shiki/markdown in Workers). */
 export function docsPrebuildPlugin(): Plugin {
   const repoRoot = resolve(import.meta.dirname, '../..');
   const docsRoot = resolve(repoRoot, 'docs-next');
-  let cached: Promise<{ code: string; watchedFiles: string[] }> | undefined;
+  let cached: Promise<DocsModule> | undefined;
 
   return {
     name: 'auwla-website:docs-prebuild',
@@ -429,6 +443,12 @@ export function docsPrebuildPlugin(): Plugin {
         this.addWatchFile(file);
       }
       return built.code;
+    },
+    async generateBundle() {
+      if (this.environment.name === 'client') {
+        cached ??= buildDocsModule(repoRoot);
+        this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap((await cached).paths) });
+      }
     },
     configureServer(server) {
       server.watcher.add(docsRoot);

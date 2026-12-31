@@ -17,8 +17,7 @@ bun run build
 bun run start
 ```
 
-`bun run start --port 3080` selects a port. The start command uses the Vercel
-build from the same configuration used for deployment.
+`bun run start --port 3080` selects a port.
 
 The `/docs` section renders Markdown directly from `../docs-next/`. The overview
 comes from `README.md`, and each guide and reference has its own URL. Edit the
@@ -29,35 +28,31 @@ to JSX+ examples. Auwla server functions supply the sidebar and pages, and
 
 `src/PageHead.auwla` sets the canonical URL and share tags for the homepage
 and each guide. The preview images are 1200 × 630 screenshots of the site in
-`public/social-home.png` and `public/social-docs.png`. Update `SITE_ORIGIN`
-there if the public domain changes.
+`public/social-home.png` and `public/social-docs.png`. The build writes
+`sitemap.xml` with every page. If the public domain changes, update
+`SITE_ORIGIN` in `src/site.ts`, `public/robots.txt` and `vercel.json`.
 
 ```powershell
 bun run --cwd website check
 ```
 
-## Vercel
+## Deploy
 
-Set the Vercel project's **Root Directory** to `website` and enable **Include
-source files outside of the Root Directory**. The cloud build uses the workspace
-packages and `docs-next/` from the same checkout. See the
-[Vercel monorepo settings](https://vercel.com/docs/monorepos/monorepo-faq#can-i-share-source-files-between-projects-are-shared-packages-supported).
-
-From the `auwla/` repository root, run the Vercel CLI with the project name.
+The website is a Cloudflare Worker on `auwla.dev` (`wrangler.jsonc`):
 
 ```powershell
-bunx vercel deploy --project auwla
+bun run --cwd website deploy
 ```
 
-From `auwla/website/`, use `--cwd ..` to upload from the workspace root.
+## The old address
+
+The website used to be at `auwla.vercel.app`. That Vercel project (`auwla`) has
+one task left: to send visitors and search engines on to the same page at
+`auwla.dev`. `vercel.json` says so, and builds nothing. It needs one deployment,
+from the repository root:
 
 ```powershell
-bunx vercel --cwd .. deploy --project auwla
+bunx vercel deploy --prod --project auwla
 ```
 
-Add `--prod` to deploy to the production domain. Each additional app can have
-its own Vercel project and Root Directory in this workspace.
-
-The website sets `runtime: 'vercel-bun'` in `vite.config.ts`. The build writes
-`.vercel/output` with the browser assets and a Bun Function for SSR and server
-functions. See the [Vercel CLI deployment guide](https://vercel.com/docs/cli/deploy).
+Keep the project. Without it the old links in search results lead nowhere.

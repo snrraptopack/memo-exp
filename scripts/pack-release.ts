@@ -19,7 +19,11 @@ type Manifest = Partial<Record<DependencyField, Record<string, string>>> & {
   version: string;
   private?: boolean;
   publishConfig?: { access?: string };
+  homepage?: string;
 };
+
+/** Each package's page on npm links here, which is how people, search engines and language models find the docs. */
+const HOMEPAGE = 'https://auwla.dev';
 
 interface ReleasePackage {
   folder: string;
@@ -204,6 +208,7 @@ async function pack(
   const path = join(staging, 'package', 'package.json');
   const packed = await readManifest(path);
   packed.version = versions.get(item.manifest.name) ?? packed.version;
+  packed.homepage ??= HOMEPAGE;
   for (const field of manifestFields) {
     const dependencies = packed[field] ?? {};
     for (const [name, specifier] of Object.entries(item.manifest[field] ?? {})) {

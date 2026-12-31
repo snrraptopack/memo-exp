@@ -1,4 +1,4 @@
-const SITE_ORIGIN = 'https://auwla.dev';
+import { SITE_ORIGIN } from './site';
 
 type PageHeadProps = {
   title: string;

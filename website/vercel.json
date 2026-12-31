@@ -1,6 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "cd .. && bun install --frozen-lockfile",
-  "buildCommand": "cd .. && bun run build && bun run --cwd website build"
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "redirects": [
+    { "source": "/:path*", "destination": "https://auwla.dev/:path*", "permanent": true }
+  ]
 }

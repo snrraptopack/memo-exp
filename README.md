@@ -99,9 +99,9 @@ Each has a way around it, in [What Auwla doesn't do yet](./docs-next/limits.md):
 
 ## Docs
 
-Start with [the docs](./docs-next/README.md), then
-[How it works](./docs-next/how-it-works.md), which is short and explains the ideas the
-rest builds on.
+The docs are at [auwla.dev/docs](https://auwla.dev/docs), and here as
+[Markdown](./docs-next/README.md). Go on with [How it works](./docs-next/how-it-works.md),
+which is short and explains the ideas the rest builds on.
 
 ## Contributing
 

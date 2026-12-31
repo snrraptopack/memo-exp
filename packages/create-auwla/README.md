@@ -1,6 +1,6 @@
 # auwla-create
 
-Creates an [Auwla](https://github.com/snrraptopack/memo-exp) app.
+Creates an [Auwla](https://auwla.dev) app. The docs are at [auwla.dev/docs](https://auwla.dev/docs).
 
 ```bash
 npx auwla-create@latest
