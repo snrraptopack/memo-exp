@@ -58,7 +58,7 @@ An address such as `/api/notes` goes to [your app's server](../writing/data-and-
 
 | Name | In a native app |
 | --- | --- |
-| `<canvas>`, `Path2D`, `new Image()`, `createImageBitmap()`, `document.fonts` | [yes, in 2D](../writing/html.md#draw-on-a-canvas); WebGL no |
+| `<canvas>`, `Path2D`, `new Image()`, `createImageBitmap()`, `document.fonts` | [yes](../writing/html.md#draw-on-a-canvas); WebGL on Android |
 | `<svg>` | [yes](../writing/pictures.md#icons-and-drawings) |
 | `element.animate()` | [yes](../writing/motion.md#from-code) |
 | `document.startViewTransition()` | no; [pages move by themselves](../writing/motion.md) |

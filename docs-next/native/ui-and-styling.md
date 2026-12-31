@@ -324,8 +324,70 @@ export function SwipeRow({ text, onDone }: { text: string; onDone: () => void })
 
 - **Images (`<img>`):** Imported assets and `public/` paths work identically to [Images, fonts and site files](../assets.md), including SVG files in `<img>` and authenticated `/media/...` URLs from your server. Always give images an explicit size (`width`/`height` or CSS), since native images have zero size until loaded.
 - **Inline `<svg>`:** Works with CSS `fill`, `stroke`, `currentColor`, CSS variables, reactive shapes, and animations. Put `@click` on the `<svg>` or its parent `<button>` (individual shapes don't receive events), and give `<svg>` a `width` (height follows `viewBox`).
-- **2D `<canvas>`:** Full 2D context (`getContext('2d')`, shapes, text, images, gradients, patterns, shadows, clips, blend modes, pixel access, `toDataURL()`, `toBlob()`). Set `touch-action: none` on interactive canvases and draw incrementally on change rather than repainting the entire canvas inside `$effect`. (WebGL and canvas `filter` are not supported yet.)
+- **2D `<canvas>`:** Full 2D context (`getContext('2d')`, shapes, text, images, gradients, patterns, shadows, clips, blend modes, pixel access, `toDataURL()`, `toBlob()`). Set `touch-action: none` on interactive canvases and draw incrementally on change rather than repainting the entire canvas inside `$effect`. (Canvas `filter` is not supported yet.)
+- **WebGL `<canvas>`:** `getContext('webgl2')` and `getContext('webgl')` work on Android, and so do libraries such as three.js. See [WebGL and three.js](#webgl-and-threejs) below.
 - **`<video>`, `<audio>`, and `<iframe>`:** Work on Android (not yet on desktop). Native `controls` aren't drawn, so wire your own buttons via a `ref` (`play()`, `pause()`, `currentTime`, `duration`, `@play`, `@pause`, `@timeupdate`, `@ended`). Use HTTPS URLs for `<video src="https://...">`.
+
+### WebGL and three.js
+
+WebGL is how a web page draws with the graphics chip: 3D scenes, effects over a picture, charts with very many points. You ask a `<canvas>` for it, and most people then let a library such as [three.js](https://threejs.org) do the drawing. The same code runs in the browser and in your Android app. There is no setting to turn on and no Java to write: the build sees that your app, or a package it uses, asks for WebGL, and adds the part that draws. An app without WebGL does not get that part.
+
+```sh
+bun add three
+```
+
+```ts
+// spinning-box.ts: plain three.js, as in its own documentation
+import * as THREE from 'three';
+
+export function spinningBox(canvas: HTMLCanvasElement) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  // As many pixels as the screen really has, or the box looks soft on a phone.
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(300, 300);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  camera.position.z = 5;
+
+  const light = new THREE.DirectionalLight('white', 3);
+  light.position.set(2, 3, 4);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 'tomato' }));
+  scene.add(light, box);
+
+  renderer.setAnimationLoop((time: number) => {
+    box.rotation.y = time / 1000;
+    renderer.render(scene, camera);
+  });
+
+  // Stops the loop and gives the graphics memory back.
+  return () => {
+    renderer.setAnimationLoop(null);
+    renderer.dispose();
+  };
+}
+```
+
+```auwla
+import { spinningBox } from './spinning-box';
+
+export function App() {
+  let canvas: HTMLCanvasElement | undefined;
+
+  // Runs once the canvas is on the page. What it returns runs as the component leaves.
+  $effect(() => spinningBox(canvas!));
+
+  return <canvas ref=canvas />;
+}
+```
+
+**What to know:**
+
+- **Where it works:** in browsers and on Android. On the desktop (`auwla desktop`) `getContext('webgl2')` gives `null`, as in a browser without it, so show something else there: `if (canvas.getContext('webgl2') === null) { … }`.
+- **What it is for:** a product to turn around, a chart, an effect, a small scene. Your JavaScript runs on the phone's main thread, which also moves your pages, so a scene with hundreds of separate objects gets slow. Draw many equal things as one (`THREE.InstancedMesh`), and let the loop stand still while nothing moves. For a big game, or for augmented reality, use an engine made for that.
+- **The first picture takes a moment,** as the phone prepares each kind of material when it is first drawn.
+- **Maps:** MapLibre and Mapbox also need a `Worker`, which a native page does not have, so they do not work yet.
+- **A `<video>` cannot be a texture.** An `<img>`, `new Image()`, another `<canvas>` and `ImageData` can.
 
 ---
 

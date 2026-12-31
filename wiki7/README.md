@@ -38,7 +38,8 @@ the native target itself.
    version of Lynx. It has what broke when we did, and all that has to be checked first, on a phone and on the desktop.
 5. [`window`, `document` and `navigator`](window.md): where each of them is made, and how to add a name.
 6. [Native APIs](native-apis.md): what an app can ask a phone or a PC for.
-7. [Plan](plan.md): the checks, and what remains unverified.
+7. [WebGL](webgl.md): how a page draws with the graphics chip, and what another platform needs for it.
+8. [Plan](plan.md): the checks, and what remains unverified.
 
 An app that starts slowly or freezes on Android writes down why, in `.auwla/app-report.txt`:
 [how to read it](lynx.md#read-how-the-app-starts-and-why-it-froze).

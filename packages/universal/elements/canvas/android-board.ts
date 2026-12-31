@@ -134,6 +134,7 @@ class StoredBitmap implements Bitmap {
 
 export class AndroidBoard implements Board {
   private readonly name = newName();
+  readonly place = { name: this.name, stored: (name: string, width: number, height: number) => new StoredBitmap(name, width, height) };
   /** What the workshop has not been told: all there is since the canvas was given its size, or only what was painted since. */
   private news: Sheet | Paint[];
 

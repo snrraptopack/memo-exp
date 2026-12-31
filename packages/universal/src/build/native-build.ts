@@ -231,10 +231,11 @@ async function prepareNative(options: NativeBuildOptions, skipFinalBundle: boole
   network ||= options.earlier?.network === true;
   const expectedParts = [...new Set([...compiled.browserParts, ...options.earlier?.browserParts ?? []])];
   writeEntry(expected, expectedParts);
-  const bundled = await bundle();
+  const first = await bundle();
+  const browserParts = [...new Set([...expectedParts, ...usedBrowserParts(first, true)])];
+  const bundled = first + elementsOf(browserParts);
   const used = usedNativeApis(bundled, options.leaveOut);
   const apis = [...new Set([...expected, ...used])];
-  const browserParts = [...new Set([...expectedParts, ...usedBrowserParts(bundled, true)])];
   const callsNetwork = !network && usesNetwork(bundled);
   const plugins = usedPlugins(bundled, pluginFiles, {
     root,
@@ -317,6 +318,9 @@ export function tagsWithoutNative(output: Readonly<Record<string, string>>, root
 /** The one for a `<canvas>`, a part of which runs in the background thread (`elements/canvas/shots.ts`). */
 const CANVAS_PART = 'elements/canvas/canvas.ts';
 
+/** The one for what draws on a `<canvas>` with the graphics chip. */
+const WEBGL_PART = 'elements/webgl/webgl.ts';
+
 /** The one for `document.cookie`. */
 const COOKIES_PART = 'lynx/saved/document-cookie.ts';
 
@@ -330,6 +334,8 @@ const COOKIES_PART = 'lynx/saved/document-cookie.ts';
 const BROWSER_PARTS: readonly { readonly file: string; readonly usedAs: RegExp; readonly inBundle?: RegExp }[] = [
   // In a template or made by a call, `["canvas",…`, or by the app's own code. A `Path2D` may be made in a module without one.
   { file: CANVAS_PART, usedAs: /\[["']canvas["']\s*[,\]]|["']?createElement["']?\s*[(),[\s]+["']canvas["']|\bPath2D\b/ },
+  // By what it asks a canvas for. A library such as three.js looks at the names of the classes too.
+  { file: WEBGL_PART, usedAs: /["'`](?:experimental-)?webgl2?["'`]|\bWebGL2?RenderingContext\b/ },
   { file: 'lynx/saved/local-storage.ts', usedAs: /\blocalStorage\b/ },
   { file: 'lynx/web-platform/segmenter.ts', usedAs: /\bIntl\s*\.\s*Segmenter\b/ },
   { file: 'lynx/window/observers/intersection-observer.ts', usedAs: /\bIntersectionObserver\b/ },
@@ -344,7 +350,20 @@ const BROWSER_PARTS: readonly { readonly file: string; readonly usedAs: RegExp; 
 
 /** The files of `BROWSER_PARTS` that `code` needs: the app's own, or a whole bundle. */
 export function usedBrowserParts(code: string, isBundle = false): string[] {
-  return BROWSER_PARTS.filter(({ usedAs, inBundle = usedAs }) => (isBundle ? inBundle : usedAs).test(code)).map(({ file }) => file);
+  const used = BROWSER_PARTS.filter(({ usedAs, inBundle = usedAs }) => (isBundle ? inBundle : usedAs).test(code)).map(({ file }) => file);
+  // WebGL draws on a canvas, which a library makes in ways of its own: three.js passes the tag to a function.
+  return used.includes(WEBGL_PART) && !used.includes(CANVAS_PART) ? [CANVAS_PART, ...used] : used;
+}
+
+/** The elements of ours that these parts of a browser make. */
+const PART_ELEMENTS: Readonly<Record<string, string>> = { [CANVAS_PART]: 'auwla-canvas', [WEBGL_PART]: 'auwla-webgl' };
+
+/**
+ * What `parts` will have in the bundle for `usedNativeElements` and `usedNativeApis` to find. A part that only a package of
+ * the app asks for, such as one for charts, is not in the first bundle yet, and what it needs of the phone has to be known.
+ */
+function elementsOf(parts: readonly string[]): string {
+  return parts.flatMap((part) => (part in PART_ELEMENTS ? [`\n["${PART_ELEMENTS[part]}"]`] : [])).join('');
 }
 
 /** The one for the styles of a drawing, in a template, made by a call, or as a text (`drawsSvgText`). */

@@ -8,6 +8,7 @@
  * knows of its scrolling (`scrolling`). On an element without that they do nothing, or give what a browser gives for none.
  */
 import type { Canvas } from '../../elements/canvas/canvas';
+import type { CanvasRenderingContext2D } from '../../elements/canvas/context';
 import type { Modal } from '../../elements/dialog/modal';
 import type { Field } from '../../elements/form/fields';
 import { controlsIn, formEntries, formOf, requestSubmit, resetForm } from '../../elements/form/forms';
@@ -418,8 +419,10 @@ export abstract class TagMembers extends ElementMembers {
     return Number.isNaN(said) ? this.picture.loading.natural?.[side] ?? 0 : said;
   }
 
-  getContext(kind: string) {
-    return this.canvas?.getContext(kind) ?? null;
+  getContext(kind: '2d', attributes?: unknown): CanvasRenderingContext2D | null;
+  getContext(kind: string, attributes?: unknown): object | null;
+  getContext(kind: string, attributes?: unknown): object | null {
+    return this.canvas?.getContext(kind, attributes) ?? null;
   }
 
   toDataURL(type?: string, quality?: number): string {

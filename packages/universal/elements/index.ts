@@ -13,8 +13,8 @@
  *
  * To add such a one, make its folder, and name it here and in `lynx/tree/elements.ts`.
  *
- * Two have nothing in the page: `blur`, which a box becomes by its style, and `tiles`, which is Lynx's own `view` drawn
- * right in an app that needs it.
+ * Three have no tag: `blur`, which a box becomes by its style, `tiles`, which is Lynx's own `view` drawn right in an app that
+ * needs it, and `webgl`, through which a `<canvas>` is drawn on by the phone's graphics chip.
  */
 import { blur } from './blur/about.ts';
 import { canvas } from './canvas/about.ts';
@@ -23,8 +23,9 @@ import { refresh } from './refresh/about.ts';
 import { svg } from './svg/about.ts';
 import { tiles } from './tiles/about.ts';
 import { video } from './video/about.ts';
+import { webgl } from './webgl/about.ts';
 import { webview } from './webview/about.ts';
 
 export type { NativeElement };
 
-export const NATIVE_ELEMENTS: readonly NativeElement[] = [svg, refresh, video, blur, webview, canvas, tiles];
+export const NATIVE_ELEMENTS: readonly NativeElement[] = [svg, refresh, video, blur, webview, canvas, webgl, tiles];

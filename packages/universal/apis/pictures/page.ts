@@ -8,7 +8,7 @@
  *
  * What draws them is in `elements/canvas/pictures.ts`.
  */
-import type { ImageData } from '../../elements/canvas/context';
+import type { CanvasRenderingContext2D, ImageData } from '../../elements/canvas/context';
 import { ImageBitmap, loadApart, pictureAt, sourceOf } from '../../elements/canvas/pictures';
 import { loadPicturesBy } from '../../elements/image/loading';
 import { nativePage } from '../../lynx/tree/attached-page';
@@ -96,10 +96,8 @@ async function bitmapOf(image: unknown): Promise<ImageBitmap> {
   return new ImageBitmap(source.bitmap);
 }
 
-type Pen = NonNullable<ReturnType<NonNullable<NativeNode['canvas']>['getContext']>>;
-
 /** What `paint` leaves on a canvas of this size. */
-async function paintedBitmap(width: number, height: number, paint: (pen: Pen) => void): Promise<ImageBitmap> {
+async function paintedBitmap(width: number, height: number, paint: (pen: CanvasRenderingContext2D) => void): Promise<ImageBitmap> {
   const { canvas } = NativeNode.element('canvas', nativePage().pageId);
   if (canvas === undefined) {
     throw new Error('auwla: createImageBitmap() can make another picture of one only in an app that has a <canvas>.');

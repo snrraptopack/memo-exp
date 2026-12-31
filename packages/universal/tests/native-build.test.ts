@@ -159,21 +159,41 @@ it('gives an app the native APIs it uses, and no others', async () => {
   }
 }, 60_000);
 
-it('builds an app whose package has what the engine cannot read', async () => {
+/** Build an app of this one module, which imports the package `library`. */
+async function buildWith(library: string, code: string, app: string) {
   const root = join(import.meta.dir, 'fixtures', `.package-${Math.random().toString(36).slice(2)}`);
-  const library = join(root, 'node_modules', 'words');
-  mkdirSync(library, { recursive: true });
-  writeFileSync(join(library, 'package.json'), '{ "name": "words", "version": "1.0.0", "type": "module", "main": "index.js" }');
-  // `\p{L}`, a dash that is escaped, and `??=`. Each of them stopped the build.
-  writeFileSync(join(library, 'index.js'), 'let count;\nexport const isWord = (text) => { count ??= 0; return /^[\\p{L}\\-]+$/u.test(text); };\n');
+  const folder = join(root, 'node_modules', library);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'package.json'), `{ "name": "${library}", "version": "1.0.0", "type": "module", "main": "index.js" }`);
+  writeFileSync(join(folder, 'index.js'), code);
   writeFileSync(join(root, 'main.ts'), "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\nmount('app', App);\n");
-  writeFileSync(join(root, 'App.auwla'), "import { isWord } from 'words';\nexport function App() {\n  return <p>String(isWord('well-known'))</p>;\n}\n");
+  writeFileSync(join(root, 'App.auwla'), app);
   try {
-    const { bundle } = await buildNative({ root, clientEntry: 'main.ts', quiet: true });
-    expect(readFileSync(bundle).length).toBeGreaterThan(0);
+    const { bundle, apis, elements } = await buildNative({ root, clientEntry: 'main.ts', quiet: true });
+    return { size: readFileSync(bundle).length, apis: apis.map(({ name }) => name), elements: elements.map(({ name }) => name) };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+it('builds an app whose package has what the engine cannot read', async () => {
+  // `\p{L}`, a dash that is escaped, and `??=`. Each of them stopped the build.
+  const { size } = await buildWith(
+    'words',
+    'let count;\nexport const isWord = (text) => { count ??= 0; return /^[\\p{L}\\-]+$/u.test(text); };\n',
+    "import { isWord } from 'words';\nexport function App() {\n  return <p>String(isWord('well-known'))</p>;\n}\n",
+  );
+  expect(size).toBeGreaterThan(0);
+}, 60_000);
+
+it.each([
+  ['a <canvas>', "export const draw = (box) => { const board = document.createElement('canvas'); board.getContext('2d').fillRect(0, 0, 9, 9); box.append(board); };\n", ['canvas'], []],
+  // As three.js has it: the tag goes through a function, and so do its pictures.
+  ['WebGL', "const make = (tag) => document.createElementNS('http://www.w3.org/1999/xhtml', tag);\nexport const draw = (box) => { const board = make('canvas'); board.getContext('webgl2').clear(16384); box.append(board); };\n", ['canvas', 'webgl'], ['pictures']],
+])('gives an app what the phone needs for %s that only its package uses', async (_what, code, elements, apis) => {
+  const built = await buildWith('charts', code, "import { draw } from 'charts';\nexport function App() {\n  return <div ref={(box) => draw(box)} />;\n}\n");
+  expect(built.elements).toEqual(elements);
+  expect(built.apis).toEqual(apis);
 }, 60_000);
 
 // Windows only: elsewhere two spellings are two folders.

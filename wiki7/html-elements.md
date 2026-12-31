@@ -219,7 +219,9 @@ the answer over as it should. The answers of `boundingClientRect` and the like c
   transform. **In an app's own `<svg>` this is still so**, as nothing there knows the size of the file.
 - A picture in a `<pattern>`, the even-odd rule in a `<clipPath>`, `<text>`, and `mix-blend-mode` do nothing.
 
-**Not there**: `drawImage()` of a `<video>` or an `<svg>`, `filter`, and WebGL. On the desktop letters stand one after the other as wide as the font says, so
+WebGL has [a page of its own](./webgl.md).
+
+**Not there**: `drawImage()` of a `<video>` or an `<svg>`, and `filter`. On the desktop letters stand one after the other as wide as the font says, so
 Arabic does not join and pairs are not set closer, emoji have one colour, and fonts with `CFF` outlines (`.otf`) are passed over. There `toDataURL('image/jpeg')`
 gives a PNG, as it must answer at once, and `toBlob()` gives the JPEG. How each could be closed is in
 [What does not work yet](../verse/reference/limits.md#how-each-could-be-closed).

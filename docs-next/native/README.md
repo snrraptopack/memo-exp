@@ -160,7 +160,7 @@ See [Running & publishing](./running-and-publishing.md) for the full setup and r
 - **Instant reopen & offline resilience:** Native apps bundle all pages and assets locally so they open immediately offline, keep up to five recently visited pages alive for instant back navigation, and remember the last server data shown (`keepData: true`).
 - **One server, many clients:** Because phone apps update through the app store while your server updates immediately, keep your [server functions](../server-functions.md) backward-compatible with older app versions.
 
-Only a **small handful of web features** are not yet available on native (such as `<table>`, WebGL, `Worker`, `indexedDB`, iOS builds, and installable desktop packages) — see [Current gaps](./config-and-cli.md#current-gaps) for the short list and workarounds.
+Only a **small handful of web features** are not yet available on native (such as `<table>`, `Worker`, WebGL on the desktop, `indexedDB`, iOS builds, and installable desktop packages) — see [Current gaps](./config-and-cli.md#current-gaps) for the short list and workarounds.
 
 ---
 

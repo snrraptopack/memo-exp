@@ -91,7 +91,8 @@ function paint(event: PointerEvent) {
 still scrolls the page. Both work in a phone's app as they do in a browser.
 
 Everything the web's 2D canvas draws with is there: shapes, words, pictures, patterns, gradients, shadows, clips, mixes, pixels, `toDataURL()` and
-`toBlob()`. WebGL and `filter` are not, and neither is `drawImage()` of a `<video>` or an `<svg>`.
+`toBlob()`. `filter` is not, and neither is `drawImage()` of a `<video>` or an `<svg>`. [WebGL](../../docs-next/native/ui-and-styling.md#webgl-and-threejs), also
+with three.js, is there on Android.
 
 A picture is loaded in code first, as on the web:
 

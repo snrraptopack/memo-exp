@@ -15,7 +15,8 @@ Instead of listing dozens of APIs that already work as expected, here is the sho
 | `Worker`, `BroadcastChannel`, `requestIdleCallback` | Main-thread async code / `setTimeout` |
 | `sessionStorage`, `indexedDB`, `caches` | `localStorage` or server data with `keepData: true` |
 | `EventSource`, `XMLHttpRequest` | `fetch` streams or [live server functions](../server-live.md) |
-| `WebGL`, `MediaRecorder`, `getUserMedia`, `AudioContext`, `RTCPeerConnection` | 2D `<canvas>`, `<video>`/`<audio>` on Android |
+| `MediaRecorder`, `getUserMedia`, `AudioContext`, `RTCPeerConnection` | `<video>`/`<audio>` on Android |
+| WebGL on the desktop ([Android has it](./ui-and-styling.md#webgl-and-threejs)) | 2D `<canvas>` |
 | `crypto.subtle` | Server-side cryptography (`crypto.randomUUID()` and `getRandomValues()` work natively) |
 | `prompt()`, `window.open()`, `window.print()` | `<dialog>` with an `<input>`, or `<a href="https://...">` |
 | `innerHTML` (for arbitrary HTML), `outerHTML`, `attachShadow`, `contentEditable` | Auwla components (single `<svg>` in `innerHTML` works) |

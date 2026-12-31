@@ -72,12 +72,22 @@ public final class CanvasUI extends LynxUI<CanvasUI.Board> {
     }
 
     private CanvasPicture pictureOf(String name) {
+        return named(name, getLynxContext());
+    }
+
+    /** The picture of the canvas with this name, also for what draws on it in another way: WebGL. */
+    static CanvasPicture named(String name, LynxContext context) {
         CanvasPicture picture = PICTURES.get(name);
         if (picture == null) {
-            picture = new CanvasPicture(getLynxContext());
+            picture = new CanvasPicture(context);
             PICTURES.put(name, picture);
         }
         return picture;
+    }
+
+    /** The page with these canvases is gone. */
+    static void forget(Set<String> names) {
+        PICTURES.keySet().removeAll(names);
     }
 
     // ---- What the page asks the workshop, which is answered before the page goes on ------------

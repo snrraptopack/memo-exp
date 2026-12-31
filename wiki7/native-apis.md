@@ -272,5 +272,4 @@ Without a name there, each a small module: a local database, calendars, payments
 
 ## Order
 
-1. WebGL, for maps ([elements/canvas](../packages/universal/elements/canvas)).
-2. The table above, from the top.
+[WebGL](./webgl.md) is done on Android. Next is the table above, from the top. A map library also needs a `Worker`.

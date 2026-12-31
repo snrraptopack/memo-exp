@@ -80,7 +80,8 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | --- | --- | --- |
 | `filter` on a canvas | both | it does nothing; `shadowBlur` works |
 | `drawImage()` of an `<svg>` or a `<video>` | both | it throws an error; an `<img>` or another `<canvas>` works |
-| WebGL | both | `getContext('webgl')` gives `null`; use `'2d'` |
+| WebGL | desktop | `getContext('webgl2')` gives `null`; use `'2d'` |
+| a `<video>` as a texture, and MapLibre | Android | draw a picture of it; a map library needs a `Worker`, which there is none of |
 | Emoji in colour on a canvas | desktop | they are drawn in the text's colour; put them in the page, over the canvas |
 | Arabic that joins, and pairs such as `AV` set closer, on a canvas | desktop | put the text in the page, over the canvas |
 | `.otf` fonts on a canvas | desktop | another font is used; take the `.ttf` |
@@ -167,4 +168,5 @@ Look at these again with each new version, after the steps in
   has, the build could turn those rules into a class that the host sets.
 - **Smooth round edges.** It does not smooth the edge where it cuts a picture, or draws corners that differ.
 - **A mask whose own shapes have a mask.** No way of writing it helped. Report it to Lynx, with a small example.
-- **WebGL.** It takes no element of ours, so there is nothing to draw on. Android could have one.
+- **WebGL.** It takes no element of ours, and a page has no call to its host that answers at once, which WebGL needs. The page's side is
+  done and is the same for every platform. What a new one adds is in [WebGL](../../wiki7/webgl.md#another-platform).

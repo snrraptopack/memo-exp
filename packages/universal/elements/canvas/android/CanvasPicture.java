@@ -70,6 +70,15 @@ final class CanvasPicture {
         view.invalidate();
     }
 
+    /** Have this on it, which was drawn elsewhere: with WebGL. */
+    void show(Bitmap drawn) {
+        bitmap = drawn;
+        canvas = null;
+        for (View view : views) {
+            view.invalidate();
+        }
+    }
+
     void draw(String lines) {
         for (View view : views) {
             view.invalidate();
@@ -597,6 +606,10 @@ final class CanvasPicture {
 
     /** All of it as a `data:` address. A type that Android cannot write becomes a PNG, as in a browser. */
     String address(String type, double quality) {
+        return address(bitmap, type, quality);
+    }
+
+    static String address(Bitmap bitmap, String type, double quality) {
         if (bitmap == null) {
             return "data:,";
         }

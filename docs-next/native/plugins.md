@@ -34,7 +34,7 @@ This page starts from nothing. You need no Android experience: every Java line i
 Usually not. Look in this order:
 
 1. **Is it on [Device & Native APIs](./device-apis.md)?** Sharing, the clipboard, photos, location, notifications, [news from your server](./push.md) while the app is closed, choosing a contact, keeping the screen on, the battery, vibration and unlocking with a fingerprint already work.
-2. **Can an npm package written in JavaScript do it?** Most run as they are: charts, dates and QR codes need no native code. One that draws with WebGL, such as MapLibre, does not work in a native app yet. See [Web APIs & npm packages](./web-apis-and-packages.md).
+2. **Can an npm package written in JavaScript do it?** Most run as they are: charts, dates, QR codes and [three.js](./ui-and-styling.md#webgl-and-threejs) need no native code. One that needs a `Worker`, such as MapLibre, does not work in a native app yet. See [Web APIs & npm packages](./web-apis-and-packages.md).
 3. **Does it need the device itself, or a library that exists only for Android?** Then write a plugin.
 
 ---
@@ -1199,6 +1199,6 @@ Methods you can call:
 
 ## What plugins can't do yet
 
-- **Draw a native view inside a page**, such as Google's map. A plugin can open a screen of its own with `startActivity`. A map library that draws with WebGL, such as MapLibre, does not work in the page either.
+- **Draw a native view inside a page**, such as Google's map. A plugin can open a screen of its own with `startActivity`. MapLibre, a map library in JavaScript, does not work in the page either: it needs a `Worker`.
 - **Send bytes.** Text, numbers and lists cross, a picture or a recording doesn't. A small one can go as a base64 text.
 - **Run on an iPhone.** Auwla makes no iPhone apps to publish yet. Your web app runs there, where `isHere` is `false`.

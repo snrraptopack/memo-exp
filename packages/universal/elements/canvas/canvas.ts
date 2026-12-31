@@ -28,7 +28,7 @@ import { base64ToBytes } from '../../lynx/web-platform/bytes';
 import { defineMissing } from '../../lynx/web-platform/define';
 import { pageDocument } from '../../lynx/window/document';
 import { AndroidBoard, makeWorkshop } from './android-board';
-import type { Board } from './board';
+import type { Board, Place } from './board';
 import { CanvasRenderingContext2D, ImageData, type Surface, type TextSize } from './context';
 import { DesktopBoard } from './desktop-board';
 import type { Font, Paint } from './paint';
@@ -48,9 +48,33 @@ interface Held {
   readonly make: () => Paint | undefined;
 }
 
+/** What another kind of context than `2d` does with a canvas: WebGL's (`elements/webgl/`). It puts itself on the screen. */
+export interface OtherDrawing {
+  /** What `getContext()` gives. */
+  readonly context: object;
+  /** The canvas was given a size, which empties it. */
+  sizeChanged(): void;
+  /** What is on it now, as a picture that does not change with it. */
+  picture(): Source;
+  /** All of it as a file. */
+  address(type: string, quality: number): string;
+}
+
+/** Makes one, which draws the picture at `place`, or null where there is none on this device. */
+type MakeOther = (canvas: Canvas, place: Place, attributes: unknown) => OtherDrawing | null;
+
+const otherKinds = new Map<string, MakeOther>();
+
+/** Have a canvas know the context `kind`, for one whose code comes only to an app that uses it. */
+export function addContext(kind: string, make: MakeOther): void {
+  otherKinds.set(kind, make);
+}
+
 export class Canvas implements Surface {
   private readonly board: Board;
   private pen: CanvasRenderingContext2D | undefined;
+  /** What draws on it, if it is not the pen, and what it was asked for as. */
+  private other: { readonly kind: string; readonly drawing: OtherDrawing } | undefined;
   private isWaiting = false;
   private held: Held[] = [];
   /** What is on it as a picture, until something else is painted, and whether someone goes on using that. */
@@ -69,17 +93,30 @@ export class Canvas implements Surface {
     return pixelsIn(this.node.getAttribute('height'), FIRST_HEIGHT);
   }
 
-  getContext(kind: string): CanvasRenderingContext2D | null {
-    if (kind !== '2d') {
-      // As a browser without it. An app that can do with less asks for that next.
+  /** A canvas has one context for good. Null for another, and for one there is not, as an app asks for something less then. */
+  getContext(kind: '2d', attributes?: unknown): CanvasRenderingContext2D | null;
+  getContext(kind: string, attributes?: unknown): object | null;
+  getContext(kind: string, attributes?: unknown): object | null {
+    if (kind === '2d') {
+      return this.other === undefined ? this.pen ??= new CanvasRenderingContext2D(this) : null;
+    }
+    const make = otherKinds.get(kind);
+    if (make === undefined || this.pen !== undefined) {
       return null;
     }
-    this.pen ??= new CanvasRenderingContext2D(this);
-    return this.pen;
+    if (this.other === undefined) {
+      const drawing = this.board.place === undefined ? null : make(this, this.board.place, attributes);
+      this.other = drawing === null ? undefined : { kind, drawing };
+    }
+    return this.other?.kind === kind ? this.other.drawing.context : null;
   }
 
   /** Its `width` or `height` was set, which empties it, even where it is the same as before. */
   sizeChanged(): void {
+    if (this.other !== undefined) {
+      this.other.drawing.sizeChanged();
+      return;
+    }
     this.pen?.startAgain();
     this.held = [];
     this.board.startAgain(this.width, this.height);
@@ -140,14 +177,17 @@ export class Canvas implements Surface {
     }
   }
 
+  /** What was taken of it is not what is on it any more. */
+  private forgetTaken(): void {
+    if (this.taken !== undefined && !this.isTakenKept) {
+      this.board.letGo(this.taken);
+    }
+    this.taken = undefined;
+  }
+
   /** It is another picture now. It shows with the next flush, however much is still painted until then. */
   private changed(): void {
-    if (this.taken !== undefined) {
-      if (!this.isTakenKept) {
-        this.board.letGo(this.taken);
-      }
-      this.taken = undefined;
-    }
+    this.forgetTaken();
     if (!this.isWaiting) {
       this.isWaiting = true;
       beforeFlush(() => {
@@ -182,8 +222,12 @@ export class Canvas implements Surface {
       });
       return { get bitmap() { return source?.bitmap; }, pending };
     }
+    if (this.other !== undefined) {
+      // Nobody says here when something else is drawn on it, so it is always looked at anew.
+      this.forgetTaken();
+    }
     if (this.taken === undefined) {
-      this.taken = this.board.picture();
+      this.taken = this.other?.drawing.picture() ?? this.board.picture();
       this.isTakenKept = false;
     }
     this.isTakenKept ||= isKept;
@@ -191,7 +235,7 @@ export class Canvas implements Surface {
   }
 
   toDataURL(type: unknown = 'image/png', quality: unknown = 0.92): string {
-    return this.width === 0 || this.height === 0 ? 'data:,' : this.board.address(String(type), Number(quality));
+    return this.width === 0 || this.height === 0 ? 'data:,' : (this.other?.drawing ?? this.board).address(String(type), Number(quality));
   }
 
   toBlob(give: (blob: Blob | null) => void, type?: string, quality?: number): void {
@@ -206,7 +250,7 @@ export class Canvas implements Surface {
 
   /** The address of a file with what is on it now, also of what still waits for a picture or a font. */
   private async fileOf(type: string, quality: number): Promise<string> {
-    if (this.width > 0 && this.height > 0 && this.board.file !== undefined) {
+    if (this.width > 0 && this.height > 0 && this.other === undefined && this.board.file !== undefined) {
       const source = this.snapshot(false);
       await source.pending;
       return await this.board.file(source, type, quality);

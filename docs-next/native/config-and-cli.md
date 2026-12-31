@@ -96,7 +96,7 @@ Most of the web platform already works natively. This short table covers the **f
 | Layout & HTML | `<table>` stacks vertically; no `float`, `columns`, `subgrid`, or page-level `scroll-snap-type` | Use CSS Grid/Flexbox; put `scroll-snap-type` on an `overflow: auto` container |
 | CSS effects | No `mix-blend-mode`, `@starting-style`, `border-image`, `perspective`, `::first-letter`, `counter()`, or runtime `document.head.append(style)` | Use `@keyframes`, imported CSS files, explicit `<span>` / `<ol>`, and `backdrop-filter: blur()` on Android |
 | Media | `<video>`, `<audio>`, and `<iframe>` work on Android only (empty on desktop); no built-in `controls`; no local bundled video files; no `MediaRecorder` / `AudioContext` / WebRTC | Build custom play/pause controls with a `ref`; host video over HTTPS |
-| Canvas & SVG | No WebGL, canvas `filter`, `drawImage(video \| svg)`, or `<text>` inside `<svg>` on desktop | Use 2D canvas (`shadowBlur` works), `<img>` / `<canvas>`, and HTML text positioned over SVGs |
+| Canvas & SVG | No WebGL on desktop ([Android has it](./ui-and-styling.md#webgl-and-threejs)), no canvas `filter`, `drawImage(video \| svg)`, or `<text>` inside `<svg>` on desktop | Use 2D canvas (`shadowBlur` works), `<img>` / `<canvas>`, and HTML text positioned over SVGs |
 | Time zones | Only the device's local time zone and `'UTC'` are supported in `Intl` | Format other IANA time zones on your server |
 
 ---

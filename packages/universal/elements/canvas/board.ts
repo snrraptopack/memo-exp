@@ -3,10 +3,20 @@
  * (`desktop-board.ts`).
  */
 import type { TextSize } from './context';
-import type { Font, Paint } from './paint';
+import type { Bitmap, Font, Paint } from './paint';
 import type { Source } from './pictures';
 
+/** Where a canvas's picture is on the platform's side. */
+export interface Place {
+  /** What the platform knows it by. */
+  readonly name: string;
+  /** A picture that the platform keeps by this name now, for as long as someone here has what this gives. */
+  stored(name: string, width: number, height: number): Bitmap;
+}
+
 export interface Board {
+  /** For a context that draws on the platform's side by itself (`elements/webgl/`). None where the picture is the page's own. */
+  readonly place?: Place;
   /** The canvas was given a size, which empties it. */
   startAgain(width: number, height: number): void;
   paint(paint: Paint): void;

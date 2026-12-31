@@ -85,6 +85,7 @@ export const ELEMENTS: Readonly<Record<string, Compared>> = {
   svg: { notNeeded: 'Lynx has it' },
   tiles: { notYet: 'whether Lynx repeats a background of a size is not seen yet' },
   video: { notYet: 'Lynx has it, and it is not seen yet' },
+  webgl: { notYet: '`getContext(\'webgl2\')` gives `null`. It needs `canvas` first, then a player of the commands in `elements/webgl/commands.ts` that calls OpenGL ES 3 or ANGLE, in an element `auwla-webgl` with the one method `auwlaGl`. The page\'s side is done' },
   webview: { notYet: 'Lynx has it, and it is not seen yet' },
 };
 
