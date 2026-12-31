@@ -56,6 +56,11 @@ export interface Entity {
   preparation?: RenderPreparationOwner;
   /** A request it read while it was prepared has ended (`preparation.ts`): it is to render whatever else it follows. */
   answered?: boolean;
+  /**
+   * @internal Its write batch, once that had something to commit (`write-batch.ts`). Here and in no `WeakMap`: each holds the
+   * other, which the engine of a native page never frees from one that lives as long as the app.
+   */
+  writes?: { beginUpdate(): void };
 }
 
 /** @internal Lifecycle interception used by detached subtree preparation. */
@@ -439,9 +444,21 @@ export function getExtensionStore<T>(key: string, create: () => T): T {
   const extensions = (known.runtime ?? getActiveApplicationRuntime()).state.extensions;
   const existing = extensions.get(key);
   if (existing !== undefined) return existing as T;
-  const created = create();
+  const created = makeStore(create);
   extensions.set(key, created);
   return created;
+}
+
+let storeMaker = <T>(create: () => T): T => create();
+
+/** @internal Make something that lives as long as its application: its maps are made as those of a module are. */
+export function makeStore<T>(create: () => T): T {
+  return storeMaker(create);
+}
+
+/** @internal For a native page, whose engine needs to be told which of its maps those are (`universal`, `weak-map.ts`). */
+export function makeStoresWith(maker: <T>(create: () => T) => T): void {
+  storeMaker = maker;
 }
 
 export function resetScheduler(): void {

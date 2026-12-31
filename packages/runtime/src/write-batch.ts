@@ -1,7 +1,7 @@
 /** Compiler-owned local write commits, independent of scheduler eagerness. */
 import {
-  committing, enqueueEntityInvalidations, getActiveApplicationRuntime, getEntity, getExtensionStore,
-  onEntityRender, runInApplicationRuntime, type ApplicationRuntime, type Entity,
+  committing, enqueueEntityInvalidations, getActiveApplicationRuntime, getEntity,
+  onEntityRender, runInApplicationRuntime, type Entity,
 } from './kernel';
 import { recoveryHooks } from './recovery-hooks';
 import { isBuilding } from './build-scope';
@@ -97,29 +97,11 @@ function commitBatches(batches: readonly LocalWriteBatch[], force: boolean): voi
   });
 }
 
-function createBatchIndex(): WeakMap<Entity, LocalWriteBatch> {
-  return new WeakMap();
-}
-
-function batchIndex(): WeakMap<Entity, LocalWriteBatch> {
-  return getExtensionStore('aw:write-batches', createBatchIndex);
-}
-
-function batchIndexFor(runtime: ApplicationRuntime): WeakMap<Entity, LocalWriteBatch> {
-  const extensions = runtime.state.extensions;
-  let index = extensions.get('aw:write-batches') as WeakMap<Entity, LocalWriteBatch> | undefined;
-  if (index === undefined) {
-    index = createBatchIndex();
-    extensions.set('aw:write-batches', index);
-  }
-  return index;
-}
-
 onEntityRender((entity) => {
   // A parent may mark a child already included in the current kernel commit.
   // Consume that write when the child renders, not when the whole commit ends:
   // a later sibling may still write it again and need another update.
-  batchIndex().get(entity)?.beginUpdate();
+  entity.writes?.beginUpdate();
 });
 
 /**
@@ -226,8 +208,6 @@ export interface WriteBatch {
 /** State lives on the batch; helper methods are shared rather than per-row closures. */
 class LocalWriteBatch implements WriteBatch {
   readonly runtime = getActiveApplicationRuntime();
-  // Remember the creating application's index lazily when a boundary queues a write.
-  private registered = false;
   private active = false;
   private mounting = false;
   private dirty = false;
@@ -288,10 +268,7 @@ class LocalWriteBatch implements WriteBatch {
   private queueBoundary(): void {
     // The render hook only needs to find a batch that could have a pending
     // write. A batch consumed synchronously in commitBatches is already clean.
-    if (!this.registered) {
-      batchIndexFor(this.runtime).set(this.entity, this);
-      this.registered = true;
-    }
+    this.entity.writes = this;
     pendingBoundaries.add(this);
     this.queueRecovery();
   }

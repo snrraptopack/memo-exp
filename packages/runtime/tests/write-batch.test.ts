@@ -37,15 +37,14 @@ describe('local write batches', () => {
     expect(other.renders()).toBe(0);
   });
 
-  it('indexes only written batches and consumes a pending write in the owning application', () => {
+  it('is found from its entity only once it is written, and consumes a pending write in the owning application', () => {
     const { batch, entity, runtime, renders } = setup();
-    const ownerIndex = () => runtime.state.extensions.get('aw:write-batches') as WeakMap<Entity, unknown> | undefined;
     batch.beginMount();
     batch.activate();
-    expect(ownerIndex()?.has(entity) ?? false).toBe(false);
+    expect(entity.writes).toBeUndefined();
     const other = setup();
     runWithApplicationRuntime(other.runtime, () => batch.mark());
-    expect(ownerIndex()?.get(entity)).toBe(batch);
+    expect(entity.writes).toBe(batch as unknown as Entity['writes']);
     runWithApplicationRuntime(runtime, () => invalidateEntity(entity.id));
     batch.flush();
     expect(renders()).toBe(1);

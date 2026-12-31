@@ -11,7 +11,7 @@
  * - `TextEncoder` and `TextDecoder`.
  * - `structuredClone`, for deep copies (`structured-clone.ts`).
  * - `location`: the app's server, which relative URLs resolve against (`../window/location.ts`).
- * - `queueMicrotask`.
+ * - `queueMicrotask` (`microtasks.ts`), and a `WeakMap` that lets go of its keys (`weak-map.ts`).
  * - `window`, `document` and `navigator`, which have a folder of their own (`../window/index.ts`).
  *
  * A page that talks to a server, or has routes (the router makes `Request`s), also gets the
@@ -25,6 +25,7 @@
  * The page imports this module for the main thread only (`page.ts`). The background thread has
  * its own engine, with Lynx's own `fetch` and `WebSocket`, and none of this is bundled for it.
  */
+import './first';
 import './builtins';
 import { Location } from '../window/location';
 import { defineMissing } from './define';

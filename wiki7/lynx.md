@@ -836,6 +836,35 @@ not come off in between: every animation then began again, and for a frame nothi
 **Laying out text is most of Lynx's own part** in this measurement: 150 ms for a list without its texts, and 1,050 ms with them. The
 app's classes made no difference. This may well be the test machine's fonts.
 
+### Two things that Lynx's engine does unlike a browser's
+
+Both were found with a three.js app on a phone, on 31 December 2026. It opened its 3D view again at each picture, and each page that the person
+left stayed in memory until the phone ended other apps. Both are put right for every app, before any other module runs
+([first.ts](../packages/universal/lynx/web-platform/first.ts)).
+
+**Promise jobs can run in the middle of a function.** When a page asks an element something (`__InvokeUIMethod`: its size, or a question about
+its WebGL), Lynx answers with a callback right there. As that callback ends, Lynx runs *all* waiting promise jobs, though the function that
+asked has yet to go on. Auwla takes a microtask for the end of the turn and clears up in it. So `queueMicrotask` waits while the page is asking
+([microtasks.ts](../packages/universal/lynx/web-platform/microtasks.ts)). `__InvokeUIMethod` itself is replaced for that
+([builtins.ts](../packages/universal/lynx/web-platform/builtins.ts)). An app's own `.then` still runs where Lynx runs it.
+
+**An entry of a `WeakMap` is never freed when its value leads back to its key.** PrimJS counts who holds an object, and takes the map for one who
+holds the value:
+
+```js
+const cleanups = new WeakMap();
+cleanups.set(element, () => element.remove());   // `element` and all it holds stay for good
+```
+
+Many packages have such maps, and so has Auwla's runtime. So a `WeakMap` that is made before the app is on the page is our own
+([weak-map.ts](../packages/universal/lynx/web-platform/weak-map.ts)): the key itself holds the value, in a private field, and a circle of plain
+objects is freed. One made later is the engine's, since it may go before its keys do. What the runtime and `@auwla/data` make later for the whole
+page they make through `makeStore` (`runtime/src/kernel.ts`), so that it counts as made before. Use that for a new map of theirs. A `WeakSet`, and a map
+with plain values, are no trouble.
+
+To see whether pages are freed, put a `WeakRef` on what each page opens, change pages some times, and count those that are still there. A few
+of the last ones always are.
+
 ## Styles
 
 Components have ordinary `<style>` blocks. Lynx

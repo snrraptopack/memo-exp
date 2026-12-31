@@ -1,4 +1,5 @@
 /** Who asks for the requests being made now, and what each asker has asked for already. */
+import { makeStore } from '@auwla/runtime';
 import type { FetchResource } from './types';
 
 /** Who asks now, if it keeps what it asked for. */
@@ -29,7 +30,7 @@ export interface AskedStore<Key> {
 export function askedOf<Key>(store: AskedStore<Key>): Map<Key, FetchResource<unknown>> | undefined {
   if (asker === null) return undefined;
 
-  const all = store.asked ??= new WeakMap();
+  const all = store.asked ??= makeStore(() => new WeakMap());
   let requests = all.get(asker);
   if (requests === undefined) all.set(asker, requests = new Map());
   return requests;

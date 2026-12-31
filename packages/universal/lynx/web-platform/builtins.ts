@@ -28,6 +28,7 @@ import { DOMException } from './dom-exception';
 import { Event, EventTarget } from './events';
 import { webFrames } from './frames';
 import { installLanguage } from './language';
+import { webMicrotasks } from './microtasks';
 import { structuredClone } from './structured-clone';
 import { TextDecoder, TextEncoder } from './text';
 import { webTimers, type LynxTimers } from './timers';
@@ -61,16 +62,26 @@ installWindow();
 const timeOrigin = Date.now();
 defineMissing('performance', { timeOrigin, now: () => Date.now() - timeOrigin });
 
-const nextFrame = (globalThis as { requestAnimationFrame?: Parameters<typeof webFrames>[0] }).requestAnimationFrame;
+type LynxFrames = Parameters<typeof webFrames>;
+const { requestAnimationFrame: nextFrame, cancelAnimationFrame: cancelFrame } = globalThis as {
+  readonly requestAnimationFrame?: LynxFrames[0];
+  readonly cancelAnimationFrame?: LynxFrames[1];
+};
 if (nextFrame !== undefined) {
-  Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, writable: true, value: webFrames(nextFrame) });
+  for (const [name, value] of Object.entries(webFrames(nextFrame, cancelFrame ?? (() => {})))) {
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  }
 }
 
 // In place of Lynx's own, which this wraps.
 Object.assign(globalThis, webTimers(globalThis as unknown as LynxTimers));
 
-// Promise jobs run on the main thread, but there is no `queueMicrotask` to add one; Auwla uses it
-// to start the updates of shared state and to recover component builds a thrown error abandoned.
-defineMissing('queueMicrotask', (run: () => void) => {
-  void Promise.resolve().then(run);
-});
+// Promise jobs run on the main thread, but there is no `queueMicrotask` to add one; Auwla uses it to start the updates of
+// shared state and to recover component builds a thrown error abandoned. Each runs at the end of a turn, though Lynx runs
+// promise jobs in the middle of one, where the page asks an element something: so that goes through here too.
+const askElement = (globalThis as { __InvokeUIMethod?: (...given: never[]) => unknown }).__InvokeUIMethod;
+if (askElement !== undefined) {
+  const { queueMicrotask, ask } = webMicrotasks(askElement);
+  Object.defineProperty(globalThis, 'queueMicrotask', { configurable: true, writable: true, value: queueMicrotask });
+  Object.defineProperty(globalThis, '__InvokeUIMethod', { configurable: true, writable: true, value: ask });
+}

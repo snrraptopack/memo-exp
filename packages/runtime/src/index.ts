@@ -29,6 +29,8 @@ export {
   createApplicationRuntime,
   getActiveApplicationRuntime,
   getExtensionStore,
+  makeStore,
+  makeStoresWith,
   setActiveApplicationRuntime,
   runWithApplicationRuntime,
   runSyncInApplicationRuntime,

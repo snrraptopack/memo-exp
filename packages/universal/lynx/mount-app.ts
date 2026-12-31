@@ -5,6 +5,7 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 import {
   commit,
   createApplicationRuntime,
+  makeStoresWith,
   runWithApplicationRuntime,
   selectHeadMenuItem,
   setActiveApplicationRuntime,
@@ -16,6 +17,7 @@ import { flushPage, pageMounted, prepareFlush } from './tree/flush';
 import { windowHead, type WindowHead } from './pages/head';
 import { attachNativePage } from './native-runtime';
 import { NativeNode, nativeRuntimeDocument } from './tree/native-tree';
+import { madeForPage, pageBegins } from './web-platform/weak-map';
 
 /** A compiled root component, as the native build writes it (`src/build/native-build.ts`). */
 export type CompiledApp = (id: string, parent: string | null) => NativeNode;
@@ -47,6 +49,7 @@ export interface PreparedApp {
  * they change (`head.ts`).
  */
 export function prepareApp(page: ElementRef, window: WindowHead): PreparedApp {
+  makeStoresWith(madeForPage);
   const runtime = createApplicationRuntime(undefined, { document: nativeRuntimeDocument });
   // A page has one app, so what runs past an `await`, where nothing says whose code it is, is this one's.
   setActiveApplicationRuntime(runtime);
@@ -71,6 +74,7 @@ export function prepareApp(page: ElementRef, window: WindowHead): PreparedApp {
   return {
     load: (load) => runWithApplicationRuntime(runtime, load),
     mount(App, beforeMount) {
+      pageBegins();
       beforeMount?.(runtime);
       return mountIn(runtime, host, App);
     },
