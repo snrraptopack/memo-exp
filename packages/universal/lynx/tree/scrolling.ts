@@ -162,7 +162,7 @@ export class Scrolling {
    * scrolls across takes `left`.
    */
   to(options: ScrollOptions): void {
-    const { isAcross, node } = this;
+    const { isAcross } = this;
     // An app may set a text: `list.scrollTop = field.value`.
     const offset = Number(isAcross ? options.left : options.top);
     if (Number.isNaN(offset)) {

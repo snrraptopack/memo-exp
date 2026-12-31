@@ -6,7 +6,7 @@ import type { ElementEvent } from '@lynx-js/type-element-api';
 import { hintsOf, type Hints } from '../styles/style-notes';
 import { ancestorsOf } from '../tree/ancestors';
 import { keepBinding, unbind } from '../tree/event-delivery';
-import { afterFlush, afterLayout, flushPage, isFlushing } from '../tree/flush';
+import { afterLayout } from '../tree/flush';
 import type { NativeNode } from '../tree/native-tree';
 
 /** A size as Lynx gives it. */

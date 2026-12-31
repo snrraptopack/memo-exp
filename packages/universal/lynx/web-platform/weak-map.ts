@@ -21,10 +21,11 @@ const EngineMap = WeakMap;
 /** In the engine's map for a key that holds its value itself. */
 const WITH_KEY = {};
 
+/** A symbol can be a key too. It takes no field, so the engine's map keeps its value. */
 interface Field {
-  new (key: object, value: unknown): object;
-  read(key: object): unknown;
-  write(key: object, value: unknown): void;
+  new (key: WeakKey, value: unknown): object;
+  read(key: WeakKey): unknown;
+  write(key: WeakKey, value: unknown): void;
 }
 
 /** What a class extends to put its fields on the object that it is given, in place of a new one. */
@@ -78,10 +79,10 @@ export function madeForPage<T>(create: () => T): T {
 }
 
 export class PageWeakMap<Key extends WeakKey, Value> {
-  readonly #engine: WeakMap<object, unknown> = new EngineMap();
+  readonly #engine: WeakMap<WeakKey, unknown> = new EngineMap();
   #field: Field | undefined;
   /** The keys that have the field, also those that are not in the map any more. */
-  #marked: WeakSet<object> | undefined;
+  #marked: WeakSet<WeakKey> | undefined;
 
   constructor(entries?: Iterable<readonly [Key, Value]> | null) {
     if (isOnPage) {

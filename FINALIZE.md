@@ -382,8 +382,8 @@ is ours, 2026-11-11).
 
 # Part 6. Clean up, last
 
-- [ ] **X1** Delete `framework-gaps-plan.md`, `package-audit.md`, `head-and-navigation-plan.md`,
-  `static-parts-plan.md`.
+- [x] **X1** Deleted 2026-12-31: `framework-gaps-plan.md`, `package-audit.md`, `head-and-navigation-plan.md`,
+  `static-parts-plan.md`. Git has them.
 - [ ] **X2** Delete `dx.md` and `dxcss.md` after moving what wiki2 links to.
 - [ ] **X3** Delete the old `docs/`; `docs-next/` becomes `docs/`.
 - [ ] **X4** Archive `wiki/status.md` and keep one page of current state.

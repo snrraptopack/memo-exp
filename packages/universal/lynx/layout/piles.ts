@@ -27,9 +27,8 @@ const levelsIn = new WeakMap<NativeNode, Set<number>>();
 
 /** Those with a level that are new, have another one or stand elsewhere, until all are where they belong. */
 let waiting = new Set<NativeNode>();
-/** Those that were not on the page then, and how many: they are asked again as they come. */
+/** Those that were not on the page then: they are asked again as they come. */
 const apart = new WeakSet<NativeNode>();
-let numberApart = 0;
 
 /** The `z-index` of `node`, or undefined where it has none. What is fixed is in the window, and in no box. */
 function levelOf(node: NativeNode): number | undefined {
@@ -78,7 +77,6 @@ export function levelsArrived(node: NativeNode, isMoved: boolean): void {
 function collectApartLevels(node: NativeNode): void {
   node.hasApartLevel = false;
   if (apart.delete(node)) {
-    numberApart--;
     levelMayDiffer(node);
   }
   const children = node.childNodes;
@@ -108,7 +106,6 @@ function tellThoseAround(node: NativeNode): boolean {
   }
   if (!node.isConnected && !apart.has(node)) {
     apart.add(node);
-    numberApart++;
     for (let around: NativeNode | null = node; around !== null && !around.hasApartLevel; around = around.parentNode) {
       around.hasApartLevel = true;
     }
