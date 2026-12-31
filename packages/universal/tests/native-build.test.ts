@@ -206,6 +206,15 @@ it.each([
   expect(built.apis).toEqual(apis);
 }, 60_000);
 
+it.each([
+  ['unlock', 'canUnlock', 'unlock'],
+  ['unlock', 'hideWhenAway', 'unlock'],
+  ['permissions', 'canOpenSettings', 'permissions'],
+])('finds %s in an app that uses %s alone, whose code for a device without it does nothing', async (module, use, api) => {
+  const built = await buildWith('guard', `export { ${use} as use } from '@auwla/universal/${module}';\n`, "import { use } from 'guard';\nexport function App() {\n  return <button onClick={async () => { console.log(await use(true)); }}>'Ask'</button>;\n}\n");
+  expect(built.apis).toEqual([api]);
+}, 60_000);
+
 // Windows only: elsewhere two spellings are two folders.
 it.if(process.platform === 'win32')('builds one app from either spelling of the drive', async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'auwla-drive-'));
