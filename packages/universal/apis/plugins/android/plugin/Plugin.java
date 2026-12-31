@@ -1,7 +1,10 @@
 package dev.auwla.plugin;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+
+import org.json.JSONObject;
 
 /**
  * The Android side of a plugin (`apis/plugins/app.ts`): `Torch extends Plugin` in `android/Torch.java`, for
@@ -47,19 +50,32 @@ public abstract class Plugin {
     /** The app was closed. */
     public void onDestroy() throws Exception {}
 
+    /**
+     * Your server sent `message` (`sendPush`), and the app is about to show it as a notification. `true`: this plugin showed it in
+     * its own way, such as with an alarm that rings. `false`, and any error: the app shows the notification.
+     *
+     * `message` has what `sendPush` was given: `title`, `body`, `navigate`, `data` …
+     *
+     * The app may be closed, so this runs in a plugin made for the one message, with no screen and no page: use `context`, not
+     * `activity()`. It has five seconds, and starts what takes longer, such as a service.
+     */
+    public boolean onPush(Context context, JSONObject message) throws Exception {
+        return false;
+    }
+
     /** Tell the page's listeners for `event`. From any thread. */
     protected final void emit(String event, Object value) {
-        runner.emit(event, value);
+        runner().emit(event, value);
     }
 
     /** The app's screen. */
     protected final Activity activity() {
-        return runner.host.activity();
+        return runner().host.activity();
     }
 
     /** Whether the person allows `permission`, such as `Manifest.permission.CAMERA`. */
     protected final boolean allows(String permission) {
-        return runner.host.allows(permission);
+        return runner().host.allows(permission);
     }
 
     /**
@@ -72,12 +88,12 @@ public abstract class Plugin {
     }
 
     protected final void ask(String[] permissions, Runnable then) {
-        runner.ask(permissions, then);
+        runner().ask(permissions, then);
     }
 
     /** Open another app or screen, and get what it gives back. `then` gets `false` when the phone has none for it. */
     protected final void startActivity(Intent intent, Result then) {
-        runner.startActivity(intent, then);
+        runner().startActivity(intent, then);
     }
 
     /** Run something on the screen's thread, for what Android allows only there, such as a dialog. */
@@ -87,6 +103,13 @@ public abstract class Plugin {
 
     /** Run something on the plugin's own thread, from another: a library that calls back on one of its own. */
     protected final void onPluginThread(Runnable run) {
-        runner.later(run::run);
+        runner().later(run::run);
+    }
+
+    private PluginRunner runner() {
+        if (runner == null) {
+            throw new IllegalStateException("There is no screen and no page here. onPush() works with the context it is given, and a constructor does without.");
+        }
+        return runner;
     }
 }

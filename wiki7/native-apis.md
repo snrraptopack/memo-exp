@@ -166,6 +166,11 @@ pushManager.subscribe() ──▶ PushApi ─▶ GooglePush ─▶ Play services
   leads to the first.
 - **A message starts none of Lynx.** Android starts the app's process for [PushReceiver.java](../packages/universal/apis/push/android/PushReceiver.java)
   alone, and `AuwlaApplication.startLynx` waits for a screen. On the emulator it took 0.4 s and 9 MB from there to the notification.
+- **A plugin may take a message in place of its notification** (`Plugin.onPush`), for an alert that has to ring. `sendPush` carries `data` for it to
+  look at. The build names the plugins whose code has an `onPush` in `PushPlugins.java` (`writePushPlugins`), and
+  [PushTaker.java](../packages/universal/apis/plugins/android/plugin/PushTaker.java) asks each in turn, in a new object without a screen, as the app may
+  be closed. An error, or five seconds without an answer, is a no: the notification is shown. Once the time is up it asks no other plugin,
+  which would begin to ring beside that notification. The plugin gets the opened message, never the keys.
 - **`navigate`** is a path, or an address below the app's own server, for one of its pages (`AppScreen.opening`). Any other `https` address
   opens the browser.
 - **A button takes its notification away** in `AppScreen.opened`, as Android does so only for a press beside it.
@@ -174,7 +179,8 @@ pushManager.subscribe() ──▶ PushApi ─▶ GooglePush ─▶ Play services
   gives the address, so it refuses what is no public `https` name and follows no redirect.
 
 Checked on an emulator with Google Play (Android 16, 2026-12-30): with the app open, behind, closed, and after a restart of the phone without
-opening it; `tag`, `renotify` and buttons; other keys (403), an address of nobody and an ended one (`gone`). Not tried: a phone without Google
+opening it; `tag`, `renotify` and buttons; other keys (403), an address of nobody and an ended one (`gone`). The guide's `Bell` too (2026-12-31): its
+alarm began to ring with the app ended and the screen off, and stopped at a press, which opened the alert, and at `stopRinging()`. Not tried: a phone without Google
 Play, and Safari. Not built: the iPhone (APNs), the desktop, and browsers without `window.pushManager`, which need a small service worker.
 
 Links out of the app are not looked for: an address often comes from data, and opening one takes a few

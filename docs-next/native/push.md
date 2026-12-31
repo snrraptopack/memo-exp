@@ -19,10 +19,11 @@ This page starts from nothing. Each file is complete, so you can copy it into yo
 7. [Step 5: a button to turn it on and off](#step-5-a-button-to-turn-it-on-and-off)
 8. [Try it](#try-it)
 9. [What a message can say](#what-a-message-can-say)
-10. [When it is delivered](#when-it-is-delivered)
-11. [Where it works](#where-it-works)
-12. [Mistakes to avoid](#mistakes-to-avoid)
-13. [When something goes wrong](#when-something-goes-wrong)
+10. [Ring in place of a notification](#ring-in-place-of-a-notification)
+11. [When it is delivered](#when-it-is-delivered)
+12. [Where it works](#where-it-works)
+13. [Mistakes to avoid](#mistakes-to-avoid)
+14. [When something goes wrong](#when-something-goes-wrong)
 
 ---
 
@@ -381,8 +382,167 @@ await sendPush(subscription, {
 | `actions` | Up to three buttons. Each has a `title` and a page to open (`navigate`). `action` is a short name for it, which browsers want |
 | `timestamp` | When it happened, in milliseconds (`Date.now()`), if that was not just now |
 | `icon`, `image`, `badge` | Pictures, in browsers. A phone shows your app's own icon |
+| `data` | Something for your own code, which nobody sees: `{ ring: true }`. Text, numbers, `true` and `false`, lists and objects. On Android [your own code can read it](#ring-in-place-of-a-notification) |
 
 A message has room for about **3,900 letters** in all. Don't send the content itself, only what the person has to see. The page it opens loads the rest.
+
+---
+
+## Ring in place of a notification
+
+A notification buzzes once. That is right for a chat, and too little when Ama may be in danger: the phone should ring like an alarm until someone looks, also when it is locked, silent and your app is closed.
+
+On Android your app can do that. It takes two things: a mark on the message, and a small [plugin](./plugins.md), your own native code, that looks for the mark.
+
+### 1. Mark the message
+
+`data` is yours to fill. The person never sees it:
+
+```ts
+await services.phones.tell(friendId, {
+  title: 'Ama needs you',
+  body: 'She pressed the button at 18:42.',
+  navigate: '/alert/7',
+  data: { ring: true },
+});
+```
+
+### 2. The page's side of the plugin
+
+This is what your pages use, to stop the ringing:
+
+```ts
+// src/plugins/bell/index.ts
+import { hostPlugin } from '@auwla/universal/plugin';
+
+const bell = hostPlugin<{
+  stop(): void;
+}>('bell');
+
+/** Whether this device can ring for an alert. */
+export const canRing = bell.isHere;
+
+/** Stops the ringing. */
+export function stopRinging(): Promise<void> {
+  return bell.call('stop');
+}
+```
+
+### 3. The phone's side
+
+`onPush` runs for each message, before anything is shown. It answers one question: did you show this message yourself? With `true`, your app shows no notification of its own. With `false`, it shows the usual one.
+
+```java
+// src/plugins/bell/android/Bell.java
+package plugins.bell;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+
+import dev.auwla.plugin.AppPage;
+import dev.auwla.plugin.FromPage;
+import dev.auwla.plugin.Plugin;
+
+import org.json.JSONObject;
+
+public final class Bell extends Plugin {
+
+    private static final int ALERT = 1;
+
+    /** A message came from your server. The app may be closed. */
+    @Override
+    public boolean onPush(Context context, JSONObject message) {
+        JSONObject data = message.optJSONObject("data");
+        if (data == null || !data.optBoolean("ring")) {
+            return false;
+        }
+
+        NotificationManager phone = context.getSystemService(NotificationManager.class);
+        phone.createNotificationChannel(alarms());
+
+        String page = message.optString("navigate");
+        PendingIntent press = PendingIntent.getActivity(context, ALERT, AppPage.at(context, page),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification alert = new Notification.Builder(context, "alarms")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle(message.optString("title"))
+                .setContentText(message.optString("body"))
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setContentIntent(press)
+                .setAutoCancel(true)
+                .build();
+        alert.flags |= Notification.FLAG_INSISTENT;
+        phone.notify(ALERT, alert);
+        return true;
+    }
+
+    /** `bell.call('stop')` in index.ts. */
+    @FromPage
+    public void stop() {
+        activity().getSystemService(NotificationManager.class).cancel(ALERT);
+    }
+
+    /** Rings with the phone's alarm sound, at the alarm's volume. */
+    private static NotificationChannel alarms() {
+        NotificationChannel channel = new NotificationChannel("alarms", "Alarms", NotificationManager.IMPORTANCE_HIGH);
+        channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+        channel.enableVibration(true);
+        return channel;
+    }
+}
+```
+
+What the less obvious lines do:
+
+- **`message`** holds what you gave `sendPush`: `title`, `body`, `navigate`, `data` and the rest. `optString` and `optJSONObject` read a field, and give nothing instead of an error when it is missing.
+- **`USAGE_ALARM`** plays the sound at the volume of the alarm clock. So it is heard with the ringtone turned down.
+- **`FLAG_INSISTENT`** repeats the sound until the person presses or removes the notification, or your page calls `stopRinging()`.
+- **The channel** is what Android calls a kind of notification. Its sound is fixed the first time your app runs this code. To change it later, give the channel another name, such as `"alarms-2"`.
+
+### 4. Use it in a page
+
+The plugin goes into your app because a page uses it. So give the page that `navigate` opens a way to stop the ringing:
+
+```tsx
+// src/StopRinging.auwla
+import { canRing, stopRinging } from './plugins/bell';
+
+export function StopRinging() {
+  if (!canRing) return null;
+  return <button type="button" @click=stopRinging>"I have seen it"</button>;
+}
+```
+
+### What you can count on
+
+- **A mistake never loses an alert.** If `onPush` fails, or takes longer than **5 seconds**, your app shows the usual notification. `adb logcat -s Auwla` says why.
+- **Your key stays with Auwla.** The plugin gets the opened message, and never the keys that open it.
+- **Everyone else is unaffected.** An app without `onPush` works as before, and so does a message without your mark.
+
+And what to know as you write one:
+
+- **There is no page and no screen**, even while your app is open. Android runs this code by itself, in a new `Bell` made for the one message. Use the `context` you are given. `activity()`, `emit()` and `ask()` fail here.
+- **Start what takes longer, and return.** Loading a picture or playing a sound of your own belongs in an Android *service*, a part of an app that runs without a screen.
+- **Return `true` only once it is shown.** After `true` your app shows nothing.
+- **A message can come twice**, if Google never heard that the first one arrived. With the same number in `notify`, as above, the second replaces the first.
+- **The person can still turn it off.** They must have allowed notifications, and each channel has a switch in the phone's settings.
+
+### On an iPhone and in a browser
+
+Neither lets your code take a message's place:
+
+| | What happens with the same message |
+| --- | --- |
+| **Safari**, on an iPhone and a Mac | The usual notification. `data` travels with it, and its press opens the page in `navigate` |
+| **An iPhone app** | Push isn't in Auwla's iPhone app yet. Apple shows a notification itself and runs none of your app's code in its place. Sound on a silenced iPhone (a "critical alert") needs Apple's written permission for your app |
+
+So an alert that matters needs a second way too, such as a call or a text message.
 
 ---
 

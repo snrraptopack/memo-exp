@@ -39,3 +39,6 @@ await sendPush(subscription, { title: 'Ama', body: 'See you at six', navigate: '
 
 `npx auwla push-keys` makes the keys. You need no Firebase project. Start with
 [the guide](../../docs-next/native/push.md), which has every step and a whole example.
+
+An alert that must ring like an alarm, also on a locked phone, takes a small Android plugin:
+[Ring in place of a notification](../../docs-next/native/push.md#ring-in-place-of-a-notification).

@@ -223,7 +223,7 @@ From `@auwla/server/push`. [News from your server](../native/push.md) shows how 
 | `sendPush(subscription, message, options)` | Shows a notification on one phone or browser, also while the app is closed. Gives `'sent'`, or `'gone'` for one to delete. Throws a `PushError`, with the push service's `status` |
 | `createPushKeys()` | Makes a pair, `{ publicKey, privateKey }`. `npx auwla push-keys` prints one. Make it once, not at each start |
 
-`subscription` is `subscription.toJSON()` from the page. `message` needs `title` and `navigate`.
+`subscription` is `subscription.toJSON()` from the page. `message` needs `title` and `navigate`. Its `data` is for your own code: [an Android plugin can read it](../native/push.md#ring-in-place-of-a-notification) and ring in place of a notification.
 
 | Option | Meaning |
 | --- | --- |

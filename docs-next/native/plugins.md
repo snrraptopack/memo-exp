@@ -441,6 +441,7 @@ Your plugin's class exists only while the app is open. Android can also start a 
 
 - **It can't reach the page or your plugin's class**, as neither is there. It does its work alone, such as showing a notification, and saves what the page should know later, for example in Android's `SharedPreferences`.
 - **An event with no listener is lost.** `emit` keeps nothing for later. So give the page a method that returns what was saved, and call it as the app opens.
+- **A message from your server needs no part of its own.** Give your plugin's class an `onPush` method: Auwla opens each message and asks it before a notification is shown. [Ring in place of a notification](./push.md#ring-in-place-of-a-notification) is a whole example.
 - **It can open the app at a page.** `AppPage.at(context, "/alert/7")` is an intent that does so, whether the app is open or closed. The phone's back button leads from there to your first page.
 
 This shows a notification that opens a page when it is pressed. A service can call it while the app is closed, as a service is a `Context` too:
@@ -1139,7 +1140,7 @@ android.util.Log.i("Auwla", "the light is " + on);
 
 ### `Plugin`, for Java and Kotlin (`dev.auwla.plugin`)
 
-Methods you may write. All but `isHere()` run on the plugin's own thread:
+Methods you may write. All but `isHere()` and `onPush()` run on the plugin's own thread:
 
 | | |
 | --- | --- |
@@ -1148,6 +1149,7 @@ Methods you may write. All but `isHere()` run on the plugin's own thread:
 | `void onStoppedListening(String event)` | Its last listener for `event` has gone |
 | `void onPause()`, `void onResume()` | The person left the app, or came back |
 | `void onDestroy()` | The app was closed |
+| `boolean onPush(Context context, JSONObject message)` | Your server [sent a message](./push.md#ring-in-place-of-a-notification). `true` if you showed it yourself, `false` for the usual notification. Runs also while the app is closed, in an object of its own, without a screen |
 
 Methods you can call:
 

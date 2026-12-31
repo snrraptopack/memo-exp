@@ -47,6 +47,8 @@ export interface PushMessage {
   readonly icon?: string;
   readonly image?: string;
   readonly badge?: string;
+  /** Something of the app's own, which nobody sees: anything JSON can write. An Android plugin finds it in `onPush`, a browser in `notification.data`. */
+  readonly data?: unknown;
 }
 
 export interface PushOptions {

@@ -91,6 +91,14 @@ describe('sendPush', () => {
     expect(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, verifier, toBytes(signature), ascii(`${head}.${claims}`))).toBe(true);
   });
 
+  it('sends what only the app is to know beside what is shown', async () => {
+    const { target, open } = await subscriber();
+    answer(201);
+    const alert = { ...message, data: { ring: true, at: [5.6, -0.2] } };
+    await sendPush(target, alert, { keys: await createPushKeys(), contact });
+    expect(await open(sent[0]!.init.body)).toEqual({ web_push: 8030, notification: alert });
+  });
+
   it('says when nobody is there any more, and why a service refuses', async () => {
     const keys = await createPushKeys();
     const { target } = await subscriber();

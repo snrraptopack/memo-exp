@@ -155,6 +155,28 @@ it('makes a module of each plugin, and names them for the app', () => {
   expect(existsSync(join(root, 'auwla-plugin/src/main/java/dev/auwla/plugin/Plugin.java'))).toBe(true);
 });
 
+it('has the plugins with an `onPush` asked about a push message, in an app that takes them', () => {
+  const root = project();
+  const file = 'app/src/main/java/dev/auwla/host/PushPlugins.java';
+  const bell = plugin('loud-bell', 'LoudBell', { 'LoudBell.java': `${java('loud_bell', 'LoudBell')}// public boolean onPush (Context context, JSONObject message)\n` });
+  const ring = plugin('ring', 'Ring', { 'Ring.kt': 'package plugins.ring\n\nclass Ring : Plugin() {\n    override fun onPush(context: Context, message: JSONObject) = true\n}\n' });
+  const echo = plugin('echo', 'Echo', { 'Echo.java': `${java('echo', 'Echo')}// Not onPush(context, message).\n` });
+
+  // Without push, nothing would call it.
+  writePlugins(root, [ring]);
+  expect(existsSync(join(root, file))).toBe(false);
+
+  const none = readFileSync(new URL('../apis/push/android/PushPlugins.java', import.meta.url), 'utf8');
+  write(join(root, file), none);
+  writePlugins(root, [bell, echo]);
+  expect(readFileSync(join(root, file), 'utf8')).toBe(none);
+
+  writePlugins(root, [bell, ring, echo]);
+  const made = readFileSync(join(root, file), 'utf8');
+  expect(made.match(/\.ask\(.*/g)).toEqual(['.ask("ring", plugins.ring.Ring::new)']);
+  expect(made).toContain('static boolean took(Context context, JSONObject message) {');
+});
+
 it('builds with Kotlin where a plugin is written in it, and only there', () => {
   const root = project();
   const echo = plugin('echo', 'Echo', { 'Echo.java': java('echo', 'Echo') });

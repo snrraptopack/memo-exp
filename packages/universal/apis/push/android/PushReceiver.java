@@ -106,6 +106,11 @@ public final class PushReceiver extends BroadcastReceiver {
             return;
         }
 
+        // A plugin of the app's may show it in its own way, such as with an alarm that rings.
+        if (PushPlugins.took(context, told)) {
+            return;
+        }
+
         String tag = told.optString("tag");
         List<NotificationApi.Shown.Button> buttons = new ArrayList<>();
         JSONArray actions = told.optJSONArray("actions");

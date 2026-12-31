@@ -86,7 +86,44 @@ export function writePlugins(project: string, plugins: readonly NativePlugin[]):
     '}',
     '',
   ].join('\n'));
-  return ['auwla-plugin', ...plugins.map(moduleOf)].map((name) => `    implementation(project(":${name}"))\n`).join('');
+  writePushPlugins(join(project, 'app', 'src', 'main', 'java', 'dev', 'auwla', 'host', 'PushPlugins.java'), plugins.filter(takesPush));
+  return['auwla-plugin', ...plugins.map(moduleOf)].map((name) => `    implementation(project(":${name}"))\n`).join('');
+}
+
+/** Name those of the app's plugins that may take a push message (`apis/push/android/PushPlugins.java`), which an app without push has no file for. */
+function writePushPlugins(file: string, plugins: readonly NativePlugin[]): void {
+  if (plugins.length === 0 || !existsSync(file)) {
+    return;
+  }
+  writeFileSync(file, [
+    'package dev.auwla.host;',
+    '',
+    'import android.content.Context;',
+    '',
+    'import dev.auwla.plugin.PushTaker;',
+    '',
+    'import org.json.JSONObject;',
+    '',
+    '/** The plugins of this app that may take a push message in place of its notification, written by `auwla android`. */',
+    'final class PushPlugins {',
+    '',
+    '    private PushPlugins() {}',
+    '',
+    '    static boolean took(Context context, JSONObject message) {',
+    '        return new PushTaker(context, message)',
+    ...plugins.map((plugin) => `                .ask("${plugin.name}", ${packageOf(plugin)}.${plugin.className}::new)`),
+    '                .took();',
+    '    }',
+    '}',
+    '',
+  ].join('\n'));
+}
+
+/** Whether `plugin` has an `onPush`. The others are not made only to say no to each message. */
+function takesPush(plugin: NativePlugin): boolean {
+  return platformFiles(plugin, 'android')
+    .filter((path) => /\.(?:java|kt)$/.test(path))
+    .some((path) => /\bonPush\s*\(/.test(withoutComments(readFileSync(join(plugin.folder, 'android', path), 'utf8'))));
 }
 
 function moduleOf({ name }: NativePlugin): string {
@@ -200,9 +237,12 @@ export function permissionsIn(manifest: string): string[] {
  * comment does not count.
  */
 export function permissionsInCode(code: string): string[] {
-  // A text is matched first, so that the `//` of an address begins no comment.
-  const plain = code.replace(/("(?:[^"\\\n]|\\.)*")|\/\*[^]*?\*\/|\/\/.*/g, (_all, text: string | undefined) => text ?? ' ');
-  return [...new Set(Array.from(plain.matchAll(/\b(?:Manifest|android)\.permission\.([A-Z][A-Z0-9_]*)\b/g), ([, name]) => name!))];
+  return [...new Set(Array.from(withoutComments(code).matchAll(/\b(?:Manifest|android)\.permission\.([A-Z][A-Z0-9_]*)\b/g), ([, name]) => name!))];
+}
+
+/** Java or Kotlin without its comments. A text is matched first, so that the `//` of an address begins none. */
+function withoutComments(code: string): string {
+  return code.replace(/("(?:[^"\\\n]|\\.)*")|\/\*[^]*?\*\/|\/\/.*/g, (_all, text: string | undefined) => text ?? ' ');
 }
 
 /** The permissions a plugin needs: those its code names, and those of a manifest it may have. A developer writes none down twice. */
