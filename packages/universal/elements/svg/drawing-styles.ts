@@ -25,11 +25,13 @@ import { placeClassesOf } from '../../lynx/layout/flow';
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import { attributeFits, countsAt, drawnRules, RulesByClass, selectedAttributes, selectedPlaces, valueAt, withStates, wordsOfPage, type PlacedNode } from '../../lynx/styles/style-notes';
 import type { DrawnNode } from './drawing';
+import { withOwnStyles } from './file-styles';
 import { withHandedOn } from './handed-on';
 import { measuredPath } from './measured';
 import { withOutlines } from './outlines';
 import { drawingSize, matrixOf } from './placing';
 import { inheritedColor, styleDrawingsBy } from './redraw';
+import { attributesIn } from './written-tags';
 
 const SCOPE_ATTRIBUTE = 'data-aw-s-';
 
@@ -550,6 +552,29 @@ function styledText(text: string, svg: NativeNode): string {
   ));
 }
 
+/** The drawings that are files, by their texts: a list may show one icon in each of its rows. */
+const knownFiles = new Map<string, string>();
+
+/** The text of a drawing that is a picture, `<img src="logo.svg">`, with what its own styles say of each shape in Lynx's words. */
+function fileText(text: string): string {
+  let styled = knownFiles.get(text);
+  if (styled === undefined) {
+    const root = /^\s*<svg\b([^>]*)>/.exec(text)?.[1] ?? '';
+    const size = drawingSize({ attributes: attributesIn(root) });
+    styled = withOwnStyles(text, (name, attributes, color, isPlaced) => {
+      if (isPlaced) {
+        placeShape({ localName: name, nodeName: name, data: '', attributes, childNodes: NO_SHAPES }, attributes, size);
+      }
+      sayForLynx(attributes, () => color);
+    });
+    if (knownFiles.size >= 100) {
+      knownFiles.clear();
+    }
+    knownFiles.set(text, styled);
+  }
+  return styled;
+}
+
 /** The `color` that a rule gives an `<svg>` by its tag, `.icon svg { color: teal }`, or its own attribute. */
 function ownColor(svg: NativeNode): string | undefined {
   const place = placeOf(svg, svg.parentNode, svg.shownClasses);
@@ -572,4 +597,4 @@ function finishedSvg(text: string): string {
   return result;
 }
 
-styleDrawingsBy({ drawing: styledDrawing, next: nextOf, isMoving: (svg) => moving.has(svg), text: styledText, finished: finishedSvg, color: ownColor });
+styleDrawingsBy({ drawing: styledDrawing, next: nextOf, isMoving: (svg) => moving.has(svg), text: styledText, file: fileText, finished: finishedSvg, color: ownColor });

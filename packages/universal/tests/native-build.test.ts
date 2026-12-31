@@ -292,15 +292,19 @@ it('puts in the fonts and the pictures that an app brings itself', async () => {
   const drawing = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="3" height="2" fill="${color}"/></svg>`;
   writeFileSync(join(root, 'public', 'flags', 'gh.svg'), drawing('#a1b2c3'));
   writeFileSync(join(root, 'public', 'unused.svg'), drawing('#d4e5f6'));
+  writeFileSync(join(root, 'chart.svg'), '<svg viewBox="0 0 9 9"><text y="5">March</text></svg>');
   writeFileSync(join(root, 'main.ts'), "import { mount } from '@auwla/runtime';\nimport { App } from './App.auwla';\nmount('app', App);\n");
   writeFileSync(join(root, 'App.auwla'), [
-    "export function App() {\n  return <img src=\"/flags/gh.svg\" alt=\"Ghana\" />;\n}\n<style global>",
+    "import chart from './chart.svg';\nexport function App() {\n  return <main><img src=\"/flags/gh.svg\" alt=\"Ghana\" /><img src={chart} alt=\"\" /></main>;\n}\n<style global>",
     "@font-face { font-family: 'My Mono'; src: url(./mono.woff2) format('woff2'); font-weight: 100 900; }",
     "p { font-family: 'My Mono', monospace; }\n</style>\n",
   ].join('\n'));
   try {
-    const { bundle, fonts } = await buildNative({ root, clientEntry: 'main.ts', quiet: true });
+    const { bundle, fonts, browserParts } = await buildNative({ root, clientEntry: 'main.ts', quiet: true });
     expect(fonts.map(({ family }) => family)).toEqual(['My Mono']);
+    // There are words in one of its drawings, and pictures in none.
+    expect(browserParts).toContain('elements/svg/desktop-words.ts');
+    expect(browserParts).not.toContain('elements/svg/pictures.ts');
     // Beside the bundle, and as a font that Lynx can read.
     const files = readdirSync(join(bundle, '..', 'fonts'));
     expect(files).toEqual([expect.stringMatching(/^My-Mono\.\w+\.ttf$/)]);

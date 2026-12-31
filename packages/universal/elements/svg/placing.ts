@@ -2,14 +2,22 @@
  * Where the `transform` of a style puts a shape, `rotate(-90deg)` about its `transform-origin`, as the one attribute that
  * Lynx's drawings know: a matrix, about the corner of the drawing.
  */
+import type { NativeNode } from '../../lynx/tree/native-tree';
+import { DRAWING_TAG } from '../../src/shared/html-tags';
 import { combined, UNCHANGED, type Matrix } from '../canvas/matrix';
 import type { DrawnNode } from './drawing';
 import { measuredPath, type Box } from './measured';
+import { attributesIn } from './written-tags';
 
 /** The width and the height that a drawing's own coordinates have. */
 export function drawingSize({ attributes }: Pick<DrawnNode, 'attributes'>): readonly [width: number, height: number] {
   const [, , width, height] = numbersIn(attributes.get('viewBox') ?? '');
   return [width ?? (Number.parseFloat(attributes.get('width') ?? '') || 300), height ?? (Number.parseFloat(attributes.get('height') ?? '') || 150)];
+}
+
+/** The same of a drawing with this text. The `<img>` that shows one from a file has a size of its own, which says nothing of it. */
+export function sizeInText(text: string, drawing: NativeNode): readonly [width: number, height: number] {
+  return drawingSize(drawing.localName === DRAWING_TAG ? drawing : { attributes: attributesIn(/^\s*<svg\b([^>]*)>/.exec(text)?.[1] ?? '') });
 }
 
 /** `transform`, from a style or an attribute, as a matrix about `origin`. `box` is the `transform-box` that its percentages are of. */

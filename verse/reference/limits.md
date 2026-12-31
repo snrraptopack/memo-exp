@@ -87,7 +87,8 @@ What a native app cannot do yet, and what to do instead. The smaller things, one
 | Arabic that joins, and pairs such as `AV` set closer, on a canvas | desktop | put the text in the page, over the canvas |
 | `.otf` fonts on a canvas | desktop | another font is used; take the `.ttf` |
 | `<textPath>`, `rotate`, `textLength`, and several numbers in the `x` or the `dy` of a `<text>` | both | the words of a `<textPath>` are not shown, and of several numbers the first counts; write a `<text>` or a `<tspan>` for each part |
-| Words and other files' pictures in an SVG that an `<img>` shows, `<img src="chart.svg">` | desktop | they are not shown; write the `<svg>` in the page |
+| Words and pictures in an SVG file that is only on your server, in an app with none in its other drawings | desktop | they are not shown; import the file, put it in `public/`, or write the `<svg>` in the page |
+| `@media`, `@keyframes`, and rules for an attribute or a state, in the `<style>` of an SVG file | both | they do not count; the other rules do |
 | `:hover` on a shape in an `<svg>` | both | it does not count; one on the `<svg>`, or on what it stands in, does |
 | A `<mask>` whose own shapes have a mask | desktop | the mask does nothing; draw it on a canvas |
 
@@ -102,8 +103,8 @@ here and above. How things work inside is in [wiki7](../../wiki7/README.md). Pat
 
 The small ones first.
 
-- **Words in an SVG that an `<img>` shows.** `elements/image/image.ts` gives Lynx its text. Have it go through the same rewriting as a
-  drawing in the page (`rewriteDrawingsBy`), and have the build look for `<text` in the files that the app imports.
+- **`@media` in an SVG file.** `rulesIn` (`elements/svg/file-styles.ts`) leaves these rules out. For the dark look, have it keep two
+  texts, and have the `<img>` ask for the other one as the look changes.
 - **`@starting-style`.** The build could write it as a `@keyframes` animation.
 - **A font's cut by the size of its text.** The build writes `"opsz" 14` with each weight (`weightByAxis`, `src/css/css-companions.ts`).
   It could write the `font-size` of the same rule there. A size that comes from another rule needs a variable, as weights have.

@@ -14,7 +14,7 @@
 import type { NativeNode } from '../../lynx/tree/native-tree';
 import type { Font } from '../canvas/paint';
 import { short } from '../canvas/path';
-import { drawingSize } from './placing';
+import { sizeInText } from './placing';
 import { attributesIn, plainWords, tagPattern, writtenAttributes } from './written-tags';
 
 /** How words look, which an element hands on to those in it. */
@@ -229,12 +229,12 @@ interface Written {
 }
 
 /** Its words as paths, in a group with what is said of all of them. Or as Lynx draws them. */
-function drawnWords({ whole, attributes, inside }: Written, around: Look, drawing: NativeNode, after: After, outlines: Outlines): string {
+function drawnWords({ whole, attributes, inside }: Written, around: Look, drawing: NativeNode, size: Size, after: After, outlines: Outlines): string {
   const look = lookOf(attributes, around);
   if (outlines.isNeeded?.(look, attributes, inside) === false) {
     return whole;
   }
-  const line = new Line(drawingSize(drawing), outlines, drawing);
+  const line = new Line(size, outlines, drawing);
   const paintOf = (more: ReadonlyMap<string, string>, before: ReadonlyMap<string, string> = new Map()) => (
     new Map([...before, ...[...more].filter(([name]) => OF_PATHS.test(name))])
   );
@@ -292,6 +292,7 @@ type After = (pending: Promise<unknown>) => void;
 /** The `text` of a drawing with its words as paths. */
 export function withWords(text: string, drawing: NativeNode, after: After, outlines: Outlines): string {
   const open: Look[] = [FIRST];
+  const size = sizeInText(text, drawing);
   const tags = tagPattern();
   let drawn = '';
   let from = 0;
@@ -315,7 +316,7 @@ export function withWords(text: string, drawing: NativeNode, after: After, outli
     const end = isEmpty === '' ? text.indexOf(END, start) : -1;
     from = end === -1 ? start : end + END.length;
     if (end !== -1) {
-      drawn += drawnWords({ whole: text.slice(tag.index, from), attributes, inside: text.slice(start, end) }, open.at(-1)!, drawing, after, outlines);
+      drawn += drawnWords({ whole: text.slice(tag.index, from), attributes, inside: text.slice(start, end) }, open.at(-1)!, drawing, size, after, outlines);
     }
     tags.lastIndex = from;
   }

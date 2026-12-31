@@ -115,6 +115,11 @@ the window gets wider.
   ([clips.ts](../packages/universal/lynx/layout/clips.ts)).
 - **An `<img>` with an SVG** has Lynx's `<svg>` in its place ([vector.ts](../packages/universal/elements/image/vector.ts)), and one with an
   `object-position` a background ([picture.ts](../packages/universal/elements/image/picture.ts)), as Lynx's image has neither.
+  The file's text goes through the same steps as an `<svg>` of the page (`drawingOfFile`, [redraw.ts](../packages/universal/elements/svg/redraw.ts)):
+  its colors in Lynx's words, its words as outlines, its pictures in their places. One step comes before: Lynx reads no `<style>`, and a file with
+  one showed nothing at all, so [file-styles.ts](../packages/universal/elements/svg/file-styles.ts) writes on each shape what the file's own rules say.
+  An SVG file in an `<svg>` of a phone's page takes that step too. The build looks for words and pictures in the files that the app imports and in
+  those of `public/` that it names (`drawingsOf`, [public-files.ts](../packages/universal/src/build/public-files.ts)).
 - **What Lynx lacks** is said in other words by [css-values.ts](../packages/universal/src/css/css-values.ts). Lynx leaves out a
   declaration it does not know without a word.
 - **Rsbuild's own Lightning CSS step is off.** It joins `top`, `right`, `bottom` and `left` into `inset`, which Lynx does not know.

@@ -36,7 +36,7 @@ it('puts the shapes of a drawing where one is the picture', async () => {
   expect(drawn(svg)).toBe('<svg fill="black" viewBox="0 0 400 400" stroke="#ff0000"></svg>');
   await Bun.sleep(5);
   // What is around it does not color it.
-  expect(drawn(svg)).toContain('<g transform="matrix(2 0 0 2 10 40)"><g fill="black" stroke="none" stroke-width="1" stroke-dasharray="none"><rect width="40" height="20"/></g></g>');
+  expect(drawn(svg)).toContain('<g transform="matrix(2 0 0 2 10 40)"><g fill="#000000" stroke="none" stroke-width="1" stroke-dasharray="none"><rect width="40" height="20"/></g></g>');
 });
 
 it('keeps the names in two such drawings apart, and fits each by its viewBox', async () => {
@@ -47,8 +47,16 @@ it('keeps the names in two such drawings apart, and fits each by its viewBox', a
   drawn(svg);
   await Bun.sleep(5);
   const text = drawn(svg);
-  expect(text).toContain('<g fill="none" stroke="black" stroke-width="1" stroke-dasharray="none" transform="matrix(2 0 0 2 -20 20)"><defs><path id="aw-picture-1-a" d="M0 0"/></defs><use href="#aw-picture-1-a"/><g fill="url(#aw-picture-1-a)"/></g>');
+  expect(text).toContain('<g fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="none" transform="matrix(2 0 0 2 -20 20)"><defs><path id="aw-picture-1-a" d="M0 0"/></defs><use href="#aw-picture-1-a"/><g fill="url(#aw-picture-1-a)"/></g>');
   expect(text).toContain('<use href="#aw-picture-2-a"/>');
+});
+
+it('gives the shapes of such a drawing what its own `<style>` says', async () => {
+  const svg = html('svg', { viewBox: '0 0 400 400' }, styled(''));
+  shape('image', { href: data('<svg width="40" height="20"><style>.a{fill:teal}</style><rect class="a" width="40" height="20"/></svg>'), width: '40', height: '20' }, svg);
+  drawn(svg);
+  await Bun.sleep(5);
+  expect(drawn(svg)).toContain('<rect width="40" height="20" fill="#008080"/>');
 });
 
 it('goes on without a drawing that cannot be had, and asks for it once', async () => {

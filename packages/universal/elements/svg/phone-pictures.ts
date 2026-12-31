@@ -14,8 +14,8 @@ import { isPhone } from '../../lynx/platform';
 import { mediaAddress } from '../../lynx/tree/media-address';
 import { drawingAt, isDrawing, sizeOfDrawing } from '../image/vector';
 import { boxOfPicture, fillsItsBox, placedPicture, withinBox, withPictures, type PictureShapes } from './placed-picture';
-import { drawingSize } from './placing';
-import { rewriteDrawingsBy } from './redraw';
+import { sizeInText } from './placing';
+import { rewriteDrawingsBy, styledFile } from './redraw';
 import { attributesIn, writtenAttributes } from './written-tags';
 
 /** A drawing that is a picture in others: on its way, there, or not to be had. */
@@ -53,7 +53,7 @@ const PLAIN: readonly (readonly [string, string])[] = [['fill', 'black'], ['stro
 /** The shapes in the text of a drawing. The names in it begin with `name`, so that none is one of the drawing around it. */
 function shapesIn(text: string, name: string): PictureShapes | undefined {
   const size = sizeOfDrawing(text);
-  const [, said = '', inside] = /<svg\b((?:[^>"']|"[^"]*"|'[^']*')*)>([^]*)<\/svg>/i.exec(text) ?? [];
+  const [, said = '', inside] = /<svg\b((?:[^>"']|"[^"]*"|'[^']*')*)>([^]*)<\/svg>/i.exec(styledFile(text)) ?? [];
   if (size === undefined || inside === undefined) {
     return undefined;
   }
@@ -79,7 +79,7 @@ rewriteDrawingsBy('pictures in drawings, on a phone', (text, drawing, after) => 
   if (!text.includes('<image') || !isPhone()) {
     return text;
   }
-  const size = drawingSize(drawing);
+  const size = sizeInText(text, drawing);
   return withPictures(text, (address, attributes, name) => {
     if (isDrawing(address)) {
       const file = fileAt(address);

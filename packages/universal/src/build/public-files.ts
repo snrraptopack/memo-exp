@@ -2,8 +2,8 @@
  * The pictures of an app that its server would send from the folder `public/`, as `<img src="/logo.png">` asks for. An app
  * without a server has nobody to ask on a phone, so they are in its bundle (`givePublicFiles`, `lynx/tree/media-address.ts`).
  */
-import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { nativeFile } from './native-files.ts';
 import { PUBLIC_FOLDER } from './style-files.ts';
 
@@ -32,6 +32,18 @@ function isNamed(address: string, code: string): boolean {
   // `/flags/` and then no more of a name: a hole in a template, or the end of a text that something is added to.
   const folder = address.slice(0, address.lastIndexOf('/') + 1);
   return folder !== '/' && ['${', '"', "'", '`'].some((end) => code.includes(folder + end));
+}
+
+/**
+ * The texts of the app's own SVG files, one after another: those that `modules`, as the bundle has them, import, and those of
+ * `public/` that they name. What is in them decides whether the page needs what draws words. A file that only the server knows
+ * is not among them.
+ */
+export function drawingsOf(modules: Iterable<string>, root: string): string {
+  const code = [...modules].join('\n');
+  const imported = [...code.matchAll(/\bfrom\s*["']([^"']+\.svg)["']/gi)].map(([, path]) => path!).filter((path) => isAbsolute(path) && existsSync(path));
+  const named = publicPictures(code, root).filter((address) => /\.svg$/i.test(address)).map((address) => nativeFile(join(root, PUBLIC_FOLDER, address)));
+  return [...new Set([...imported, ...named])].map((path) => readFileSync(path, 'utf8')).join('\n');
 }
 
 /** The module that gives the page these pictures. The bundler puts each in as a `data:` address. */

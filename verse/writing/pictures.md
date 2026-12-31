@@ -52,4 +52,5 @@ In a native app Lynx draws the whole `<svg>` as one picture, so:
 - Give it a `width`, in its class or as an attribute. The height follows from the `viewBox`. With neither, it is as wide as
   what it stands in.
 
-An SVG file works in an `<img>` too. It is a picture then, so your page's colors do not reach into it.
+An SVG file works in an `<img>` too, with the `<style>`, the words and the pictures in it. It is a picture then, so your page's
+colors and fonts do not reach into it.

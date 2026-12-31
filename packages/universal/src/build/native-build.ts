@@ -63,7 +63,7 @@ import { warnOfUnseen } from './unseen-styles.ts';
 import { withDashesSpelledOut, withPatternsKept } from './patterns.ts';
 import { classModule } from './unicode-classes.ts';
 import { ownFonts, withoutFaces } from './own-fonts.ts';
-import { publicFilesModule, publicPictures } from './public-files.ts';
+import { drawingsOf, publicFilesModule, publicPictures } from './public-files.ts';
 import { withPlainExports } from './plain-exports.ts';
 import { withWaitedCalls } from './waited-calls.ts';
 
@@ -670,13 +670,15 @@ export function compiledApp(
   const madeByCall = [...new Set([...modules.matchAll(MADE_BY_CALL)].map(([, tag]) => `["${tag}"]`))].join();
   const code = `${modules}\n${madeByCall}`;
   const draws = usedNativeElements(code, undefined, drawsSvgText(modules)).some(({ name }) => name === 'svg');
+  // Those of the templates, and those in files that an `<img>` shows.
+  const drawings = draws ? `${code}\n${drawingsOf(files.values(), root)}` : '';
   dropOtherSteps(context.notes, modules);
   const browserParts = [
     ...usedBrowserParts(code),
     ...(draws ? [DRAWING_STYLES_PART] : []),
     ...(draws && movesShapes(context.notes, modules) ? [SHAPE_MOTION_PART] : []),
-    ...(draws && HAS_WORDS_IN_DRAWINGS.test(code) ? [isDesktop ? DRAWN_WORDS_PART : PHONE_WORDS_PART] : []),
-    ...(draws && HAS_PICTURES_IN_DRAWINGS.test(code) ? [isDesktop ? DRAWN_PICTURES_PART : PHONE_PICTURES_PART] : []),
+    ...(HAS_WORDS_IN_DRAWINGS.test(drawings) ? [isDesktop ? DRAWN_WORDS_PART : PHONE_WORDS_PART] : []),
+    ...(HAS_PICTURES_IN_DRAWINGS.test(drawings) ? [isDesktop ? DRAWN_PICTURES_PART : PHONE_PICTURES_PART] : []),
     ...(draws && MEASURES_PATHS.test(modules + JSON.stringify(context.notes.drawn ?? [])) ? [PATH_MEASURE_PART] : []),
     ...(leavesStyles(context, modules) ? [LIVE_STYLES_PART] : []),
     // Some only the page can write: those a rule leaves to it, and those in an element's own `style`.

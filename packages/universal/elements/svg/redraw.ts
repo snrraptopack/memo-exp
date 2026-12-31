@@ -22,6 +22,8 @@ interface DrawingStyles {
   isMoving(svg: NativeNode): boolean;
   /** The same for one that is given as a text. */
   text(text: string, svg: NativeNode): string;
+  /** The same for one that is a file, with the styles that this has itself. */
+  file(text: string): string;
   /** The whole text, with what Lynx's drawing library leaves out or sees otherwise. */
   finished(text: string): string;
   /** The `color` that they give an `<svg>` itself. */
@@ -107,15 +109,33 @@ export function drawNew(drawing: NativeNode): void {
 }
 
 function show(drawing: NativeNode, text: string): void {
-  const finished = styles?.finished ?? ((whole: string) => whole);
-  let whole = finished(withFirstFill(withCurrentColor(text, drawing)));
-  for (const rewrite of rewrites.values()) {
-    whole = rewrite(whole, drawing, (pending) => void pending.then(() => redraw(drawing)));
-  }
-  shownIn(drawing.element!).show(whole);
+  shownIn(drawing.element!).show(finished(withCurrentColor(text, drawing), drawing, () => redraw(drawing)));
   if (styles?.isMoving(drawing) === true) {
     showNext(drawing);
   }
+}
+
+/** The text of a drawing as Lynx draws it like a browser. `again` runs once something is here that it waited for. */
+function finished(text: string, drawing: NativeNode, again: () => void): string {
+  let whole = withFirstFill(text);
+  whole = styles?.finished(whole) ?? whole;
+  for (const rewrite of rewrites.values()) {
+    whole = rewrite(whole, drawing, (pending) => void pending.then(again));
+  }
+  return whole;
+}
+
+/**
+ * The text of the file that `image` shows, an `<img src="chart.svg">`, for Lynx to draw. `again` runs when it is to be asked for
+ * once more, as something in it was not here yet.
+ */
+export function drawingOfFile(text: string, image: NativeNode, again: () => void): string {
+  return finished(styles?.file(text) ?? text, image, again);
+}
+
+/** The text of a drawing that stands in another one as a picture, with its styles. */
+export function styledFile(text: string): string {
+  return styles?.file(text) ?? text;
 }
 
 /** The drawings that are drawn again with the next frame, as something in them moves. */

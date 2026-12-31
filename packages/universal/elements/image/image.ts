@@ -15,6 +15,7 @@ import { flushPage } from '../../lynx/tree/flush';
 import { mediaAddress } from '../../lynx/tree/media-address';
 import { HTML_EVENTS, type NativeKind } from '../../lynx/tree/native-kind';
 import type { NativeNode } from '../../lynx/tree/native-tree';
+import { drawingOfFile } from '../svg/redraw';
 import { Picture } from './picture';
 import { drawingAt, drawingToFill, isDrawing, sizeOfDrawing } from './vector';
 
@@ -80,7 +81,18 @@ function showSource(node: NativeNode): void {
     if (isStill()) {
       node.runFromPage(() => {
         const size = sizeOfDrawing(text);
-        __SetAttribute(node.element!, 'content', drawingToFill(text, node.picture!.fitting));
+        const show = () => {
+          __SetAttribute(node.element!, 'content', drawingOfFile(drawingToFill(text, node.picture!.fitting), node, () => {
+            // Its words or its pictures are here.
+            if (isStill()) {
+              node.runFromPage(() => {
+                show();
+                flushPage();
+              });
+            }
+          }));
+        };
+        show();
         node.picture!.sized(size);
         node.dispatchNative('load', { type: 'load', detail: size ?? {} } as unknown as ElementEvent);
         flushPage();

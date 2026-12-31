@@ -14,7 +14,7 @@ import { isPhone } from '../../lynx/platform';
 import { wholeAddress } from '../../lynx/tree/default-actions';
 import { pictureAt, type PictureFile } from '../canvas/pictures';
 import { placedPicture, withPictures } from './placed-picture';
-import { drawingSize } from './placing';
+import { sizeInText } from './placing';
 import { rewriteDrawingsBy } from './redraw';
 
 /** The files of each drawing. One that failed is not asked for again each time that something in the drawing changes. */
@@ -38,7 +38,7 @@ rewriteDrawingsBy('pictures in drawings', (text, drawing, after) => {
   if (!text.includes('<image') || isPhone()) {
     return text;
   }
-  const size = drawingSize(drawing);
+  const size = sizeInText(text, drawing);
   return withPictures(text, (address, attributes, name) => {
     const file = fileFor(drawing, wholeAddress(address));
     if (!file.isReady) {

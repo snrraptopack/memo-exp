@@ -330,7 +330,7 @@ it('shows a drawing that an <img> names as one, as large as it says', async () =
   image.setAttribute('src', `data:image/svg+xml,${encodeURIComponent('<?xml version="1.0"?><svg width="40" height="20"><rect/></svg>')}`);
   await nextTimers();
   expect(made).toEqual(['svg']);
-  expect(attributes.get(image.element)!.content).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect/></svg>');
+  expect(attributes.get(image.element)!.content).toBe('<svg fill="black" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect/></svg>');
   expect(lynxOf(image).styles).toContain('width: 40px; aspect-ratio: 2');
   expect(loaded).toBe(1);
 

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { givePublicFiles, mediaAddress } from '../lynx/tree/media-address';
-import { publicPictures } from '../src/build/public-files.ts';
+import { drawingsOf, publicPictures } from '../src/build/public-files.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'auwla-public-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -24,6 +24,15 @@ it('has a whole folder where only the page knows which of it is shown', () => {
   expect(publicPictures("src = '/flags/' + code + '.svg'", root)).toEqual(['/flags/gh.svg', '/flags/ke.svg']);
   // A link to a page is no folder of pictures, and the root is no folder that all of it goes with.
   expect(publicPictures('`/people/ama`; `/${page}`', root)).toEqual([]);
+});
+
+it('finds what is in the drawings of an app: those it imports, and those of `public/` that it names', () => {
+  const chart = join(root, 'chart.svg').replaceAll('\\', '/');
+  writeFileSync(chart, '<svg><text>March</text></svg>');
+  writeFileSync(join(root, 'public', 'flags', 'gh.svg'), '<svg><image/></svg>');
+  const modules = [`import chart from ${JSON.stringify(chart)};`, 'src = "/flags/gh.svg"; import gone from "/gone.svg";'];
+  expect(drawingsOf(modules, root)).toBe('<svg><text>March</text></svg>\n<svg><image/></svg>');
+  expect(drawingsOf(['import logo from "./logo.svg";'], root)).toBe('');
 });
 
 it('gives the page such a picture by the address that it has in a browser', () => {
