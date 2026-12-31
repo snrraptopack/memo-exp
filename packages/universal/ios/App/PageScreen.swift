@@ -71,6 +71,7 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
         cookies.onChange = { [weak self] readable, written in
             self?.tell("cookies", ["cookies": readable, "written": written])
         }
+        MediaCookies.ask(for: cookies.header(for:))
         keyboard.onChange = { [weak self] in self?.placePage() }
     }
 

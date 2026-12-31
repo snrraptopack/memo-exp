@@ -13,12 +13,20 @@ import { setServer } from '../../lynx/web-platform';
 
 if (__MAIN_THREAD__) {
   pageNetwork();
-  __CreatePage('0', 0);
+  const page = __CreatePage('0', 0);
 
   onRenderPage<{ server?: string }>((data) => {
     // The iPhone's host names none, and the check's own is on this port then (`network-phone.js`).
     setServer(data.server ?? 'http://127.0.0.1:47331');
-    void exerciseNetwork().then((report) => fetch('/report', { method: 'POST', body: JSON.stringify(report) }));
+    const showPicture = (address: string) => {
+      const picture = __CreateImage(__GetElementUniqueID(page));
+      __SetInlineStyles(picture, 'width: 10px; height: 10px;');
+      __SetAttribute(picture, 'src', address);
+      __AppendElement(page, picture);
+      __FlushElementTree();
+    };
+    // On the desktop a picture comes through the app's own proxy (`desktop/media-proxy.js`), which this check has not.
+    void exerciseNetwork(data.server === undefined ? showPicture : undefined).then((report) => fetch('/report', { method: 'POST', body: JSON.stringify(report) }));
   });
 }
 

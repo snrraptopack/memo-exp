@@ -6,10 +6,6 @@ import UniformTypeIdentifiers
  * may write to, so the person says where it goes, as on the desktop.
  */
 final class DownloadApi: NSObject, NativeApi, UIDocumentPickerDelegate {
-    private struct Refused: LocalizedError {
-        let errorDescription: String?
-    }
-
     private let screen: AppScreen
 
     /** The files that the person is being asked about, which are theirs or nobody's afterwards. */
@@ -39,28 +35,22 @@ final class DownloadApi: NSObject, NativeApi, UIDocumentPickerDelegate {
 
     /** From the app's server, with the app's cookies. */
     private func fetch(_ url: URL, _ name: String, _ answer: Answer) {
-        var request = URLRequest(url: url)
-        request.httpShouldHandleCookies = false
-        request.setValue(screen.cookies.header(for: url), forHTTPHeaderField: "Cookie")
-        URLSession.shared.downloadTask(with: request) { [weak self] file, response, error in
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard let file, status < 400 else {
-                answer.refuse("NotReadableError", error?.localizedDescription ?? "the server answered \(status).")
-                return
-            }
-            // The iPhone takes this one away as soon as this returns.
+        screen.files.file(at: url) { [weak self] result in
             let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let named: String
             do {
+                let (file, response) = try result.get()
+                // The iPhone takes this one away as soon as this returns.
                 try FileManager.default.moveItem(at: file, to: kept)
+                named = Self.name(name, orElse: response?.suggestedFilename ?? "download", response?.mimeType ?? "")
             } catch {
                 answer.refuse("NotReadableError", error.localizedDescription)
                 return
             }
-            let named = Self.name(name, orElse: response?.suggestedFilename ?? "download", response?.mimeType ?? "")
             DispatchQueue.main.async {
                 self?.offer(named: named, answer) { try FileManager.default.moveItem(at: kept, to: $0) }
             }
-        }.resume()
+        }
     }
 
     /** Have the person say where the file goes, which `write` puts in a place of its own first. */

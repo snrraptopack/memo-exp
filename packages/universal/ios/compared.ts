@@ -32,7 +32,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   LinkScreen: { notYet: 'links of the web (`links` in `native.config.ts`) open the browser. It needs `applinks:` in the app\'s entitlements, `apple-app-site-association` on the website, and `openAt` in `START`' },
   MainActivity: { in: 'PageScreen.swift' },
   Mask: { in: 'Elements/Mask.h' },
-  MediaCookies: { notYet: 'a picture that needs a sign-in does not load' },
+  MediaCookies: { in: 'Network/MediaCookies.m' },
   NativeApi: { in: 'NativeApi.swift' },
   NativeApis: { in: 'NativeApis.swift' },
   NativeElements: { notYet: 'an app has every element the iPhone has, used or not' },

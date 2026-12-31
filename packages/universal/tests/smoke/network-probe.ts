@@ -7,8 +7,12 @@
 /** What the check saw, step by step. Every value is plain data, so it can go to the host. */
 export type NetworkReport = Record<string, unknown>;
 
+/** Puts the picture at an address on the page. None where that takes more of the host than its network. */
+let showPicture: ((address: string) => void) | undefined;
+
 /** Run every step, in order, and report what each saw. A step that throws reports its error. */
-export async function exerciseNetwork(): Promise<NetworkReport> {
+export async function exerciseNetwork(show?: (address: string) => void): Promise<NetworkReport> {
+  showPicture = show;
   const report: NetworkReport = {};
 
   for (const [name, step] of Object.entries(STEPS)) {
@@ -241,6 +245,26 @@ const STEPS: Record<string, () => Promise<unknown>> = {
       without: await who('/me', { credentials: 'omit' }),
       otherServer: await who(new URL('/me', location.href).href.replace('127.0.0.1', 'localhost')),
     };
+  },
+
+  /**
+   * Pictures on the page, which Lynx loads by itself: who the server takes each request to be from. The second one is sent
+   * on to another server, which must not hear of the first one's cookies.
+   */
+  async pictures() {
+    if (showPicture === undefined) {
+      return 'not here';
+    }
+    showPicture(new URL('/picture', location.href).href);
+    showPicture(new URL('/picture-moved', location.href).href);
+    for (let tries = 0; tries < 50; tries++) {
+      const seen = await (await fetch('/pictures-seen')).json() as Record<string, string>;
+      if (Object.keys(seen).length === 2) {
+        return seen;
+      }
+      await delay(100);
+    }
+    return await (await fetch('/pictures-seen')).json();
   },
 
   /** A form with a file, sent as multipart; the server reports the fields it read. */

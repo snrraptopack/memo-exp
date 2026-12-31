@@ -1,8 +1,5 @@
 #import <Lynx/LynxConfig.h>
 
-// For Swift, which sees what this file does.
-#import "PictureStore.h"
-
 NS_ASSUME_NONNULL_BEGIN
 
 /**

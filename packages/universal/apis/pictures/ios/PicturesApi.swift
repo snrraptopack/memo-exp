@@ -5,10 +5,6 @@ import Foundation
  * kept in `PictureStore`, where a canvas finds them by their names. The page only gets their size.
  */
 final class PicturesApi: NativeApi {
-    private struct Refused: LocalizedError {
-        let errorDescription: String?
-    }
-
     private let screen: AppScreen
 
     /** Reads them, which the screen must not wait for. */
@@ -33,7 +29,7 @@ final class PicturesApi: NativeApi {
             reading.async {
                 do {
                     guard let picture = PictureStore.keep(file: try file.get(), name: id) else {
-                        throw Refused(errorDescription: "it is no picture that the iPhone can read.")
+                        throw Files.Refused(errorDescription: "it is no picture that the iPhone can read.")
                     }
                     answer.give(["width": picture.size.width, "height": picture.size.height])
                 } catch {
@@ -46,24 +42,17 @@ final class PicturesApi: NativeApi {
     /** What is at `address`: in the address itself, in a file that the person picked, or on a server. */
     private func file(at address: String, _ done: @escaping (Result<Data, Error>) -> Void) {
         if address.hasPrefix("data:") {
-            done(DataAddress.parts(of: address).map { .success($0.0) } ?? .failure(Refused(errorDescription: "its address is not complete.")))
+            guard let (bytes, _) = DataAddress.parts(of: address) else {
+                done(.failure(Files.Refused(errorDescription: "its address is not complete.")))
+                return
+            }
+            done(.success(bytes))
             return
         }
         guard let url = URL(string: address) else {
-            done(.failure(Refused(errorDescription: "\(address) is no web address.")))
+            done(.failure(Files.Refused(errorDescription: "\(address) is no web address.")))
             return
         }
-        // With the app's cookies, as a browser would.
-        var request = URLRequest(url: url)
-        request.httpShouldHandleCookies = false
-        request.setValue(screen.cookies.header(for: url), forHTTPHeaderField: "Cookie")
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if let data, status < 400 {
-                done(.success(data))
-            } else {
-                done(.failure(error ?? Refused(errorDescription: "the server answered \(status).")))
-            }
-        }.resume()
+        screen.files.data(at: url, done)
     }
 }

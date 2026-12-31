@@ -19,6 +19,9 @@ final class AppScreen {
     /** The app's cookies, for what is fetched for it. */
     let cookies: Cookies
 
+    /** Fetches files for the page. */
+    let files: Files
+
     weak var controller: UIViewController?
     private let send: (String, [String: Any]) -> Void
 
@@ -28,6 +31,7 @@ final class AppScreen {
     init(openedBy: UNNotification?, cookies: Cookies, send: @escaping (String, [String: Any]) -> Void) {
         self.openedBy = openedBy
         self.cookies = cookies
+        files = Files(cookies: cookies)
         self.send = send
     }
 

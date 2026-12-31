@@ -9,6 +9,12 @@ import { isDeepStrictEqual } from 'node:util';
 /** Whether the server saw the endless response's request end, as an abort should make it. */
 let endlessClosed = false;
 
+/** The cookies that came with each request for a picture, by the server's name in it. */
+const picturesSeen = {};
+
+/** A PNG of one pixel. */
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
 /** The page's report has come. */
 let handIn;
 const report = new Promise((resolve) => {
@@ -96,6 +102,20 @@ const ROUTES = {
     response.writeHead(200, { 'content-type': 'text/plain' });
     response.end(request.headers.cookie ?? 'nobody');
   },
+  'GET /picture': (request, response) => {
+    picturesSeen[request.headers.host.replace(/:\d+$/, '')] = request.headers.cookie ?? 'nobody';
+    response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+    response.end(PICTURE);
+  },
+  'GET /picture-moved': (request, response) => {
+    // Another server, by its name.
+    response.writeHead(302, { location: `http://${request.headers.host.replace('127.0.0.1', 'localhost')}/picture` });
+    response.end();
+  },
+  'GET /pictures-seen': (request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(picturesSeen));
+  },
   'POST /form': async (request, response) => {
     // Node's own Request reads the multipart body, as a server framework would.
     const body = await readBody(request);
@@ -131,7 +151,7 @@ const ROUTES = {
 };
 
 /** What the page must report: what a browser's `fetch` gives for each step. */
-function expectedReport(origin) {
+function expectedReport(origin, hasPictures) {
   return {
     builtins: {
       at: 3,
@@ -194,6 +214,7 @@ function expectedReport(origin) {
       without: 'nobody',
       otherServer: 'nobody',
     },
+    pictures: hasPictures ? { '127.0.0.1': 'session=abc; theme=dark, light; user=ama', localhost: 'nobody' } : 'not here',
     formData: [
       ['title', 'Trip notes'],
       ['lines', 'one\r\ntwo'],
@@ -230,9 +251,9 @@ export async function startNetworkServer(port = 0) {
 
 /**
  * Wait for the page's report, and compare it with what a browser gives. The words for the person who runs the check, and
- * whether all is well.
+ * whether all is well. `hasPictures` for a host whose own code loads the pictures of a page.
  */
-export async function networkOutcome(origin, seconds) {
+export async function networkOutcome(origin, seconds, hasPictures = false) {
   let timer;
   const none = new Promise((resolve) => {
     timer = setTimeout(resolve, seconds * 1000);
@@ -243,7 +264,7 @@ export async function networkOutcome(origin, seconds) {
     return { passed: false, words: `The network check sent no report within ${seconds} seconds.` };
   }
 
-  const expected = expectedReport(origin);
+  const expected = expectedReport(origin, hasPictures);
   const steps = Object.keys(expected);
   const differences = steps.filter((step) => !isDeepStrictEqual(received[step], expected[step]));
   if (differences.length > 0) {

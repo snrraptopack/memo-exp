@@ -10,6 +10,6 @@ import { networkOutcome, startNetworkServer } from './network-server.js';
 const PORT = 47331;
 
 const server = await startNetworkServer(PORT);
-const { passed, words } = await networkOutcome(server.origin, 90);
+const { passed, words } = await networkOutcome(server.origin, 90, true);
 console.log(words);
 process.exit(passed ? 0 : 1);
