@@ -39,6 +39,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- auwla:links: `auwla android` puts here the links of the web that open the app. -->
         <!-- auwla:components: `auwla android` puts here what those APIs add to the app. -->
     </application>
 </manifest>

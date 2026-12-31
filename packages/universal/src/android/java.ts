@@ -97,6 +97,11 @@ export function javaVersion(output: string): number | undefined {
   return Number(match[1] === '1' && match[2] !== undefined ? match[2] : match[1]);
 }
 
+/** Its command for keys, `keytool`. */
+export function keytoolOf({ home }: Java): string {
+  return home === undefined ? 'keytool' : join(home, 'bin', process.platform === 'win32' ? 'keytool.exe' : 'keytool');
+}
+
 /** The environment for a program that runs on `java`, such as Google's `sdkmanager`. */
 export function javaEnvironment({ home }: Java): NodeJS.ProcessEnv {
   return home === undefined ? process.env : { ...process.env, JAVA_HOME: home };

@@ -43,6 +43,7 @@ it('gives an app without the file its defaults', async () => {
     icon: undefined,
     server: undefined,
     developmentServer: undefined,
+    links: [],
     background: '#ffffff',
     darkBackground: '#ffffff',
     edgeToEdge: false,
@@ -73,6 +74,7 @@ it('reads the settings from the file', async () => {
     // Without the slash at its end, which would double the one a request's path starts with.
     server: 'https://api.notes.com',
     developmentServer: undefined,
+    links: [],
     background: '#18181b',
     darkBackground: '#18181b',
     edgeToEdge: true,
@@ -108,6 +110,27 @@ it('takes a server to develop on, and one for a release', () => {
   expect(servers({ development: 'https://notes.com' })).toEqual(['https://notes.com', undefined]);
 });
 
+it('takes the pages that links of the web open, on the app\'s server or a website named with them', () => {
+  const links = (list: readonly string[], server: NativeConfig['server'] = 'https://notes.com/') => check({ server, links: list }).links;
+  expect(links(['/', '/alert/:id', '/invite/*', '/*', '/a-b/v1.2/:id/edit'])).toEqual([
+    { host: 'notes.com', path: '/' },
+    { host: 'notes.com', path: '/alert/:id' },
+    { host: 'notes.com', path: '/invite/*' },
+    { host: 'notes.com', path: '/*' },
+    { host: 'notes.com', path: '/a-b/v1.2/:id/edit' },
+  ]);
+  // The release's server: the one to develop on has other links, if any.
+  expect(links(['/alert/:id'], { development: 'https://try.notes.com', release: 'https://notes.com' })).toEqual([{ host: 'notes.com', path: '/alert/:id' }]);
+  expect(check({ links: ['https://WWW.notes.com/alert/:id'] }).links).toEqual([{ host: 'www.notes.com', path: '/alert/:id' }]);
+});
+
+it.each([
+  ['alert/:id'], [''], ['//evil.com'], ['/alert/'], ['/alert?id=:id'], ['/a/*/b'], ['/a*'], ['/:id?'], ['/alert/" />'],
+  ['http://notes.com/alert'], ['https://notes.com'], ['https://notes.com:8443/alert'], ['notes://alert'], [7],
+])('refuses the link %j, which no phone could match', (link) => {
+  expect(() => check({ server: 'https://notes.com', links: [link as string] })).toThrow(`auwla: native.config.ts: \`links\` has ${JSON.stringify(link)}. Write a page`);
+});
+
 it('develops on the server the settings name, unless the command line names another', () => {
   const settings = check({ server: { development: 'https://try.notes.com' } });
   const options = { root: '.', clientEntry: '', commandLine: '', configArguments: [] };
@@ -127,6 +150,11 @@ it.each([
   [{ version: '1.0' }, '`version` must be three numbers'],
   [{ version: '1.0.1000' }, '`version` must be three numbers'],
   [{ server: 'api.notes.com' }, "`server` must be your server's address"],
+  [{ links: '/alert/:id' }, '`links` must be a list of your pages'],
+  [{ links: ['/alert/:id'] }, '`links` has "/alert/:id", and there is no `server`'],
+  [{ server: { development: 'https://x.y' }, links: ['/alert/:id'] }, '`links` has "/alert/:id", and there is no `server`'],
+  [{ server: 'http://notes.com', links: ['/alert/:id'] }, '`links` has "/alert/:id", and only a website with https'],
+  [{ server: 'https://notes.com:8443', links: ['/alert/:id'] }, '`links` has "/alert/:id", and only a website with https and no port'],
   [{ background: 'white' }, '`background` must be a color'],
   [{ background: { light: '#ffffff' } }, '`background` must be a color'],
   [{ edgeToEdge: 'yes' }, '`edgeToEdge` must be true or false'],

@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Java } from './java.ts';
+import { keytoolOf, type Java } from './java.ts';
 import { run } from '../commands/run-app.ts';
 
 /** The key's name inside the keystore this makes. */
@@ -82,10 +82,7 @@ export async function createKey(java: Java, id: string, name: string, folder = k
   const password = randomBytes(24).toString('base64url');
   writeFileSync(files.password, `${password}\n`, { mode: 0o600 });
 
-  const keytool = java.home === undefined
-    ? 'keytool'
-    : join(java.home, 'bin', process.platform === 'win32' ? 'keytool.exe' : 'keytool');
-  const code = await run(keytool, [
+  const code = await run(keytoolOf(java), [
     '-genkeypair',
     '-keystore', files.keystore,
     '-alias', ALIAS,

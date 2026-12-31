@@ -54,6 +54,15 @@ export interface NativeConfig {
    */
   readonly server?: string | NativeServers;
   /**
+   * The app's pages that a link of the web opens in the app, not in the browser, as your routes are written:
+   *
+   *     links: ['/alert/:id', '/invite/*']
+   *
+   * They are links to `server`. Write the whole address of one that is somewhere else: `https://yourapp.com/alert/:id`. The
+   * website has to say that the app may open them, and `auwla android --release` prints what to put there.
+   */
+  readonly links?: readonly string[];
+  /**
    * The color behind the page: what shows while the app opens, and behind the phone's status and
    * navigation bars unless the app is `edgeToEdge`. The bars' icons turn dark or light to show on
    * it. As `#rrggbb`; default `#ffffff`.
@@ -108,7 +117,7 @@ export interface NativeConfig {
     /**
      * The permissions of Android's that the app may have for its plugins, by Android's names: `['READ_CONTACTS']`. The build stops
      * at one that people are asked for and that is not here, whether a plugin or a library of one brings it. What Auwla's
-     * own APIs need goes in by itself.
+     * own APIs need goes in by itself, except for `FOREGROUND_SERVICE_LOCATION`: the place while the app is hidden.
      */
     readonly permissions?: readonly string[];
   };

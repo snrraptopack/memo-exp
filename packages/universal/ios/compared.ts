@@ -29,6 +29,7 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   FieldLetters: { notYet: '`text-transform` does nothing to what is typed' },
   HostBridgeModule: { in: 'HostBridge.swift' },
   HostCalls: { notYet: 'comes with the phone features' },
+  LinkScreen: { notYet: 'links of the web (`links` in `native.config.ts`) open the browser. It needs `applinks:` in the app\'s entitlements, `apple-app-site-association` on the website, and `openAt` in `START`' },
   MainActivity: { in: 'PageScreen.swift' },
   Mask: { in: 'Elements/Mask.h' },
   MediaCookies: { notYet: 'a picture that needs a sign-in does not load' },
@@ -91,7 +92,7 @@ export const ELEMENTS: Readonly<Record<string, Compared>> = {
 export const START: Readonly<Record<string, Compared>> = {
   apiStates: { notYet: 'comes with the phone features' },
   history: { notNeeded: 'only for `auwla android --watch`' },
-  openAt: { notYet: 'comes with the notifications: the page that a press opens' },
+  openAt: { notYet: 'comes with the notifications: the page that a press opens. Also that of a link of the web (`LinkScreen`)' },
 };
 
 /** What the page tells its host (`HostBridgeModule.java`) that `PageScreen.swift` does not take, and why. */

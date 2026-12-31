@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { NativeApi } from '../../apis/index.ts';
 import type { NativeElement } from '../../elements/index.ts';
+import { fingerprintOf, linkAdvice, linkScreen } from './app-links.ts';
 import { checkPermissions, checkPluginPermissions, onAndroid, pluginPermissions, writePlugins } from './android-plugins.ts';
 import { createKey, findKey, keyEnvironment, keysFolder, type SigningKey } from './android-key.ts';
 import { ask, canAsk } from '../commands/ask.ts';
@@ -77,10 +78,8 @@ export async function runAndroid(asked: AndroidOptions): Promise<number> {
   const options = releaseId === undefined ? onDevelopmentServer(asked, settings) : asked;
   const java = findJava();
   const sdk = await sdkOrInstall(java);
-  const release = releaseId === undefined ? undefined : {
-    id: releaseId,
-    environment: keyEnvironment(await keyOrCreate(java, releaseId, settings.name)),
-  };
+  const key = releaseId === undefined ? undefined : await keyOrCreate(java, releaseId, settings.name);
+  const release = key === undefined ? undefined : { id: releaseId!, key, environment: keyEnvironment(key) };
 
   if (options.watch === true) {
     return await watchOnPhone({ options, settings, java, sdk });
@@ -112,6 +111,7 @@ export async function runAndroid(asked: AndroidOptions): Promise<number> {
       `  For Google Play:   ${file}.aab`,
       '                     Only for uploading. A phone cannot install it.',
       '',
+      ...(settings.links.length === 0 ? [] : [linkAdvice(settings.links, release.id, fingerprintOf(java, release.key))]),
     ].join('\n'));
     return await offerRelease({ adb: join(sdk, 'platform-tools', executable('adb')), apk: `${file}-release.apk`, id: release.id, cwd: options.root });
   }
@@ -606,6 +606,8 @@ export function writeProject({ root, settings, bundle, sdk, apis = [], permissio
     writeIcon(join(main, 'res'), settings.icon);
   }
   writeApis(main, { used: apis, permissions: [...permissions.map(({ name }) => name), ...settings.androidPermissions], reasons: settings.reasons });
+  const manifest = join(main, 'AndroidManifest.xml');
+  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(/ *<!-- auwla:links.*?-->\r?\n/, () => linkScreen(settings.links)));
   writeElements(project, elements, writePlugins(project, plugins));
   if (settings.darkBackground !== settings.background) {
     writeDarkBackground(join(main, 'res'), settings.darkBackground);

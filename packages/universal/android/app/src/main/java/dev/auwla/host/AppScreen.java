@@ -231,7 +231,7 @@ final class AppScreen {
         events.send(EVENT, arguments);
     }
 
-    /** What opens the app at `path`, one of its pages, or as it is when that is empty: for a notification. */
+    /** What opens the app at `path`, one of its pages, or as it is when that is empty: for a notification, or a link of the web. */
     static Intent opening(Context context, String path) {
         // Back to the screen as it is, not a new one over it.
         return new Intent(context, MainActivity.class)

@@ -13,7 +13,7 @@ import { appName } from '../commands/run-app.ts';
 const CONFIG_FILES = ['native.config.ts', 'native.config.js', 'native.config.mjs'];
 
 /** Every setting `native.config.ts` may have, to catch a misspelled one. */
-const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'android']);
+const SETTINGS = new Set(['name', 'id', 'version', 'icon', 'server', 'links', 'background', 'edgeToEdge', 'keepData', 'leaveOut', 'plugins', 'reasons', 'android']);
 const ANDROID_SETTINGS = new Set(['versionCode', 'permissions']);
 const SERVER_SETTINGS = new Set(['development', 'release']);
 
@@ -22,6 +22,14 @@ const LARGEST_VERSION_PART = 999;
 
 /** The highest version code Google Play takes. */
 const LARGEST_VERSION_CODE = 2_100_000_000;
+
+/** A page that a link of the web opens in the app. */
+export interface AppLink {
+  /** The website's domain: `yourapp.com`. */
+  readonly host: string;
+  /** The page's path, as a route is written: `/alert/:id`, `/invite/*`. */
+  readonly path: string;
+}
 
 /** An app's native settings, checked and complete. */
 export interface NativeSettings {
@@ -39,6 +47,8 @@ export interface NativeSettings {
   readonly server: string | undefined;
   /** The deployed server to develop on. Undefined for the one started on this PC. */
   readonly developmentServer: string | undefined;
+  /** The pages that links of the web open in the app. */
+  readonly links: readonly AppLink[];
   readonly background: string;
   /** The background while the phone is set to dark: the same one unless the app gives another. */
   readonly darkBackground: string;
@@ -127,6 +137,12 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     }
   }
 
+  const server = servers.release === undefined ? undefined : serverAddress('server', servers.release, refuse);
+  const { links = [] } = config;
+  if (!Array.isArray(links)) {
+    refuse('`links` must be a list of your pages, such as ["/alert/:id"].');
+  }
+
   const apis = NATIVE_APIS.map((api) => api.name);
   for (const name of leaveOut) {
     if (!apis.includes(name)) {
@@ -166,8 +182,9 @@ export function nativeSettings(root: string, config: NativeConfig, file: string 
     version,
     versionCode,
     icon: config.icon === undefined ? undefined : iconFile(root, config.icon, refuse),
-    server: servers.release === undefined ? undefined : serverAddress('server', servers.release, refuse),
+    server,
     developmentServer: servers.development === undefined ? undefined : serverAddress('server.development', servers.development, refuse),
+    links: links.map((link) => appLink(link, server, refuse)),
     background: light.toLowerCase(),
     darkBackground: dark.toLowerCase(),
     edgeToEdge,
@@ -194,6 +211,31 @@ function serverAddress(setting: string, server: string, refuse: (message: string
     return refuse(`\`${setting}\` must be your server's address, such as "https://api.yourapp.com".`);
   }
   return server.replace(/\/+$/, '');
+}
+
+/** A page of `links`: a path on the app's server, or a whole address. */
+function appLink(link: unknown, server: string | undefined, refuse: (message: string) => never): AppLink {
+  const wrong = () => refuse(`\`links\` has ${JSON.stringify(link)}. Write a page as your routes are written, "/alert/:id" or "/invite/*", or its whole address, "https://yourapp.com/alert/:id".`);
+  if (typeof link !== 'string') {
+    return wrong();
+  }
+  const [, origin, path] = /^(https:\/\/[\w.-]+)?(\/.*)$/.exec(link) ?? wrong();
+  // Each part a name or a parameter, and `*` only at the end: all that Android and an iPhone can match, too.
+  if (!/^\/(?:(?::\w+|[\w.~%-]+)(?:\/(?=.)|$))*(?:\*$|$)/.test(path!)) {
+    return wrong();
+  }
+  if (origin !== undefined) {
+    return { host: new URL(origin).host, path: path! };
+  }
+  if (server === undefined) {
+    return refuse(`\`links\` has "${link}", and there is no \`server\` to say which website that is on. Add it, or write the whole address: "https://yourapp.com${link}".`);
+  }
+  // The phone asks the website at its usual address whether the app may open its links, so one with a port has no answer.
+  const { protocol, port, host } = new URL(server);
+  if (protocol !== 'https:' || port !== '') {
+    return refuse(`\`links\` has "${link}", and only a website with https and no port can have links that open an app. \`server\` is ${server}.`);
+  }
+  return { host, path: path! };
 }
 
 /** The icon's file, once it is a PNG a phone can show. */

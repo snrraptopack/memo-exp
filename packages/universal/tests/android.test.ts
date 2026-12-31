@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createKey, findKey, keyEnvironment } from '../src/android/android-key.ts';
+import { fingerprintOf, linkAdvice } from '../src/android/app-links.ts';
 import { neededPermissions } from '../src/build/native-apis.ts';
 import { applicationId, checkRelease, connectedPhones, openCommands, toolsURL, writeProject } from '../src/android/android.ts';
 import type { NativeConfig } from '../src/config.ts';
@@ -235,6 +236,37 @@ it('has the reasons an app gives for what it asks the person, in any language', 
   expect(java).toContain('            case "location":\n                return "Pour voir les v\\u00e9los \\"pr\\u00e8s\\" de toi.";');
 });
 
+it('opens the app for the links it names, each website apart', () => {
+  const root = projectFolder();
+  writeFileSync(join(root, 'app.bundle'), '');
+  const manifestWith = (config: NativeConfig) => {
+    const project = writeProject({ root, settings: settingsOf(config, root), bundle: join(root, 'app.bundle'), sdk: '/sdk' });
+    return readFileSync(join(project, 'app/src/main/AndroidManifest.xml'), 'utf8');
+  };
+
+  const manifest = manifestWith({ server: 'https://notes.com', links: ['/alert/:id', '/about', 'https://ama.org/invite/*'] });
+  const filters = [...manifest.matchAll(/<intent-filter android:autoVerify="true">([\s\S]*?)<\/intent-filter>/g)]
+    .map((match) => [...match[1]!.matchAll(/<data (.*?) \/>/g)].map((data) => data[1]));
+  // Android mixes what is in one filter, so the paths of two websites in one would each open the app on both.
+  expect(filters).toEqual([
+    ['android:scheme="https" android:host="notes.com"', 'android:pathPattern="/alert/..*"', 'android:path="/about"'],
+    ['android:scheme="https" android:host="ama.org"', 'android:pathPattern="/invite/.*"'],
+  ]);
+  // They come in at a screen of their own, in no task of the app's. On the app's screen each would open a second app over the first.
+  const [main, links] = [...manifest.matchAll(/<activity[\s\S]*?<\/activity>/g)].map(([activity]) => activity);
+  expect(main).toContain('android:name=".MainActivity"');
+  expect(main).not.toContain('autoVerify');
+  expect(links).toContain('android:name=".LinkScreen"');
+  expect(links).toContain('android:taskAffinity=""');
+
+  // The website's address alone, which has no path at all.
+  expect(manifestWith({ server: 'https://notes.com', links: ['/'] })).toContain('<data android:path="/" />\n                <data android:path="" />');
+
+  const none = manifestWith({ server: 'https://notes.com' });
+  expect(none).not.toContain('LinkScreen');
+  expect(none).not.toContain('auwla:links');
+});
+
 // ---- A release -------------------------------------------------------------------------------
 
 /** The variables that name a key, as they were. */
@@ -300,6 +332,17 @@ it.skipIf(java === undefined)('makes a key once, and signs with it from then on'
   const listed = Bun.spawnSync(['keytool', '-list', '-v', '-keystore', key.keystore, '-storepass', key.password]);
   expect(listed.stdout.toString()).toContain('Alias name: release');
   expect(listed.stdout.toString()).toContain('CN="Ama, Notes & Co"');
+
+  // The website names the key by its fingerprint, and a release prints the file to put there.
+  const fingerprint = /SHA256: ([\dA-F:]{95})/.exec(listed.stdout.toString())![1]!;
+  expect(fingerprintOf(java!, key)).toBe(fingerprint);
+  expect(() => fingerprintOf(java!, { ...key, password: 'wrong' })).toThrow(`auwla: the key in ${key.keystore} could not be read`);
+  const advice = linkAdvice([{ host: 'notes.com', path: '/' }, { host: 'notes.com', path: '/alert/:id' }], 'com.ama.notes', fingerprint);
+  expect(advice).toContain('Links to notes.com open the app once');
+  expect(JSON.parse(advice.slice(advice.indexOf('['), advice.lastIndexOf(']') + 1))).toEqual([{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.ama.notes', sha256_cert_fingerprints: [fingerprint] },
+  }]);
 
   await expect(createKey(java!, 'com.ama.notes', 'Notes', keys)).rejects.toThrow('already has a key');
 }, 30_000);
