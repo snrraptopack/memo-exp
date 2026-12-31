@@ -4,6 +4,7 @@
  */
 import { isDestroyed, onMessage, sendMessage as sendToBackground } from '@lynx-js/lynx-runtime/mts';
 import { installNetworkPlatform } from '../web-platform/network';
+import { onceStill } from './arrivals';
 import {
   NETWORK_ABORT,
   NETWORK_REQUEST,
@@ -59,7 +60,7 @@ function backgroundChannel(): NetworkChannel {
       sendMessage<NetworkAbort>(NETWORK_ABORT, { id });
     },
     onResponse(receive) {
-      return onMessage<NetworkResponsePart>(NETWORK_RESPONSE, (part) => {
+      return onMessage<NetworkResponsePart>(NETWORK_RESPONSE, (part) => onceStill(() => {
         const request = open.get(part.id);
         if (request !== undefined) {
           watcher?.(request, part);
@@ -68,7 +69,7 @@ function backgroundChannel(): NetworkChannel {
           }
         }
         receive(part);
-      });
+      }));
     },
   };
 }
@@ -94,7 +95,7 @@ function backgroundSockets(): SocketChannel {
       sendMessage<SocketClose>(SOCKET_CLOSE, request);
     },
     onEvent(receive) {
-      return onMessage<SocketEvent>(SOCKET_EVENT, receive);
+      return onMessage<SocketEvent>(SOCKET_EVENT, (event) => onceStill(() => receive(event)));
     },
   };
 }

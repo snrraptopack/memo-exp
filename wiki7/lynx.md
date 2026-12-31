@@ -1562,7 +1562,10 @@ its second window), and makes it the active one. The app's compiled route table 
   then shared the screen, half each. The motion's time runs from the first frame the new page is drawn in. A long page takes
   longer to build and lay out than the whole motion lasts, and counted from the press it was over before anyone saw it. Work
   that can wait, such as the rest of a long list or asking the server again, waits until the page stands still
-  ([still.ts](../packages/universal/lynx/pages/still.ts)). Lists are put back where they were left by
+  ([still.ts](../packages/universal/lynx/pages/still.ts)). So does what comes from the network, 600 ms at most
+  ([arrivals.ts](../packages/universal/lynx/network/arrivals.ts)): the answer a page asks for as it opens comes in the middle of
+  its slide. On a Nokia G21 a chat of 20 short messages stood still for 185 ms half way and for 139 ms more a moment later, and
+  now slides through (2026-12-31). Lists are put back where they were left by
   the page's entry in the history ([scroll-memory.ts](../packages/universal/lynx/pages/scroll-memory.ts)).
   A link in a `<nav>` moves nothing (`switchAtOnce`): tabs are pages beside one another.
 - **What an app says of that itself.** The page has `document.startViewTransition`, so `<Transition>` and `createTransition()` work as in a

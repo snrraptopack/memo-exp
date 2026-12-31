@@ -28,6 +28,11 @@ function runWaiting(): void {
   }
 }
 
+/** Whether one is moving now. */
+export function isPageMoving(): boolean {
+  return moving;
+}
+
 /** Run `call` once no page is moving: now, if none is. */
 export function whenStill(call: () => void): void {
   if (moving) {
