@@ -71,6 +71,7 @@
     "examples/_dabi",
     "examples/_kasa",
     "examples/_plaza",
+    "examples/_device",
     "examples/_ride",
     "examples/_storefront",
     "examples/_stores"

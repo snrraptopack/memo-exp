@@ -1,5 +1,6 @@
 import Lynx
 import UIKit
+import UserNotifications
 
 /** The app. It starts Lynx once, before any screen is made. */
 @main
@@ -35,7 +36,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = PageScreen()
+        window.rootViewController = PageScreen(opened: options.notificationResponse?.notification)
         window.makeKeyAndVisible()
         self.window = window
     }

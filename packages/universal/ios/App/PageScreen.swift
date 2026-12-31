@@ -1,5 +1,6 @@
 import Lynx
 import UIKit
+import UserNotifications
 
 /**
  * The screen the page runs in. It is to the page what `MainActivity.java` is on Android: it gives the page its start data
@@ -14,6 +15,10 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
     private let keyboard = Keyboard()
     private lazy var network = PageNetwork(cookies: cookies) { [weak self] in self?.tell($0, $1) }
     private lazy var sockets = PageSockets(cookies: cookies) { [weak self] in self?.tell($0, $1) }
+
+    /** The iPhone's own features, for the page (`apis/`). */
+    private let screen: AppScreen
+    private let calls: HostCalls
 
     /** The page, once the screen has its size. */
     private var page: LynxView?
@@ -34,6 +39,30 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
      * How many requests the page was sent. Each carries its number, so two alike are two changes of the page's data.
      */
     private var requests = 0
+
+    /** `opened` is the notification whose press started the app, if one did. */
+    init(opened: UNNotification?) {
+        // Both are made before the screen is there to be told by.
+        let way = Way()
+        screen = AppScreen(openedBy: opened) { way.tell($0, $1) }
+        calls = HostCalls(screen: screen) { way.tell($0, $1) }
+        super.init(nibName: nil, bundle: nil)
+        screen.controller = self
+        way.to = self
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Auwla: the screen is made in code.")
+    }
+
+    /** From what the screen is made of to the page. */
+    private final class Way {
+        weak var to: PageScreen?
+
+        func tell(_ event: String, _ values: [String: Any]) {
+            to?.tell(event, values)
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -127,7 +156,9 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
             // This app makes the page's requests and opens its sockets.
             "network": "host",
             "sockets": "host",
-            "apis": [String](),
+            "apis": calls.names,
+            "apiStates": calls.states,
+            "openAt": screen.openedBy?.request.content.userInfo[AppScreen.openAt] as? String ?? "",
             "device": device.state,
             "pageMotion": true,
             "safeArea": inPagePixels(safeArea),
@@ -205,6 +236,9 @@ final class PageScreen: UIViewController, LynxViewLifecycle {
 
         case "socket-close":
             sockets.close(message)
+
+        case "host-call":
+            calls.call(message)
 
         case "theme-color":
             themeColor = message["color"] as? String

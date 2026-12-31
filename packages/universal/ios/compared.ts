@@ -4,7 +4,7 @@
  *
  * `tests/iphone.test.ts` holds it against the two apps' files, so something new on Android has to be written here, too:
  *
- * - `{ in: 'Device.swift' }`: the file under `App/` that does it.
+ * - `{ in: 'Device.swift' }`: the file under `App/` that does it, or for a phone feature, in its own `apis/<name>/ios/`.
  * - `{ notYet: '…' }`: missing, and what a person notices of that.
  * - `{ notNeeded: '…' }`: the iPhone, or Lynx on it, does it already, or it is only about Android.
  *
@@ -15,7 +15,7 @@ export type Compared = { readonly in: string } | { readonly notYet: string } | {
 /** The classes of the Android app (`android/app/src/main/java/`), by name. */
 export const CLASSES: Readonly<Record<string, Compared>> = {
   AppFonts: { notYet: 'fonts are inside the bundle, and a font of its own by weight is not seen yet' },
-  AppScreen: { notYet: 'comes with the phone features' },
+  AppScreen: { in: 'AppScreen.swift' },
   AuwlaApplication: { in: 'AppDelegate.swift' },
   BarIcons: { in: 'PageScreen.swift' },
   BoxBehaviors: { in: 'Elements/Elements.m' },
@@ -28,13 +28,13 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
   FieldKeyboard: { in: 'Elements/Fields.m' },
   FieldLetters: { notYet: '`text-transform` does nothing to what is typed' },
   HostBridgeModule: { in: 'HostBridge.swift' },
-  HostCalls: { notYet: 'comes with the phone features' },
+  HostCalls: { in: 'NativeApi.swift' },
   LinkScreen: { notYet: 'links of the web (`links` in `native.config.ts`) open the browser. It needs `applinks:` in the app\'s entitlements, `apple-app-site-association` on the website, and `openAt` in `START`' },
   MainActivity: { in: 'PageScreen.swift' },
   Mask: { in: 'Elements/Mask.h' },
   MediaCookies: { notYet: 'a picture that needs a sign-in does not load' },
-  NativeApi: { notYet: 'comes with the phone features' },
-  NativeApis: { notYet: 'comes with the phone features' },
+  NativeApi: { in: 'NativeApi.swift' },
+  NativeApis: { in: 'NativeApis.swift' },
   NativeElements: { notYet: 'an app has every element the iPhone has, used or not' },
   PageHost: { in: 'PageScreen.swift' },
   PageNetwork: { in: 'Network/PageNetwork.swift' },
@@ -57,24 +57,24 @@ export const CLASSES: Readonly<Record<string, Compared>> = {
 
 /** The phone features with a class for Android (`apis/<name>/android/`), by name. */
 export const FEATURES: Readonly<Record<string, Compared>> = {
-  battery: { notYet: 'comes with the phone features: `UIDevice.batteryLevel`' },
-  clipboard: { notYet: 'comes with the phone features' },
-  contacts: { notYet: 'comes with the phone features: `CNContactPickerViewController`, which needs no permission either' },
+  battery: { in: 'BatteryApi.swift' },
+  clipboard: { in: 'ClipboardApi.swift' },
+  contacts: { in: 'ContactsApi.swift' },
   download: { notYet: 'comes with the phone features' },
   files: { notYet: 'comes with the phone features' },
-  locales: { notYet: 'comes with the phone features' },
-  location: { notYet: 'comes with the phone features' },
+  locales: { in: 'LocalesApi.swift' },
+  location: { in: 'LocationApi.swift' },
   'location-hidden': { notYet: 'comes with `location`: `allowsBackgroundLocationUpdates`, and `location` under `UIBackgroundModes` in the app\'s `Info.plist`. The iPhone shows its own sign for it, not the app\'s text' },
-  notification: { notYet: 'comes with the phone features' },
-  permissions: { notYet: 'comes with the phone features' },
+  notification: { in: 'NotificationApi.swift' },
+  permissions: { in: 'PermissionsApi.swift' },
   pictures: { notYet: 'comes with the phone features' },
   plugins: { notYet: 'an app\'s own native code: `isHere` is false for each. It needs `HostCalls` first, then `ios/Torch.swift` beside `android/Torch.java`, and a line for what Apple wants in the app\'s `Info.plist`' },
   push: { notYet: 'comes with the notifications: Apple brings an app\'s messages only from a server with a key of the app\'s Apple account (APNs), so `sendPush` has to learn that way too' },
-  random: { notYet: 'comes with the phone features' },
-  share: { notYet: 'comes with the phone features' },
-  unlock: { notYet: 'comes with the phone features' },
-  vibrate: { notYet: 'comes with the phone features' },
-  wakelock: { notYet: 'comes with the phone features: `UIApplication.isIdleTimerDisabled`' },
+  random: { in: 'RandomApi.swift' },
+  share: { in: 'ShareApi.swift' },
+  unlock: { in: 'UnlockApi.swift' },
+  vibrate: { in: 'VibrateApi.swift' },
+  wakelock: { in: 'WakelockApi.swift' },
 };
 
 /** The elements with a class for Android (`elements/<name>/android/`), by name. */
@@ -91,12 +91,9 @@ export const ELEMENTS: Readonly<Record<string, Compared>> = {
 
 /** What the page is given as it starts (`StartData` in `lynx/page.ts`) by Android and not by `PageScreen.swift`, and why. */
 export const START: Readonly<Record<string, Compared>> = {
-  apiStates: { notYet: 'comes with the phone features' },
   history: { notNeeded: 'only for `auwla android --watch`' },
-  openAt: { notYet: 'comes with the notifications: the page that a press opens. Also that of a link of the web (`LinkScreen`)' },
 };
 
 /** What the page tells its host (`HostBridgeModule.java`) that `PageScreen.swift` does not take, and why. */
 export const MESSAGES: Readonly<Record<string, Compared>> = {
-  'host-call': { notYet: 'comes with the phone features' },
 };

@@ -18,13 +18,14 @@ on:
       - '!packages/universal/tests/**'
       - examples/_ride/**
       - examples/_dabi/**
+      - examples/_device/**
       - examples/_kasa/**
       - .github/workflows/ios.yml
   workflow_dispatch:
     inputs:
       apps:
         description: The apps of `examples/` to open. Each has its steps in `packages/universal/ios/steps/`
-        default: _ride _dabi _kasa
+        default: _ride _dabi _device _kasa
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ defaults:
     shell: bash
 
 env:
-  APPS: ${{ inputs.apps || '_ride _dabi _kasa' }}
+  APPS: ${{ inputs.apps || '_ride _dabi _device _kasa' }}
   # Where an app with a server has it, on the Mac. The simulator reaches the Mac's own addresses.
   SERVER: http://127.0.0.1:5199
 
@@ -97,6 +98,8 @@ jobs:
           echo "PHONE=$PHONE" >> "$GITHUB_ENV"
           echo "LYNX=$(sed -n 's/ *exactVersion: *//p' project.yml)" >> "$GITHUB_ENV"
           xcrun simctl boot "$PHONE"
+          # In Accra, for an app that asks.
+          xcrun simctl location "$PHONE" set 5.6037,-0.1870 || true
           mkdir -p build/pictures
 
       - uses: actions/setup-node@v5
@@ -127,7 +130,7 @@ jobs:
           path: |
             packages/universal/ios/build/Build/Products/*.xctestrun
             packages/universal/ios/build/Build/Products/Debug-iphonesimulator/*.app
-          key: ios-apps-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
+          key: ios-apps-${{ hashFiles('packages/universal/ios/App/**', 'packages/universal/apis/*/ios/**', 'packages/universal/apis/locales/locale-data.js', 'packages/universal/ios/Look/**', 'packages/universal/ios/project.yml') }}
 
       # Lynx is over a gigabyte to fetch. Only another version of it is fetched anew.
       - uses: actions/cache/restore@v4

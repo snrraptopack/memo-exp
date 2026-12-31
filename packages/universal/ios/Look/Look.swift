@@ -7,6 +7,8 @@ import XCTest
  *     picture 1-opened              keep a picture of the screen
  *     tap 0.5 0.9                   touch a place, as parts of the screen's width and height
  *     tap "Create an account"       touch the first thing with these words, once it is there
+ *     phone "Allow"                 touch the first thing with these words outside the app: in a question of the iPhone's, or a
+ *                                   notification
  *     tap field 2                   touch the second field for text on the screen
  *     type Ama Mensah               type into the field that has the focus
  *     keys thank you                the same by the keyboard's own keys, which are slower. For a `<textarea>`: this tool
@@ -21,6 +23,9 @@ import XCTest
  */
 final class Look: XCTestCase {
     private let app = XCUIApplication()
+
+    /** What is around the app: the iPhone's own questions, and its notifications. */
+    private let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     /** How long something may take to come onto the screen, in seconds. */
     private let patience: TimeInterval = 15
@@ -62,6 +67,14 @@ final class Look: XCTestCase {
             _ = find(words(rest))
         case "gone":
             waitUntilGone(words(rest))
+        case "phone":
+            let thing = phone.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words(rest))).firstMatch
+            let some = phone.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words(rest))).firstMatch
+            guard thing.waitForExistence(timeout: patience) || some.exists else {
+                keepPicture("without")
+                return XCTFail("The iPhone shows no \(rest).")
+            }
+            middle(of: thing.exists ? thing : some).tap()
         case "tap" where rest.hasPrefix("\""):
             find(words(rest)).map(middle)?.tap()
         case "tap" where rest.hasPrefix("field ") && numbers.count == 1:

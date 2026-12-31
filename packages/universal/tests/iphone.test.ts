@@ -23,9 +23,9 @@ function startsWith(path: string, name: RegExp): string[] {
   return [...body.matchAll(name)].map(([, found]) => found!);
 }
 
-/** The files that the list names and the iPhone app does not have. */
-function lost(list: Readonly<Record<string, Compared>>): string[] {
-  return Object.values(list).flatMap((entry) => ('in' in entry && !existsSync(join(APP, entry.in)) ? [entry.in] : []));
+/** The files that the list names and that are not there. */
+function lost(list: Readonly<Record<string, Compared>>, folderOf = (_name: string) => APP): string[] {
+  return Object.entries(list).flatMap(([name, entry]) => ('in' in entry && !existsSync(join(folderOf(name), entry.in)) ? [entry.in] : []));
 }
 
 describe('the iPhone app beside the Android app', () => {
@@ -46,7 +46,15 @@ describe('the iPhone app beside the Android app', () => {
     const names = readdirSync(all).filter((name) => existsSync(join(all, name, 'android')));
 
     expect(Object.keys(list).sort()).toEqual(names.sort());
-    expect(lost(list)).toEqual([]);
+    expect(lost(list, (name) => (folder === 'apis' ? join(all, name, 'ios') : APP))).toEqual([]);
+  });
+
+  test('each phone feature that the iPhone has is among those its app is made with', () => {
+    const made = readFileSync(join(APP, 'NativeApis.swift'), 'utf8').matchAll(/"([\w-]+)": (\w+)\.self/g);
+
+    expect(Object.fromEntries([...made].map(([, name, type]) => [name!, `${type}.swift`]))).toEqual(
+      Object.fromEntries(Object.entries(FEATURES).flatMap(([name, entry]) => ('in' in entry ? [[name, entry.in]] : []))),
+    );
   });
 
   test('a page starts with the same on both, or it says why not', () => {

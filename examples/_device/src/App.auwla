@@ -1,0 +1,130 @@
+import { canUnlock } from '@auwla/universal/unlock';
+import { route } from '@auwla/router';
+
+/** What a row asks the phone for, and says of it. */
+interface Ask {
+  readonly name: string;
+  readonly ask: () => Promise<string>;
+}
+
+const DAY = new Date(2026, 9, 4, 17, 38);
+
+const nav = navigator as Navigator & {
+  readonly contacts: { select(properties: string[]): Promise<{ name?: string[]; tel?: string[] }[]> };
+  readonly getBattery: () => Promise<{ readonly level: number; readonly charging: boolean }>;
+};
+
+const place = () => new Promise<GeolocationPosition>((found, failed) => {
+  nav.geolocation.getCurrentPosition(found, failed, { enableHighAccuracy: true, timeout: 20_000 });
+});
+
+const stateOf = async (name: PermissionName) => (await nav.permissions.query({ name })).state;
+
+const ASKS: readonly Ask[] = [
+  { name: 'Dates', ask: async () => DAY.toLocaleDateString(undefined, { dateStyle: 'full' }) },
+  { name: 'Numbers', ask: async () => `${(1234567.891).toLocaleString()} and ${(12.5).toLocaleString(undefined, { style: 'currency', currency: 'EUR' })}` },
+  { name: 'Words', ask: async () => `${new Intl.RelativeTimeFormat().format(3, 'day')}, ${new Intl.PluralRules().select(1)}` },
+  { name: 'Random', ask: async () => (crypto.randomUUID() === crypto.randomUUID() ? 'twice the same' : `${crypto.randomUUID().length} letters`) },
+  {
+    name: 'Clipboard',
+    ask: async () => {
+      await nav.clipboard.writeText('Good morning, Ama');
+      return `copied ${await nav.clipboard.readText()}`;
+    },
+  },
+  {
+    name: 'Battery',
+    ask: async () => {
+      const { level, charging } = await nav.getBattery();
+      return `${Math.round(level * 100)}% ${charging ? 'and charging' : 'left'}`;
+    },
+  },
+  { name: 'Buzz', ask: async () => (nav.vibrate([200, 100, 200]) ? 'buzzed' : 'no buzz') },
+  { name: 'Stay on', ask: async () => ((await nav.wakeLock.request('screen')).released ? 'it may go dark' : 'the screen stays on') },
+  { name: 'Lock', ask: async () => (await canUnlock() ? 'has a lock' : 'has no lock') },
+  {
+    name: 'Place',
+    ask: async () => {
+      const before = await stateOf('geolocation');
+      const { coords } = await place();
+      return `${coords.latitude.toFixed(2)} ${coords.longitude.toFixed(2)}, ${before} before, ${await stateOf('geolocation')} now`;
+    },
+  },
+  {
+    name: 'News',
+    ask: async () => {
+      const said = await Notification.requestPermission();
+      new Notification('Dinner is ready', { body: 'Ama made waakye', tag: 'dinner', navigate: '/news/dinner' });
+      return `${said} to show it`;
+    },
+  },
+  {
+    name: 'Someone',
+    ask: async () => {
+      const [chosen] = await nav.contacts.select(['name', 'tel']);
+      return chosen === undefined ? 'nobody' : `${chosen.name?.[0]} at ${chosen.tel?.[0]}`;
+    },
+  },
+  {
+    name: 'Share',
+    ask: async () => {
+      await nav.share({ title: 'Auwla', text: 'Look at this', url: 'https://example.com/' });
+      return 'shared';
+    },
+  },
+];
+
+export function App() {
+  return (
+    <main class="page">
+      <AsksPage route="/" />
+      <NewsPage route="/news/:id" />
+    </main>
+  );
+}
+
+function AsksPage() {
+  const said: Record<string, string> = {};
+
+  async function press({ name, ask }: Ask) {
+    said[name] = '…';
+    try {
+      said[name] = await ask();
+    } catch (error) {
+      const { name: kind, message } = error as Error;
+      said[name] = `${kind ?? 'Error'}: ${message}`;
+    }
+  }
+
+  return (
+    <div class="list">
+      <h1>"What can this phone do?"</h1>
+      for (const one of ASKS) {
+        <button key={one.name} class="row" onClick={() => press(one)}>
+          <strong class="name">one.name</strong>
+          <span class="said">said[one.name] ?? 'Press'</span>
+        </button>
+      }
+    </div>
+  );
+}
+
+function NewsPage() {
+  return (
+    <div class="list">
+      <h1>`Opened by ${route.params.id}`</h1>
+      <a class="row" href="/">"Back"</a>
+    </div>
+  );
+}
+
+<style global>
+  * { box-sizing: border-box; }
+  body { margin: 0px; font-family: system-ui, sans-serif; background-color: #f7f7f4; color: #17181c; }
+  .page { height: 100vh; overflow-y: auto; }
+  .list { display: flex; flex-direction: column; padding: 8px 16px 24px 16px; }
+  h1 { margin: 8px 0px; font-size: 22px; line-height: 28px; }
+  .row { display: flex; flex-direction: row; align-items: center; min-height: 48px; padding: 0px 12px; margin-bottom: 4px; border: none; border-radius: 10px; background-color: #ffffff; color: #17181c; text-decoration: none; }
+  .name { width: 92px; font-size: 14px; text-align: left; }
+  .said { flex: 1; min-width: 0px; font-size: 13px; line-height: 17px; text-align: left; color: #5c5f66; }
+</style>

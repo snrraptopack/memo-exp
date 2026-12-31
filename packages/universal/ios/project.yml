@@ -18,6 +18,12 @@ targets:
     platform: iOS
     sources:
       - App
+      # The iPhone's side of each native API, beside Android's (`App/NativeApis.swift`).
+      - path: ../apis
+        includes: ["*/ios/*.swift"]
+      # What reads the person's languages there runs this.
+      - path: ../apis/locales/locale-data.js
+        buildPhase: resources
       # The app's page and settings (`bundle.ts`).
       - path: Page
         type: folder
@@ -43,6 +49,9 @@ targets:
         CFBundleDisplayName: Auwla
         # Without it the app gets a small screen with black above and below.
         UILaunchScreen: {}
+        # Why the app asks, which the iPhone shows the person with its question.
+        NSLocationWhenInUseUsageDescription: To show what is near you.
+        NSFaceIDUsageDescription: To see that it is you.
         # HTTPS only, except with a server on the Mac being developed on.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

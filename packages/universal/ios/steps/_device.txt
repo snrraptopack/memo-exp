@@ -1,0 +1,45 @@
+# What the page asks the iPhone for (`examples/_device`), row by row. The simulator speaks American English, and has no lock and no battery.
+wait 5
+picture 1-opened
+tap "Dates"
+see "Sunday, October 4, 2026"
+tap "Numbers"
+see "1,234,567.891 and €12.50"
+tap "Words"
+see "in 3 days, one"
+tap "Random"
+see "36 letters"
+tap "Clipboard"
+see "copied Good morning, Ama"
+tap "Battery"
+see "100% and charging"
+tap "Buzz"
+see "buzzed"
+tap "Stay on"
+see "the screen stays on"
+tap "Lock"
+see "has no lock"
+picture 2-asked
+
+# The iPhone's own questions, which the person answers.
+tap "Place"
+phone "Allow While Using App"
+see "5.60 -0.19, prompt before, granted now"
+tap "News"
+phone "Allow"
+see "granted to show it"
+picture 3-allowed
+phone "Dinner is ready"
+see "Opened by dinner"
+picture 4-news
+tap "Back"
+
+# Its own list of people, and its sheet to share with.
+tap "Someone"
+wait 3
+picture 5-people
+tap "Anna Haro"
+see "Anna Haro at"
+tap "Share"
+wait 4
+picture 6-share
