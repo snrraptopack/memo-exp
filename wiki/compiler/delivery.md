@@ -14,6 +14,7 @@ over: its nodes stay.
 | `html-shape.ts` | Whether an HTML parser would make the same tree of the text |
 | `core/parse/module-function.ts` | A module as the body of a function, to run it at once |
 | `runtime/src/adoption.ts` | Lets the first render take the nodes that are there |
+| `runtime/src/place-nodes.ts` | Puts nodes in the page, and leaves those that are in their place |
 | `packages/server/src/creation-numbers.ts` | Writes the numbers in the HTML |
 | `packages/server/src/stream-regions.ts` | Which parts of a page to send again as its data arrives |
 | `packages/server/src/submit-guard.ts` | Forms that wait for their script |
@@ -47,10 +48,18 @@ The browser's program makes its nodes in the same order as the server's did. So 
    browser gives it at once.
 2. **Write them.** The server puts `<!--[N-->` before node N, and `<!--[N/-->` for one that HTML can't hold, such as an empty
    text. A page sent whole has a shorter form ([server-html.md](server-html.md#the-numbers-in-the-html)).
-3. **Collect them.** Before the program runs, each numbered node is taken out and kept. A `<tbody>` that the parser added
-   is taken away; one that the program made is marked `<!--[N^-->`.
+3. **Collect them.** Before the program runs, each numbered node is found and kept. It stays where it is in the page, so
+   nothing is laid out or painted again. A `<tbody>` that the parser added is taken away; one that the program made is
+   marked `<!--[N^-->`.
 4. **Run an ordinary first render.** Where it would make node N, it takes the one that is there, if it fits: texts and
    attributes are set to the template's, and what is extra goes. Then the program writes its values as ever.
+
+Compiled code walks a template by `firstChild` and `nextSibling`, and content of another number may stand between two of its
+nodes. Until the next node is made, `nextSibling` of a template node passes over such content (`linkTo`, `adoption.ts`).
+What puts nodes in the page (`place-nodes.ts`) leaves those that are already in their place.
+
+What an `innerHTML` property wrote is compared as HTML and stays when it is the same (`setInnerHtml`,
+`runtime/src/adoption-bridge.ts`), so an article is not parsed twice. Content that no property asks for goes at the end.
 
 So the page is always what the browser would have made. Where the two differ, a node is made new and one of the server's is
 dropped. There is no other way back. `onHydrateError` hears of it once: `'region'` for a node that didn't fit, `'root'` when

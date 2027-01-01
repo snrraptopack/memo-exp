@@ -544,6 +544,55 @@ it('reports server nodes it could not use, and nothing for a page that agrees', 
   }
 });
 
+it('leaves the content an innerHTML property wrote on the server, and writes it where it differs', async () => {
+  const { App } = await load('inner-html-kept', `
+    export function App() {
+      let markup = '<details><summary>More</summary>Text</details>';
+      const spread = { innerHTML: '<i>spread</i>' };
+      return <main>
+        <div id="same" innerHTML={markup} />
+        <div id="spread" {...spread} />
+        <div id="other" innerHTML={'<b>ours</b>'} />
+        <div id="empty" />
+        <button onClick={() => { markup = '<em>new</em>'; }}>change</button>
+      </main>;
+    }
+  `);
+  let details: HTMLDetailsElement | null = null;
+  let italic: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    details = parsed.querySelector('details');
+    italic = parsed.querySelector('i');
+    // Something else changed these before the program loaded.
+    parsed.querySelector('#empty')!.innerHTML = '<b>theirs</b> too';
+    parsed.querySelector('#other')!.innerHTML = '<b>theirs</b>';
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('details')).toBe(details);
+  expect(host.querySelector('#spread i')).toBe(italic);
+  expect(host.querySelector('#other')!.innerHTML).toBe('<b>ours</b>');
+  expect(host.querySelector('#empty')!.childNodes.length).toBe(0);
+  host.querySelector('button')!.click();
+  expect(host.querySelector('#same')!.innerHTML).toBe('<em>new</em>');
+});
+
+it('knows the quotes and signs that Markdown renderers escape in an innerHTML', async () => {
+  const article = '<p title="a &quot;b&quot;">say &quot;hi&quot;, it&#39;s &#x3C;b> &#x26; &lt;i&gt;</p><pre><code>let a = &quot;1&quot;;</code></pre>';
+  const { App } = await load('inner-html-escaped', `
+    export function App() {
+      const html = ${JSON.stringify(article)};
+      return <main><article innerHTML={html} /></main>;
+    }
+  `);
+  let paragraph: Element | null = null;
+  const { host, errors } = adopt(App, (parsed) => {
+    paragraph = parsed.querySelector('p');
+  });
+  expect(errors).toEqual([]);
+  expect(host.querySelector('p') === paragraph).toBe(true);
+  expect(paragraph!.textContent).toBe('say "hi", it\'s <b> & <i>');
+});
+
 // The elements `innerHTML` wrote on the server are no creation's, and are not a mismatch.
 it('reports nothing for what an innerHTML property wrote', async () => {
   const { App } = await load('inner-html', `
@@ -689,4 +738,54 @@ it('adopts a server-rendered recursive leaf tree component in both text and view
     mounted = undefined;
     host.remove();
   }
+});
+
+it('leaves content between a header and a footer where it is: a component, a branch, rows and a second slot', async () => {
+  const { App } = await load('middle-in-place', `
+    function Page({ children }) { return <section>{children}<p>end</p></section>; }
+    export function App() {
+      let n = 1;
+      let open = true;
+      let rows = ['a', 'b'];
+      return <div class="site">
+        <header>top</header>
+        {open ? <em>{n}</em> : null}{n > 5 ? <s>many</s> : null}
+        <Page><h1>Title {n}</h1></Page>
+        <ul><li>first</li>{rows.map((row) => <li key={row}>{row}</li>)}<li>last</li></ul>
+        <footer>
+          <button id="more" onClick={() => { n++; }}>+</button>
+          <button id="close" onClick={() => { open = false; rows = ['b', 'c']; }}>x</button>
+        </footer>
+      </div>;
+    }
+  `);
+  const moved: string[] = [];
+  const { removeChild, insertBefore, appendChild } = Node.prototype;
+  const note = (node: Node) => {
+    if (node.nodeType === 1 && node.isConnected) moved.push((node as Element).localName);
+  };
+  let result: ReturnType<typeof adopt>;
+  let before: Element[] = [];
+  try {
+    result = adopt(App, (parsed) => {
+      before = [...parsed.querySelectorAll('*')];
+      Node.prototype.removeChild = function (child) { note(child); return removeChild.call(this, child) as never; };
+      Node.prototype.insertBefore = function (child, next) { note(child); return insertBefore.call(this, child, next) as never; };
+      Node.prototype.appendChild = function (child) { note(child); return appendChild.call(this, child) as never; };
+    });
+  } finally {
+    Object.assign(Node.prototype, { removeChild, insertBefore, appendChild });
+  }
+  const { host, errors } = result;
+  expect(errors).toEqual([]);
+  expect(moved).toEqual([]);
+  const after = [...host.querySelectorAll('*')];
+  expect(after.length === before.length && after.every((node, index) => node === before[index])).toBe(true);
+  expect(host.querySelector('.site')!.textContent).toBe('top1Title 1endfirstablast+x');
+
+  // Every part is live, and goes where it belongs.
+  for (let count = 0; count < 5; count++) host.querySelector<HTMLElement>('#more')!.click();
+  expect(host.querySelector('.site')!.textContent).toBe('top6manyTitle 6endfirstablast+x');
+  host.querySelector<HTMLElement>('#close')!.click();
+  expect(host.querySelector('.site')!.textContent).toBe('topmanyTitle 6endfirstbclast+x');
 });

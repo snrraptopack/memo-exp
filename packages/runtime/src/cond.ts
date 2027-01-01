@@ -15,6 +15,7 @@
 
 import { getActiveEnvironment, type EntityId } from './kernel';
 import { buildInScope, reserveCreationScope } from './creation-scope';
+import { placeNodes } from './place-nodes';
 import { disposeBeforeRemoving, leaveInUse, removeNode, removeUnlessEnclosed } from './leave-bridge';
 
 const noRoots: readonly Node[] = Object.freeze([]);
@@ -129,7 +130,11 @@ export function createCondRegion(
       }
       return;
     }
-    if (entry !== null) {
+    if (entry !== null && entry.nodes[0]?.parentNode != null && entry.nodes[0].parentNode === anchor.parentNode) {
+      // A server made the branch, and it is in the page already.
+      placeNodes(anchor.parentNode, entry.nodes, anchor);
+      if (disposed) return;
+    } else if (entry !== null) {
       // Every insertion is before the stable trailing anchor, so walking the
       // authored root-node order preserves that order.
       for (let i = 0; i < entry.nodes.length; i++) {

@@ -139,6 +139,7 @@ export {
   setClassAttribute,
   setSelectValue,
   setNumberValue,
+  setInnerHtml,
   textValue,
   convertToText,
 } from './setters';

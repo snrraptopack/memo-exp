@@ -8,6 +8,7 @@ import { setTextData } from './setters';
 import type { createWriteBatch } from './write-batch';
 import { readListLength, type RowOperations } from './list-values';
 import { placeRows } from './list-order';
+import { placeNodes } from './place-nodes';
 import { createRetainedListIndex, identityOf, type Identity, type RetainedListIndex } from './list-index';
 import { peekVerified, takeVerified } from './list-map';
 import { RenderValue, type CapturedRender } from './render-capture';
@@ -633,9 +634,7 @@ function createSlot(
     currentProgram = captured.program;
     currentKey = captured.key;
 
-    for (const node of entry.nodes) {
-      parent.insertBefore(node, text);
-    }
+    placeNodes(parent, entry.nodes, text);
   }
 
   /**
@@ -739,7 +738,7 @@ function createSlot(
       }
       row.entry = mounted;
       row.value = value;
-      for (const node of mounted.nodes) parent.insertBefore(node, before);
+      placeNodes(parent, mounted.nodes, before);
       // The first rows of a list that was empty until now: the window ends where there are enough (`waits`).
       view?.enough(firstElement(mounted.nodes[0], text));
     }
@@ -989,7 +988,7 @@ function createSlot(
           row.value = value;
           const parent = text.parentNode!;
           const nodes = mounted.nodes;
-          for (let n = 0; n < nodes.length; n++) parent.insertBefore(nodes[n]!, text);
+          placeNodes(parent, nodes, text);
           if (view !== null && i + 1 < freshRows.length && view.enough(firstElement(nodes[0], text))) break;
         }
         rowsUniqueBounded = unique && writing === revision;
@@ -1150,7 +1149,7 @@ function createSlot(
     open('aw:page');
     page = buildInScope(scope, 'v', () => mountPage(value, scope?.creations));
     const parent = text.parentNode!;
-    for (const node of page.nodes) parent.insertBefore(node, text);
+    placeNodes(parent, page.nodes, text);
   }
 
   const show = (value: unknown): void => {

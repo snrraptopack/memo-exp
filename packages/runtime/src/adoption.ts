@@ -17,7 +17,13 @@
  */
 import type { DocumentLike } from './environment';
 import { getActiveEnvironment, runWithRenderEnvironment } from './kernel';
-import { installAdoptionTemplateRuntime, preserveAdoptedAttribute, setPreservedAdoptedAttributes } from './adoption-bridge';
+import {
+  installAdoptionTemplateRuntime,
+  preserveAdoptedAttribute,
+  preserveAdoptedContent,
+  setServerLeftovers,
+  type ServerLeftovers,
+} from './adoption-bridge';
 import type { TemplateNode } from './markup';
 import type { CreationScope } from './creation-scope';
 import { HydrationMismatchError } from './hydration-error';
@@ -293,20 +299,47 @@ function fitElementAttributes(element: Element, rawAttributes: readonly string[]
   }
 }
 
+/**
+ * The next child that is the template's own. Server nodes that wait for their creation stay where they are
+ * when a slot's anchor is before them (`keep`): the slot finds them there (`place-nodes.ts`), and `adoptRoot`
+ * removes what none took.
+ */
 function skipPooledNodes(
   element: Element,
   child: ChildNode | null,
-  pooled: ReadonlySet<Node> | undefined,
-  beforeDetach: ((node: Node) => void) | undefined,
+  creations: Creations | undefined,
+  keep: boolean,
   stopAtElement: boolean,
 ): ChildNode | null {
-  while (child !== null && ((stopAtElement && child.nodeType !== 1) || pooled?.has(child) === true)) {
+  while (child !== null) {
     const next = child.nextSibling;
-    if (pooled?.has(child) === true) beforeDetach?.(child);
-    element.removeChild(child);
+    const pooled = creations?.pooled?.has(child) === true;
+    if (!pooled && (!stopAtElement || child.nodeType === 1)) break;
+    if (!pooled || !keep) {
+      if (pooled) creations?.beforeDetach?.(child);
+      element.removeChild(child);
+    }
     child = next;
   }
   return child;
+}
+
+/** Anchors whose `nextSibling` is the template's for now (`linkTo`). */
+const linked: Node[] = [];
+
+/**
+ * Compiled code reaches a template's nodes by `nextSibling`, right after it is cloned. Where a slot's content is
+ * still between two of them, the first says that the second is next, until the next creation is asked for.
+ */
+function linkTo(previous: Node | null, next: Node): void {
+  if (previous === null || previous.nextSibling === next) return;
+  Object.defineProperty(previous, 'nextSibling', { value: next, configurable: true });
+  linked.push(previous);
+}
+
+function unlink(): void {
+  for (const node of linked) delete (node as { nextSibling?: unknown }).nextSibling;
+  linked.length = 0;
 }
 
 /**
@@ -318,7 +351,8 @@ function skipPooledNodes(
  * creates was pooled already, so one left inside a template's element is something else: content
  * changed after the server sent it (an extension, a proxy). Extra texts and comments are not:
  * the parser merges texts, and a slot's opening comment is not numbered. An element the template
- * gives no children may hold what an `innerHTML` property wrote, so its children are not checked.
+ * gives no children may hold what an `innerHTML` property wrote, so its children are kept for that
+ * property to compare (`setInnerHtml`).
  */
 function fitTemplate(
   node: Node,
@@ -346,54 +380,53 @@ function fitTemplate(
 
   // A merged or missing text, or a removed comment, is made again in place.
   const pooled = creations?.pooled;
-  const beforeDetach = creations?.beforeDetach;
   const inner = tag === 'foreignObject' ? 'html' : own;
   let document: Document | null = null;
   let child = element.firstChild;
+  /** The template's node before this one when it is a slot's anchor: what the server made for the slot is after it. */
+  let slot: Node | null = null;
   for (let index = 2; index < template.length; index++) {
     const expected = template[index] as TemplateNode;
     if (expected !== null && typeof expected !== 'string') {
-      child = skipPooledNodes(element, child, pooled, beforeDetach, true);
+      child = skipPooledNodes(element, child, creations, slot !== null, true);
       if (tag === 'table' && child !== null) child = withoutImpliedWrapper(child as Element, expected[0]);
       if (child === null || !fitTemplate(child, expected, inner, creations, at)) return false;
+      linkTo(slot, child);
+      slot = null;
       child = child.nextSibling;
       continue;
     }
-    if (expected === '' && pooled !== undefined && index === template.length - 1 && child !== null && pooled.has(child)) {
-      // Trailing dynamic slot whose remaining server siblings are all pooled creations:
-      // insert the empty anchor right before them and keep them connected in place.
-      let probe: ChildNode | null = child;
-      while (probe !== null && pooled.has(probe)) probe = probe.nextSibling;
-      if (probe === null) {
-        element.insertBefore((document ??= element.ownerDocument).createTextNode(''), child);
-        return true;
-      }
+
+    const isSlot = expected === '' || expected === null;
+    // Content for this slot, or for one beside it, stays where it is, after the anchor: the slot then moves the
+    // anchor past its own (`placeNodes`). What is there for no slot goes.
+    if (!isSlot || child === null || pooled?.has(child) !== true) {
+      child = skipPooledNodes(element, child, creations, slot !== null, false);
     }
-    if (pooled !== undefined) child = skipPooledNodes(element, child, pooled, beforeDetach, false);
-    if (expected === null) {
-      if (child !== null && child.nodeType === 8) {
-        if ((child as Comment).data !== '') (child as Comment).data = '';
-        child = child.nextSibling;
-      } else {
-        element.insertBefore((document ??= element.ownerDocument).createComment(''), child);
-      }
-    } else if (child !== null && child.nodeType === 3) {
-      if (expected !== '' && (child as Text).data !== expected) (child as Text).data = expected;
+    let here: ChildNode;
+    if (child !== null && child.nodeType === (expected === null ? 8 : 3) && pooled?.has(child) !== true) {
+      here = child;
+      const text = expected ?? '';
+      if ((expected === null || text !== '') && (here as Comment | Text).data !== text) (here as Comment | Text).data = text;
       child = child.nextSibling;
     } else {
-      element.insertBefore((document ??= element.ownerDocument).createTextNode(expected), child);
+      document ??= element.ownerDocument;
+      here = expected === null ? document.createComment('') : document.createTextNode(expected);
+      element.insertBefore(here, child);
     }
+    linkTo(slot, here);
+    slot = isSlot ? here : null;
   }
+  // A `<textarea>` holds its first value as a text, which its `value` takes over.
+  if (child !== null && template.length === 2 && tag !== 'textarea' && preserveAdoptedContent(element)) return true;
   while (child !== null) {
     const next = child.nextSibling;
     if (pooled?.has(child) === true) {
-      beforeDetach?.(child);
-      element.removeChild(child);
       child = next;
       continue;
     }
     // The action setter recreates its own transport fields after adoption.
-    if (child.nodeType === 1 && template.length > 2 && !(
+    if (child.nodeType === 1 && !(
       tag === 'form' && (child as Element).hasAttribute('data-aw-form-field')
     )) creations?.misfit?.(at!, child);
     element.removeChild(child);
@@ -700,24 +733,29 @@ function rememberBeforeDetach(
   const media: [HTMLMediaElement, number, boolean][] = [];
   const edited: [FormControl, () => boolean, () => void, boolean][] = [];
 
-  const captureTree = (node: Node | null, stop: Node | null, edits: boolean): void => {
+  const captureScroll = (element: Element): void => {
+    const { scrollTop, scrollLeft } = element;
+    if (scrollTop !== 0 || scrollLeft !== 0) scrolled.push([element, scrollTop, scrollLeft]);
+  };
+  const captureMedium = (medium: HTMLMediaElement): void => {
+    media.push([medium, medium.currentTime, medium.paused]);
+  };
+  const captureTree = (node: Node | null, stop: Node | null): void => {
     for (; node !== null && node !== stop; node = node.nextSibling) {
       if (node.nodeType !== 1) continue;
       const element = node as Element;
-      const scrollTop = element.scrollTop;
-      const scrollLeft = element.scrollLeft;
-      if (scrollTop !== 0 || scrollLeft !== 0) scrolled.push([element, scrollTop, scrollLeft]);
+      captureScroll(element);
       const tag = element.localName;
-      if (edits && (tag === 'input' || tag === 'textarea' || tag === 'select')) {
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
         recordEditedControl(element, edited);
       } else if (tag === 'video' || tag === 'audio') {
-        const medium = element as HTMLMediaElement;
-        media.push([medium, medium.currentTime, medium.paused]);
+        captureMedium(element as HTMLMediaElement);
       }
-      if (element.firstChild !== null) captureTree(element.firstChild, null, edits);
+      if (element.firstChild !== null) captureTree(element.firstChild, null);
     }
   };
 
+  let beforeDetach: ((node: Node) => void) | undefined;
   if (inPlace) {
     const host = open.parentNode as Element | null;
     const controls = host !== null && typeof host.querySelectorAll === 'function'
@@ -732,11 +770,27 @@ function rememberBeforeDetach(
         }
       }
     }
-  } else {
-    captureTree(open.nextSibling, end, true);
-  }
 
-  const beforeDetach = inPlace ? (node: Node): void => captureTree(node, node.nextSibling, false) : undefined;
+    // Reading a position makes the browser lay the page out, and a node that leaves makes it do so again. So
+    // the positions are read together, when the first node leaves. If none does, none is read.
+    let unread: Element[] = [];
+    for (let node = open.nextSibling; node !== null && node !== end; node = node.nextSibling) {
+      if (node.nodeType === 1) unread.push(node as Element);
+    }
+    beforeDetach = (node) => {
+      for (const element of unread) {
+        captureScroll(element);
+        element.querySelectorAll('*').forEach(captureScroll);
+      }
+      unread = [];
+      if (node.nodeType !== 1) return;
+      const element = node as Element;
+      if (element.localName === 'video' || element.localName === 'audio') captureMedium(element as HTMLMediaElement);
+      element.querySelectorAll<HTMLMediaElement>('video,audio').forEach(captureMedium);
+    };
+  } else {
+    captureTree(open.nextSibling, end);
+  }
 
   const restore = (): void => {
     for (let index = 0; index < scrolled.length; index++) {
@@ -812,8 +866,21 @@ export function adoptRoot<T>(
   let adopting = true;
   /** The first server node a creation took and could not use. */
   let misfit: [string, Node] | null = null;
+  const numbers = numbering();
   const creations: Creations = {
-    ...numbering(),
+    within: numbers.within,
+    next() {
+      unlink();
+      return numbers.next();
+    },
+    skip(count) {
+      unlink();
+      numbers.skip!(count);
+    },
+    reserve() {
+      unlink();
+      return numbers.reserve!.call(creations);
+    },
     cloned: false,
     pooled,
     beforeDetach,
@@ -832,8 +899,8 @@ export function adoptRoot<T>(
   };
   let rendered: T;
   let mismatch: HydrationMismatchError | null = null;
-  const preserved = new Map<Element, Set<string>>();
-  const previousPreserved = setPreservedAdoptedAttributes(preserved);
+  const leftovers: ServerLeftovers = { attributes: new Map(), content: new Map() };
+  const previousLeftovers = setServerLeftovers(leftovers);
   try {
     rendered = runWithRenderEnvironment(
       { document: numberedDocument(getActiveEnvironment().document, creations), creations },
@@ -841,12 +908,17 @@ export function adoptRoot<T>(
     );
     mismatch = adoptionMismatch(misfit, pool);
   } finally {
-    // Strip any deferred SSR resource attributes that the client render never re-affirmed.
-    for (const [element, attrs] of preserved) {
+    unlink();
+    // What the program did not write again is the server's alone.
+    for (const [element, attrs] of leftovers.attributes) {
       for (const attr of attrs) element.removeAttribute(attr);
     }
-    preserved.clear();
-    setPreservedAdoptedAttributes(previousPreserved);
+    for (const [element, nodes] of leftovers.content) {
+      for (const node of nodes) {
+        if (node.parentNode === element) element.removeChild(node);
+      }
+    }
+    setServerLeftovers(previousLeftovers);
     // Remove any unused in-place server nodes that no creation adopted.
     if (pooled !== undefined && pool.size > 0) {
       for (const unused of pool.values()) {
@@ -863,7 +935,10 @@ export function adoptRoot<T>(
     if (focused != null && focused.nodeType === 1 && focused.isConnected && document.activeElement !== focused) {
       (focused as HTMLElement).focus?.({ preventScroll: true });
     }
-    if (scroll !== null && (view!.scrollX !== scroll[0] || view!.scrollY !== scroll[1])) view!.scrollTo(scroll[0], scroll[1]);
+    // A window at its start can't have moved, and asking would make the browser lay the page out.
+    if (scroll !== null && (scroll[0] !== 0 || scroll[1] !== 0) && (view!.scrollX !== scroll[0] || view!.scrollY !== scroll[1])) {
+      view!.scrollTo(scroll[0], scroll[1]);
+    }
     restore();
   }
   // Only a finished render has the handlers that must hear what the user did.

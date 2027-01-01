@@ -124,6 +124,9 @@ function hostProgram(tag: string): RenderProgram {
   // The element and its child's anchor, as a template the browser clones and a view the server
   // clones (`viewElement`): one creation each, numbered alike, as a compiled element is.
   const template = createTemplateCache([[tag, 0, '']]);
+  // `innerHTML` replaces the anchor too, so an element that has it is made without one. A server's element
+  // is then not expected to be empty.
+  const htmlTemplate = createTemplateCache([[tag, 0]]);
   program = {
     host: tag,
     mount(values: readonly unknown[], owner: RenderOwner): RenderEntry {
@@ -138,8 +141,9 @@ function hostProgram(tag: string): RenderProgram {
       if (rendersViews()) {
         ({ element, node, content } = serverViews().element(tag, namespace, childOwner));
       } else {
-        element = cloneTemplate(template, namespace) as Element;
-        anchor = element.firstChild as Text;
+        const ownsHtml = asProps(values[0]).innerHTML != null;
+        element = cloneTemplate(ownsHtml ? htmlTemplate : template, namespace) as Element;
+        anchor = ownsHtml ? element.ownerDocument.createTextNode('') : element.firstChild as Text;
         node = element;
         content = createValueSlot(anchor, childOwner);
       }

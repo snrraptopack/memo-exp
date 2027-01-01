@@ -21,6 +21,8 @@ export function setTextData(node: Text, value: unknown): void {
   if (node.data !== next) node.data = next;
 }
 
+export { setInnerHtml } from './adoption-bridge';
+
 /** A site whose handler cannot be replaced needs only the native batch
  * wrapper. Keep its receiver, arguments and dispatch order unchanged. */
 export function setFixedListener(node: Node, event: string, value: unknown, batch: WriteBatch | null): void {

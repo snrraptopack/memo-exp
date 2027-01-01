@@ -18,10 +18,12 @@
  * its parent clears in one call.
  */
 import { createComputation, publishVersion, runningReadsChanged, trackRead } from './computation';
+import { getActiveEnvironment } from './kernel';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import { iteratedItems, readListLength } from './list-values';
 import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
 import { placeRows } from './list-order';
+import { placeNodes } from './place-nodes';
 import { openListWindow, type RowGap } from './list-window';
 import {
   beginDeferredRemoval, disposeBeforeRemoving, flushDeferredRemovals, leaveInUse,
@@ -1187,20 +1189,10 @@ export function createRowList(
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
   function insertRows(next: readonly Row[], start: number, end: number, before: Node): void {
     const parent = anchor!.parentNode!;
-    // In-place hydration: rows already sit contiguously right after `anchor`; moving only
-    // `anchor` after the last row places all of them in one DOM operation without detaching.
-    if (before === anchor && next[start]!.entry.node === before.nextSibling) {
-      let contiguous = true;
-      for (let index = start; index < end; index++) {
-        if (next[index]!.entry.node.nextSibling !== next[index + 1]!.entry.node) {
-          contiguous = false;
-          break;
-        }
-      }
-      if (contiguous) {
-        parent.insertBefore(before, next[end]!.entry.node.nextSibling);
-        return;
-      }
+    // A server made these rows, and they are in the page already.
+    if (before === anchor && next[start]!.entry.node.parentNode === parent && getActiveEnvironment().creations?.pooled !== undefined) {
+      placeNodes(parent, next.slice(start, end + 1).map((row) => row.entry.node), before);
+      return;
     }
     if (start === end) {
       parent.insertBefore(next[start]!.entry.node, before);

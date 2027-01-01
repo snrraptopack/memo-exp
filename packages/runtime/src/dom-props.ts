@@ -5,7 +5,7 @@
  * explicit or spread values override earlier ones exactly as authored.
  */
 
-import { consumeAdoptedAttribute } from './adoption-bridge';
+import { consumeAdoptedAttribute, setInnerHtml } from './adoption-bridge';
 import { classValue, setClassValue, setStyleValue } from './dom-values';
 import { booleanText } from './html-attributes';
 import { formActionHook, nativeFormTarget } from './form-target';
@@ -225,8 +225,12 @@ function setScalarDomValue(
       element.removeAttribute(name.toLowerCase());
       return;
     }
-    (element as unknown as Record<string, unknown>)[name] =
-      value == null ? propertyEmptyValue(name) : value;
+    const next = value == null ? propertyEmptyValue(name) : value;
+    if (name === 'innerHTML') {
+      setInnerHtml(element, next);
+    } else {
+      (element as unknown as Record<string, unknown>)[name] = next;
+    }
     return;
   }
 
