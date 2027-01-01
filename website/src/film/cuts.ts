@@ -279,10 +279,10 @@ function everywhereScene(data: FilmData, width: number, height: number): Scene {
 export function openCuts(root: HTMLElement, data: FilmData): CutsPlayer {
   let scenes: Scene[] = [];
   let length = 0;
+  let width = root.clientWidth;
+  let height = root.clientHeight;
 
   function build() {
-    const width = root.clientWidth;
-    const height = root.clientHeight;
     const command = (platform: string, color: string) => typedScene('npx auwla ', platform, { color });
     scenes = [
       typedScene('universal: ', 'true', { color: INK, ink: INK, background: YELLOW, seconds: 1.5 }),
@@ -337,7 +337,11 @@ export function openCuts(root: HTMLElement, data: FilmData): CutsPlayer {
   visible.observe(root);
 
   const resized = new ResizeObserver(() => {
-    if (root.clientWidth && root.clientHeight) {
+    const { clientWidth, clientHeight } = root;
+    // The first call comes at once, with the size the film was just built for.
+    if (clientWidth && clientHeight && (clientWidth !== width || clientHeight !== height)) {
+      width = clientWidth;
+      height = clientHeight;
       build();
       render();
     }

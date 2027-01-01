@@ -94,7 +94,8 @@ export function Code({ sample, lit = [], values = {}, problem = '' }: CodeProps)
   }
 
   .lit {
-    background: color-mix(in srgb, var(--light) 27%, transparent);
+    /* A dark tint, so that every color of the code stays readable on it. */
+    background: color-mix(in srgb, var(--light) 18%, #000);
     box-shadow: inset 3px 0 var(--light);
     transition-duration: .08s;
   }

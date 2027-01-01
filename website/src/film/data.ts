@@ -55,7 +55,7 @@ export interface View {
   pitch: number;
 }
 
-interface Shot {
+export interface Shot {
   a: number;
   b: number;
   to: View & { p?: Partial<View> };

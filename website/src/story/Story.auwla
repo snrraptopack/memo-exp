@@ -33,10 +33,12 @@ export function Story({ samples, onLight }: { samples: HomeSamples; onLight: (co
   }
 
   $effect(() => {
-    measure();
+    // With the next frame, when the browser lays the page out anyway.
+    const first = requestAnimationFrame(measure);
     window.addEventListener('scroll', measure, { passive: true });
     window.addEventListener('resize', measure);
     return () => {
+      cancelAnimationFrame(first);
       window.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };

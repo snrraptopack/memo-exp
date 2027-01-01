@@ -24,15 +24,24 @@ export function Cuts() {
     const element = stage;
     let left = false;
 
-    void loadFilmData().then((data) => {
-      if (!left) {
-        player = openCuts(element, data);
-        play(!prefersCalm());
+    // It stands below the first screen, and is built as the reader comes near it.
+    const near = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) {
+        return;
       }
-    });
+      near.disconnect();
+      void loadFilmData().then((data) => {
+        if (!left) {
+          player = openCuts(element, data);
+          play(!prefersCalm());
+        }
+      });
+    }, { rootMargin: '20% 0px' });
+    near.observe(element);
 
     return () => {
       left = true;
+      near.disconnect();
       player?.close();
       player = undefined;
     };

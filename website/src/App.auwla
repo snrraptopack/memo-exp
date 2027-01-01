@@ -32,7 +32,7 @@ export function App() {
       <header class="site-header">
         <div class="header-inner">
           <a class="wordmark" route-to="/" aria-label="Auwla home">
-            <img src="/auwla-leaf.png" width="34" height="34" alt="" />
+            <img src="/leaf.webp" width="34" height="34" alt="" />
             "auwla"
           </a>
           <nav class="site-nav" aria-label="Main navigation">
@@ -66,7 +66,7 @@ export function App() {
         <div class="wide footer-inner">
           <div class="footer-brand">
             <a class="wordmark" route-to="/">
-              <img src="/auwla-leaf.png" width="28" height="28" alt="" />
+              <img src="/leaf.webp" width="28" height="28" alt="" />
               "auwla"
             </a>
             <p>"A reactive compiler for the agentic era."</p>

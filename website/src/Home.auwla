@@ -2,6 +2,7 @@ import { getHomeSamples } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
 import { Cuts } from './film/Cuts.auwla';
 import { Film } from './film/Film.auwla';
+import headlineFont from './fonts/schibsted.woff2?url';
 import { PageHead } from './PageHead.auwla';
 import { Story } from './story/Story.auwla';
 
@@ -50,6 +51,9 @@ export function Home() {
         description="JavaScript was made to be reactive, and Auwla enforces that. Variables are state, server functions are typed, and live data reaches every open page."
         path="/"
       />
+      <head>
+        <link rel="preload" href=headlineFont as="font" type="font/woff2" crossorigin="anonymous" />
+      </head>
 
       <h1>"Auwla, a reactive compiler for the agentic era."</h1>
       <Film onLight={(color) => { filmLight = color; }} />
@@ -216,6 +220,7 @@ export function Home() {
     --headline-size: clamp(38px, 4.35vw, 84px);
     --headline-height: calc(clamp(8px, 2vh, 22px) + var(--headline-size) * 1.02);
     background: var(--light);
+    font-family: "Schibsted Grotesk", system-ui, sans-serif;
     transition: --light 1.1s cubic-bezier(.5, 0, .2, 1);
   }
 

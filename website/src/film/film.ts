@@ -6,6 +6,7 @@ import {
   type BrowserId,
   type BrowserState,
   type FilmData,
+  type Shot,
   type View,
   type WindowId,
 } from './data';
@@ -163,6 +164,10 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
   const calm = prefersCalm();
   findNewItems(data);
 
+  // Read before the scene is put in: after it, the browser would have to lay the page out at once.
+  let width = stage.clientWidth;
+  let height = stage.clientHeight;
+
   stage.innerHTML = `<style>${data.colors.map((color, i) => `.film .k${i} { color: ${color}; }`).join('')}</style>${SCENE}`;
   const part = (name: string) => stage.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
   const slab = (id: WindowId) => stage.querySelector<HTMLElement>(`[data-window="${id}"]`)!;
@@ -171,39 +176,26 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
 
   // ---------- the set: where the windows stand ----------
   const place: Record<string, Spot> = {};
-  const level: Partial<Record<WindowId, number>> = {};
-  let width = stage.clientWidth;
-  let height = stage.clientHeight;
   // On a tall screen the two browsers stand above each other.
   let tall = width / height < 1.3;
-  let sharpened = -1;
 
-  /** Draws a window at `by` times its size and scales it back, so it has the pixels it is seen with. */
-  function draw(id: WindowId, by: number) {
-    const [w, h] = SIZE[id];
-    const zoom = (id === 'ed' ? 1 : BROWSER_SCALE) * by;
-    const element = face(id);
-    level[id] = by;
-    element.style.zoom = String(zoom);
-    element.style.transform = `translate3d(${-w / 2 / zoom}px,${-h / 2 / zoom}px,0) scale(${1 / by})`;
-  }
-
-  /** Once the camera stands still, letters and lines are made as sharp as on any page. */
-  function sharpen(shot: number) {
-    if (shot === sharpened) {
-      return;
-    }
-    sharpened = shot;
+  /**
+   * Draws each window with the pixels it is seen with when the camera is closest to it, so that its
+   * letters are sharp. The size stays as it is while the film plays: the camera moves with `transform`
+   * alone, and the browser never lays the windows out again.
+   */
+  function drawWindows() {
     for (const id of WINDOWS) {
-      const box = face(id).getBoundingClientRect();
-      if (!box.width || box.right < 0 || box.left > innerWidth) {
-        continue;
-      }
-      const seen = Math.round(box.height / SIZE[id][1] * 50) / 50;
-      const by = Math.min(2, Math.max(.25, seen));
-      if (by !== level[id]) {
-        draw(id, by);
-      }
+      const scales = data.camera
+        .map((shot) => seenAs(shot.to))
+        .filter((look) => look.win.includes(id))
+        .map((look) => Math.min(width / look.w, height / look.h));
+      const by = Math.min(2, Math.max(.25, ...scales));
+      const [w, h] = SIZE[id];
+      const zoom = (id === 'ed' ? 1 : BROWSER_SCALE) * by;
+      const element = face(id);
+      element.style.zoom = String(zoom);
+      element.style.transform = `translate3d(${-w / 2 / zoom}px,${-h / 2 / zoom}px,0) scale(${1 / by})`;
     }
   }
 
@@ -223,7 +215,6 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
   }
 
   function build() {
-    sharpened = -1;
     const [ax, az] = turned(SIZE.A[0] / 2 + 40, 0, BROWSER_TURN);
     const [bx, bz] = turned(SIZE.A[0] * 1.5 + 130, 0, BROWSER_TURN);
     const first: Spot = { x: 860 + ax, y: 0, z: az, r: BROWSER_TURN };
@@ -248,14 +239,18 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
       const spot = place[id]!;
       slab(id).style.transform = `translate3d(${spot.x}px,${spot.y}px,${spot.z}px) rotateY(${spot.r}deg)`;
       slab(id).querySelector('.body')!.innerHTML = thickness(id);
-      draw(id, 1);
     }
     part('floor').innerHTML = (tall ? ['ed', 'A'] as const : WINDOWS).map(shadow).join('');
   }
 
   // ---------- the camera ----------
-  function aim(view: View & { p?: Partial<View> }) {
-    const look = tall ? { ...view, ...view.p } : view;
+  /** A tall screen has views of its own. */
+  function seenAs(view: Shot['to']): View {
+    return tall ? { ...view, ...view.p } : view;
+  }
+
+  function aim(view: Shot['to']) {
+    const look = seenAs(view);
     const spot = place[look.win]!;
     const [dx, dz] = turned(look.u ?? 0, 0, spot.r);
     return {
@@ -300,9 +295,6 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
     world.style.transform =
       `translateZ(${(perspective - away).toFixed(2)}px) rotateX(${(-now.pitch).toFixed(3)}deg) rotateY(${now.yaw.toFixed(3)}deg) ` +
       `translate3d(${(-now.x).toFixed(2)}px,${(-now.y).toFixed(2)}px,${(-now.z).toFixed(2)}px)`;
-    if (k >= 1) {
-      sharpen(index);
-    }
   }
 
   // ---------- the editor ----------
@@ -571,20 +563,23 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
   visible.observe(stage);
 
   const resized = new ResizeObserver(() => {
-    width = stage.clientWidth;
-    height = stage.clientHeight;
-    if (!width || !height) {
+    const { clientWidth, clientHeight } = stage;
+    // The first call comes at once, with the size the film was just built for.
+    if (!clientWidth || !clientHeight || (clientWidth === width && clientHeight === height)) {
       return;
     }
+    width = clientWidth;
+    height = clientHeight;
     if (width / height < 1.3 !== tall) {
       tall = !tall;
       build();
     }
-    sharpened = -1;
+    drawWindows();
     render();
   });
 
   build();
+  drawWindows();
   render();
   resized.observe(stage);
   request = requestAnimationFrame((now) => {
