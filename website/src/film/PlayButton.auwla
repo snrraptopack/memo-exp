@@ -1,0 +1,28 @@
+export function PlayButton({ playing, onToggle }: { playing: boolean; onToggle: () => void }) {
+  return (
+    <button class="play" type="button" aria-label=(playing ? 'Pause the film' : 'Play the film') @click=onToggle>
+      <svg viewBox="0 0 24 24"><path d=(playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z') /></svg>
+    </button>
+  );
+}
+
+<style>
+  .play {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--play, 32px);
+    height: var(--play, 32px);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #14151a;
+    color: #fff;
+  }
+
+  .play svg {
+    width: 45%;
+    height: 45%;
+    fill: currentColor;
+  }
+</style>

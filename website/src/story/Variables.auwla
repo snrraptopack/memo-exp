@@ -1,0 +1,87 @@
+import type { HomeSamples } from '#server/documentation';
+import { Code } from './Code.auwla';
+import { createTrace, glide } from './trace';
+
+/** The component from the code beside it, running on this page. */
+export function Variables({ samples, here }: { samples: HomeSamples; here: boolean }) {
+  let bill = 60;
+  let people = 3;
+  const each = bill / people;
+
+  let lit: string[] = [];
+  let begun = false;
+  const trace = createTrace((names) => {
+    lit = names;
+  });
+  $cleanup(trace.stop);
+
+  function changed(name: string) {
+    begun = true;
+    trace.touch([name, `${name}-input`, 'each', 'output']);
+  }
+
+  // The bill moves once by itself, to show that it can be moved.
+  $effect(() => {
+    if (!here || begun) {
+      return;
+    }
+    return glide(60, 96, 1.1, (value) => {
+      bill = Math.round(value);
+      trace.touch(['bill', 'bill-input', 'each', 'output']);
+      begun = value === 96;
+    });
+  });
+
+  return (
+    <>
+      <Code sample={samples.split} lit=lit values={{ bill: String(bill), people: String(people), each: each.toFixed(2) }} />
+
+      <form class="card split" @submit.prevent={changed('bill')}>
+        <label>
+          <span>"Bill" <b>bill</b></span>
+          <input type="range" bind=bill min={10} max={200} @input={changed('bill')} />
+        </label>
+        <label>
+          <span>"People" <b>people</b></span>
+          <input type="range" bind=people min={1} max={10} @input={changed('people')} />
+        </label>
+        <output><strong>each.toFixed(2)</strong> " each"</output>
+      </form>
+    </>
+  );
+}
+
+<style>
+  .split {
+    display: grid;
+    align-content: center;
+    gap: 26px;
+  }
+
+  label span {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-weight: 600;
+  }
+
+  b {
+    font-variant-numeric: tabular-nums;
+  }
+
+  output {
+    margin-top: 10px;
+    padding-top: 24px;
+    border-top: 2px solid #e4e6ea;
+    color: #5b606b;
+    font-size: 22px;
+  }
+
+  strong {
+    color: #14151a;
+    font-size: clamp(52px, 5.4vw, 84px);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -.045em;
+  }
+</style>

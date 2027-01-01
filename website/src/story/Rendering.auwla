@@ -1,0 +1,144 @@
+import type { HomeSamples } from '#server/documentation';
+import { Code } from './Code.auwla';
+import { glide } from './trace';
+
+// A load from the request to its last part, as a path from 0 to 100.
+const PAGE = 25;
+const COMMENTS = 78;
+
+const COMMENT_TEXTS = ['Done this morning.', 'The fern needs more.'];
+
+/** One page load that can be dragged back and forth. */
+export function Rendering({ samples, here }: { samples: HomeSamples; here: boolean }) {
+  let at = 100;
+  let begun = false;
+  let stop: (() => void) | undefined;
+  const hasPage = at >= PAGE;
+  const hasComments = at >= COMMENTS;
+  const lit = hasComments ? ['comments'] : hasPage ? ['page', 'waiting'] : ['request'];
+
+  function load() {
+    begun = true;
+    stop?.();
+    stop = glide(0, 100, 2.6, (value) => {
+      at = value;
+    });
+  }
+
+  function drag() {
+    begun = true;
+    stop?.();
+  }
+
+  $effect(() => {
+    if (here && !begun) {
+      load();
+    }
+  });
+  $cleanup(() => stop?.());
+
+  return (
+    <>
+      <div class="files">
+        <Code sample={samples.renderServer} lit=lit />
+        <Code sample={samples.render} lit=lit />
+      </div>
+
+      <div class="card load">
+        <div class="arriving">
+          if (hasPage) {
+            <h3>"Water the plants"</h3>
+            if (hasComments) {
+              <ul>
+                for (const comment of COMMENT_TEXTS) {
+                  <li key=comment>comment</li>
+                }
+              </ul>
+            } else {
+              <p>"Loading comments…"</p>
+            }
+          } else {
+            <p class="waiting">"Waiting for the server"</p>
+          }
+        </div>
+
+        <label class="time">
+          <span class="visually-hidden">"How far the load is"</span>
+          <input type="range" min={0} max={100} step={.5} bind=at @input=drag />
+        </label>
+        <p class="marks" aria-hidden="true">
+          <span class=(at < PAGE ? 'now' : '') style="left: 0">"Request"</span>
+          <span class=(hasPage && !hasComments ? 'now' : '') style="left: {PAGE}%">"Page"</span>
+          <span class=(hasComments ? 'now' : '') style="left: {COMMENTS}%">"Comments"</span>
+        </p>
+        <button class="action" type="button" @click=load>"Load it again"</button>
+      </div>
+    </>
+  );
+}
+
+<style>
+  .files {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .load {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .arriving {
+    flex: 1;
+    min-height: 220px;
+  }
+
+  h3 {
+    margin: 0 0 20px;
+    font-size: clamp(32px, 3.1vw, 46px);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -.035em;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    padding: 10px 0;
+    border-bottom: 2px solid #e4e6ea;
+  }
+
+  .arriving p {
+    margin: 0;
+    color: #5b606b;
+  }
+
+  .time input {
+    width: 100%;
+  }
+
+  .marks {
+    position: relative;
+    height: 1.6em;
+    margin: 8px 0 22px;
+    font-size: 15px;
+  }
+
+  .marks span {
+    position: absolute;
+    padding-left: 8px;
+    border-left: 2px solid #14151a;
+    opacity: .6;
+  }
+
+  .marks .now {
+    font-weight: 700;
+    opacity: 1;
+  }
+</style>

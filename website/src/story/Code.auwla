@@ -1,0 +1,159 @@
+import type { CodeSample } from '#server/documentation';
+
+type CodeProps = {
+  sample: CodeSample;
+  /** The names of the lines that are lit. */
+  lit?: string[];
+  /** What a line's variable holds now, shown at the end of the line with that name. */
+  values?: Record<string, string>;
+  /** What TypeScript says about the line named `wrong`. */
+  problem?: string;
+};
+
+/** A file in an editor window. */
+export function Code({ sample, lit = [], values = {}, problem = '' }: CodeProps) {
+  return (
+    <figure class="code-window">
+      <figcaption>sample.file</figcaption>
+      <pre tabindex="0"><code>
+        for (const [index, line] of sample.lines.entries()) {
+          const isLit = line.name !== '' && lit.includes(line.name)
+          <span key=index class="line {isLit ? 'lit' : ''} {line.name === 'wrong' ? 'wrong' : ''}">
+            <span class="text" innerHTML={line.html}></span>
+            if (values[line.name]) {
+              <span class="value" aria-hidden="true">values[line.name]</span>
+            }
+          </span>
+          if (problem && line.name === 'wrong') {
+            <span class="problem">problem</span>
+          }
+        }
+      </code></pre>
+    </figure>
+  );
+}
+
+<style>
+  .code-window {
+    min-width: 0;
+    margin: 0;
+    border-radius: 14px;
+    background: #1f1f1f;
+    color: #d4d4d4;
+    box-shadow: inset 0 0 0 1px #3d3d3f, 0 24px 50px -22px rgb(20 21 26 / .55);
+    overflow: hidden;
+  }
+
+  figcaption {
+    padding: 11px 20px;
+    border-bottom: 1px solid #2b2b2b;
+    background: #181818;
+    color: #b9b9b9;
+    font: 500 13px/1.4 "JetBrains Mono", monospace;
+  }
+
+  pre {
+    margin: 0;
+    padding: 14px 0 16px;
+    font: 400 14px/1.72 "JetBrains Mono", monospace;
+    font-variant-ligatures: none;
+    counter-reset: line;
+    overflow-x: auto;
+    scrollbar-color: #4a4a4a transparent;
+    scrollbar-width: thin;
+  }
+
+  code {
+    display: block;
+    width: max-content;
+    min-width: 100%;
+    font: inherit;
+  }
+
+  .line {
+    position: relative;
+    display: block;
+    min-height: 1.72em;
+    padding: 0 20px 0 58px;
+    transition: background-color .5s ease;
+  }
+
+  .line::before {
+    position: absolute;
+    left: 0;
+    width: 38px;
+    color: #6e7681;
+    text-align: right;
+    counter-increment: line;
+    content: counter(line);
+    transition: color .5s ease;
+  }
+
+  .text {
+    white-space: pre;
+  }
+
+  .lit {
+    background: color-mix(in srgb, var(--light) 27%, transparent);
+    box-shadow: inset 3px 0 var(--light);
+    transition-duration: .08s;
+  }
+
+  .lit::before {
+    color: #fff;
+  }
+
+  .value {
+    margin-left: 2.2em;
+    padding: .1em .6em;
+    border-radius: 6px;
+    background: var(--light);
+    color: #14151a;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wrong .text {
+    text-decoration: underline wavy #f14c4c 1.5px;
+    text-underline-offset: 4px;
+    text-decoration-skip-ink: none;
+  }
+
+  /* As wide as the window, not as its longest line. */
+  .problem {
+    display: block;
+    width: 0;
+    min-width: calc(100% - 78px);
+    margin: 7px 20px 9px 58px;
+    padding: 9px 14px;
+    border-left: 3px solid #f14c4c;
+    background: #3a1d1d;
+    color: #ffd7d7;
+    font: 500 13px/1.5 "JetBrains Mono", monospace;
+    white-space: normal;
+  }
+
+  @media (max-width: 760px) {
+    pre {
+      font-size: 12.5px;
+    }
+
+    .line {
+      padding-left: 46px;
+    }
+
+    .line::before {
+      width: 30px;
+    }
+
+    .problem {
+      margin-left: 46px;
+    }
+  }
+</style>
+
+<style global>
+  .story .code-window i {
+    font-style: normal;
+  }
+</style>

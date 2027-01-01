@@ -1,0 +1,111 @@
+import type { HomeSamples } from '#server/documentation';
+import { Code } from './Code.auwla';
+
+type Target = {
+  id: 'bun' | 'node' | 'vercel' | 'cloudflare' | 'static';
+  name: string;
+  /** What `auwla build` writes. */
+  files: string[];
+  command: string;
+};
+
+const TARGETS: Target[] = [
+  { id: 'bun', name: 'Bun', files: ['dist/server.js', 'dist/client/'], command: 'bun dist/server.js' },
+  { id: 'node', name: 'Node.js', files: ['dist/server.js', 'dist/client/'], command: 'node dist/server.js' },
+  { id: 'vercel', name: 'Vercel', files: ['.vercel/output/'], command: 'npx vercel deploy --prebuilt' },
+  { id: 'cloudflare', name: 'Cloudflare', files: ['.cloudflare/output/v1/'], command: 'npx cf deploy --prebuilt' },
+  { id: 'static', name: 'No server', files: ['dist/index.html', 'dist/assets/'], command: '' },
+];
+
+export function Deploy({ samples, here }: { samples: HomeSamples; here: boolean }) {
+  let target = TARGETS[0]!;
+  let begun = false;
+
+  function choose(next: Target) {
+    begun = true;
+    target = next;
+  }
+
+  $effect(() => {
+    if (here && !begun) {
+      const timer = setTimeout(() => choose(TARGETS[3]!), 1100);
+      return () => clearTimeout(timer);
+    }
+  });
+
+  return (
+    <>
+      <Code sample={samples[target.id]} lit={['runtime']} />
+
+      <div class="card deploy">
+        <div class="targets" role="group" aria-label="Where it runs">
+          for (const one of TARGETS) {
+            <button key={one.id} type="button" aria-pressed={one.id === target.id} @click={choose(one)}>one.name</button>
+          }
+        </div>
+        <div class="terminal">
+          <p><b>"$ "</b> "npx auwla build"</p>
+          for (const file of target.files) {
+            <p key=file class="file">file</p>
+          }
+          if (target.command) {
+            <p><b>"$ "</b> target.command</p>
+          } else {
+            <p class="file">"Upload dist/ to any host."</p>
+          }
+        </div>
+      </div>
+    </>
+  );
+}
+
+<style>
+  .deploy {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .targets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .targets button {
+    padding: 9px 16px;
+    border: 2px solid #14151a;
+    border-radius: 10px;
+    background: none;
+    font-weight: 600;
+  }
+
+  .targets button[aria-pressed="true"] {
+    background: #14151a;
+    color: #fff;
+  }
+
+  .terminal {
+    flex: 1;
+    min-height: 190px;
+    padding: 18px 20px;
+    border-radius: 10px;
+    background: #181818;
+    color: #e7e7e7;
+    font: 400 14.5px/1.9 "JetBrains Mono", monospace;
+    overflow-wrap: anywhere;
+  }
+
+  .terminal p {
+    margin: 0;
+  }
+
+  .terminal b {
+    color: #23d18b;
+    font-weight: 400;
+  }
+
+  .terminal .file {
+    color: #a5a5a5;
+  }
+</style>

@@ -7,6 +7,7 @@ import json from '@shikijs/langs/json';
 import jsonc from '@shikijs/langs/jsonc';
 import shell from '@shikijs/langs/shellscript';
 import typescript from '@shikijs/langs/typescript';
+import darkPlus from '@shikijs/themes/dark-plus';
 import githubDark from '@shikijs/themes/github-dark-default';
 import githubLight from '@shikijs/themes/github-light';
 import GithubSlugger from 'github-slugger';
@@ -15,7 +16,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { posix, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import vsctm from 'vscode-textmate';
+import type { CodeSample } from '../server/documentation';
 import { SITE_ORIGIN } from '../src/site';
+import { HOME_SAMPLES, type SampleSource } from './home-samples';
 
 const { parseRawGrammar } = vsctm;
 
@@ -43,65 +46,6 @@ const languageLabels: Record<string, string | undefined> = {
   ts: 'TypeScript',
   tsx: 'TSX',
 };
-
-const HOME_SAMPLES = {
-  counter: {
-    language: 'auwla',
-    source: `// Counter.auwla
-export function Counter() {
-  let count = 0;
-  const doubled = count * 2;
-
-  function increment() {
-    count++;
-  }
-
-  return (
-    <button onClick=increment>
-      "{count} × 2 = {doubled}"
-    </button>
-  );
-}`,
-  },
-  live: {
-    language: 'ts',
-    source: `// server/functions/notes.ts
-import { define } from '../define';
-
-export const getNotes = define.function({
-  async get({ services }) {
-    return services.notes.list();
-  },
-
-  live: () => ['notes'],
-});
-
-export const addNote = define.function({
-  async post({ services }, text: string) {
-    return services.notes.add(text);
-  },
-
-  updates: () => ['notes'],
-});`,
-  },
-  page: {
-    language: 'auwla',
-    source: `// src/Notes.auwla
-import { getNotes } from '#server-functions/notes';
-
-export function Notes() {
-  const notes = getNotes();
-
-  return (
-    <ul>
-      for (const note of notes) {
-        <li key={note.id}>note.text</li>
-      }
-    </ul>
-  );
-}`,
-  },
-} as const;
 
 type LocalPath = `/${string}`;
 
@@ -184,9 +128,18 @@ function createMarkdown() {
   return markdown;
 }
 
-let cachedHighlighter: Promise<(source: string, language: string) => string> | undefined;
+interface Highlighter {
+  /** A code block of the docs, in the colors of both themes. */
+  docs(source: string, language: string): string;
+  /** A piece of code on the home page, line by line, in the editor colors of its film. */
+  home(sample: SampleSource): CodeSample;
+}
 
-function loadHighlighter(repoRoot: string): Promise<(source: string, language: string) => string> {
+const LINE_NAME = / *\/\/@([\w-]+)$/;
+
+let cachedHighlighter: Promise<Highlighter> | undefined;
+
+function loadHighlighter(repoRoot: string): Promise<Highlighter> {
   cachedHighlighter ??= (async () => {
     const tsxPath = resolve(repoRoot, 'packages/jsx-plus/editor-assets/vendor/TypeScriptReact.tmLanguage');
     const tsx = await readFile(tsxPath, 'utf8');
@@ -194,12 +147,36 @@ function loadHighlighter(repoRoot: string): Promise<(source: string, language: s
     const auwla = { ...grammar, name: 'auwla' } as unknown as LanguageRegistration;
     const syntax = await createHighlighterCore({
       engine: createJavaScriptRegexEngine({ forgiving: true }),
-      themes: [githubLight, githubDark],
+      themes: [githubLight, githubDark, darkPlus],
       langs: [auwla, css, html, json, jsonc, shell, typescript],
     });
     const escape = new MarkdownIt().utils.escapeHtml;
 
-    return (source: string, language: string) => {
+    function home({ file, language, source }: SampleSource): CodeSample {
+      const sourceLines = source.split('\n');
+      const names = sourceLines.map((line) => LINE_NAME.exec(line)?.[1] ?? '');
+      const shown = sourceLines.map((line) => line.replace(LINE_NAME, '')).join('\n');
+      const { tokens } = syntax.codeToTokens(shown, { lang: language, theme: darkPlus.name! });
+      const lines = tokens.map((line, index) => {
+        // Neighbors of one color share an element, and the color of plain text comes from the page.
+        const runs: { color: string | undefined; text: string }[] = [];
+        for (const { content, color } of line) {
+          const last = runs.at(-1);
+          if (last && (last.color === color || content.trim() === '')) {
+            last.text += content;
+          } else {
+            runs.push({ color, text: content });
+          }
+        }
+        const html = runs.map(({ color, text }) => (
+          color === darkPlus.colors!['editor.foreground'] ? escape(text) : `<i style="color:${color}">${escape(text)}</i>`
+        )).join('');
+        return { name: names[index]!, html };
+      });
+      return { file, lines };
+    }
+
+    function docs(source: string, language: string): string {
       const lang = languages[language];
       if (!lang) return '';
       const lines = syntax.codeToTokensWithThemes(source, {
@@ -217,7 +194,9 @@ function loadHighlighter(repoRoot: string): Promise<(source: string, language: s
           return text;
         }).join('')
       )).join('\n');
-    };
+    }
+
+    return { docs, home };
   })();
   return cachedHighlighter;
 }
@@ -268,7 +247,8 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
   }
 
   const markdown = createMarkdown();
-  const highlight = await loadHighlighter(repoRoot);
+  const highlighter = await loadHighlighter(repoRoot);
+  const highlight = highlighter.docs;
 
   function resolveLink(file: string, href: string): string {
     const match = /^(\.{1,2}\/[^?#]+\.md)([?#].*)?$/.exec(href);
@@ -394,17 +374,9 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
     documentJson[path] = JSON.stringify(rendered);
   }
 
-  function renderBlock(source: string, language: string): string {
-    const fence = '`'.repeat(3);
-    const tokens = markdown.parse(`${fence}${language}\n${source}\n${fence}\n`, {});
-    return markdown.renderer.render(tokens, { ...markdown.options, highlight }, {});
-  }
-
-  const homeSamples = {
-    counter: renderBlock(HOME_SAMPLES.counter.source, HOME_SAMPLES.counter.language),
-    live: renderBlock(HOME_SAMPLES.live.source, HOME_SAMPLES.live.language),
-    page: renderBlock(HOME_SAMPLES.page.source, HOME_SAMPLES.page.language),
-  };
+  const homeSamples = Object.fromEntries(
+    Object.entries(HOME_SAMPLES).map(([name, sample]) => [name, highlighter.home(sample)]),
+  );
 
   const code = [
     `export const navigationJson = ${JSON.stringify(JSON.stringify(navGroups))};`,

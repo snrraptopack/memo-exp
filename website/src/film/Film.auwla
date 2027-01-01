@@ -1,0 +1,790 @@
+import { clamp, loadFilmData, prefersCalm, type Chapter } from './data';
+import { openFilm, type FilmPlayer } from './film';
+import { PlayButton } from './PlayButton.auwla';
+
+/** The first film: an app is written in an editor and used in a browser. `onLight` gets the color of each chapter. */
+export function Film({ onLight }: { onLight: (color: string) => void }) {
+  let box: HTMLElement | undefined;
+  let stage: HTMLDivElement | undefined;
+  let player: FilmPlayer | undefined;
+  let chapters: Chapter[] = [];
+  let length = 1;
+  let time = 0;
+  let playing = false;
+  const current = chapters.findLastIndex((chapter) => chapter.t <= time);
+
+  function endOf(index: number) {
+    return chapters[index + 1]?.t ?? length;
+  }
+
+  function play(now: boolean) {
+    playing = now;
+    if (now) {
+      player?.play();
+    } else {
+      player?.pause();
+    }
+  }
+
+  function toggle() {
+    play(!playing);
+  }
+
+  function toggleFullScreen() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void box?.requestFullscreen();
+    }
+  }
+
+  $effect(() => {
+    if (!stage) {
+      return;
+    }
+    const element = stage;
+    let left = false;
+    let lit = '';
+
+    void loadFilmData().then((data) => {
+      if (left) {
+        return;
+      }
+      chapters = data.chapters;
+      length = data.length;
+      player = openFilm(element, data, (now) => {
+        time = now;
+        const color = data.chapters.findLast((chapter) => chapter.t <= now)!.color;
+        if (color !== lit) {
+          lit = color;
+          onLight(color);
+        }
+      });
+      play(!prefersCalm());
+    });
+
+    return () => {
+      left = true;
+      player?.close();
+      player = undefined;
+    };
+  });
+
+  return (
+    <section class="film" ref=box aria-label="A film: an app is written in an editor and used in a browser">
+      <div class="stage" ref=stage aria-hidden="true" @click=toggle></div>
+
+      <div class="controls">
+        <PlayButton playing=playing onToggle=toggle />
+        <div class="chapters" data-current={chapters[current]?.name}>
+          for (const [index, chapter] of chapters.entries()) {
+            const done = clamp((time - chapter.t) / (endOf(index) - chapter.t))
+            <button
+              key={chapter.name}
+              type="button"
+              style="flex: {(endOf(index) - chapter.t).toFixed(1)}"
+              aria-current={index === current}
+              @click={player?.seek(chapter.t + .001)}
+            >
+              <span class="track"><i style="transform: scaleX({done})"></i></span>
+              chapter.name
+            </button>
+          }
+        </div>
+        <button class="full" type="button" aria-label="Watch full screen" @click=toggleFullScreen>
+          <svg viewBox="0 0 20 20"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" /></svg>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+<style>
+  /* The windows may leave the stage at the top and the sides; the film ends where the first screen ends. */
+  .film {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: calc(100svh - var(--header-height) - var(--headline-height));
+    min-height: 480px;
+    clip-path: inset(-100vh -100vw 0 -100vw);
+  }
+
+  .film:fullscreen {
+    height: 100vh;
+    background: var(--light);
+  }
+
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin-top: clamp(14px, 2.4vh, 30px);
+  }
+
+  .controls {
+    position: absolute;
+    z-index: 2;
+    right: var(--side);
+    bottom: 16px;
+    left: var(--side);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 5px 6px;
+    border-radius: 12px;
+    background: var(--light);
+    box-shadow: 0 6px 22px rgb(20 21 26 / .24);
+  }
+
+  .full {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+  }
+
+  .full svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+
+  .chapters {
+    display: flex;
+    flex: 1;
+    gap: 10px;
+  }
+
+  .chapters button {
+    min-width: max-content;
+    padding: 5px 0 1px;
+    border: 0;
+    background: none;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: left;
+    opacity: .74;
+  }
+
+  /* A chapter under the pointer must not look like the one that plays. */
+  .chapters button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .chapters button[aria-current="true"] {
+    opacity: 1;
+  }
+
+  .track {
+    display: block;
+    height: 2px;
+    margin-bottom: 4px;
+    border-radius: 1px;
+    background: rgb(20 21 26 / .22);
+    overflow: hidden;
+  }
+
+  .track i {
+    display: block;
+    height: 100%;
+    background: var(--ink);
+    transform-origin: 0 0;
+  }
+
+  @media (max-width: 760px) {
+    .film {
+      height: 140vw;
+      max-height: 84svh;
+    }
+
+    .stage {
+      margin-bottom: 66px;
+    }
+
+    .chapters {
+      flex-wrap: wrap;
+      gap: 0 6px;
+    }
+
+    .chapters::before {
+      width: 100%;
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.2;
+      content: attr(data-current);
+    }
+
+    .chapters button {
+      flex: 1 !important;
+      min-width: 0;
+      padding: 7px 0 5px;
+      font-size: 0;
+    }
+
+    .track {
+      margin: 0;
+    }
+  }
+</style>
+
+<style global>
+  /* ---------- the scene, drawn by film.ts ---------- */
+  .film .world {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+  }
+
+  .film .slab {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+  }
+
+  .film .slab > * {
+    position: absolute;
+  }
+
+  .film .face {
+    overflow: hidden;
+    backface-visibility: hidden;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  .film .body, .film .floor {
+    transform-style: preserve-3d;
+  }
+
+  .film .body i {
+    position: absolute;
+    display: block;
+    border-radius: 9px;
+    transform-origin: 0 0;
+  }
+
+  .film .floor {
+    position: absolute;
+  }
+
+  .film .floor i {
+    position: absolute;
+    display: block;
+    background: radial-gradient(closest-side, rgb(20 21 26 / .42), rgb(20 21 26 / .16) 55%, transparent);
+  }
+
+  /* ---------- the editor ---------- */
+  .film .lights, .cuts .lights {
+    position: absolute;
+    top: 15px;
+    left: 20px;
+    display: flex;
+    gap: 10px;
+  }
+
+  .film .lights i, .cuts .lights i {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #ff5f57;
+  }
+
+  .film .lights i:nth-child(2), .cuts .lights i:nth-child(2) {
+    background: #febc2e;
+  }
+
+  .film .lights i:nth-child(3), .cuts .lights i:nth-child(3) {
+    background: #28c840;
+  }
+
+  .code-editor {
+    display: flex;
+    flex-direction: column;
+    width: 1600px;
+    height: 1000px;
+    border-radius: 18px;
+    background: #1f1f1f;
+    color: #ccc;
+    font: 400 17px/1 "Segoe UI", system-ui, sans-serif;
+    box-shadow: inset 0 0 0 1.5px #3d3d3f;
+  }
+
+  .code-editor .title {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 46px;
+    border-bottom: 1px solid #2b2b2b;
+    background: #181818;
+  }
+
+  .code-editor .command {
+    width: 460px;
+    padding: 6px;
+    border: 1px solid #3a3a3a;
+    border-radius: 7px;
+    background: #232323;
+    color: #a8a8a8;
+    font-size: 15px;
+    text-align: center;
+  }
+
+  .code-editor .middle {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .code-editor .activity {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 26px;
+    width: 58px;
+    padding-top: 18px;
+    border-right: 1px solid #2b2b2b;
+    background: #181818;
+  }
+
+  .code-editor .activity svg {
+    width: 29px;
+    height: 29px;
+    fill: none;
+    stroke: #868686;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .code-editor .activity svg:first-child {
+    stroke: #e7e7e7;
+  }
+
+  .code-editor .side {
+    flex: none;
+    width: 270px;
+    border-right: 1px solid #2b2b2b;
+    background: #181818;
+  }
+
+  .code-editor .side-title {
+    margin: 0;
+    padding: 17px 20px 15px;
+    color: #bbb;
+    font-size: 14px;
+  }
+
+  .code-editor .row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 31px;
+    white-space: nowrap;
+  }
+
+  .code-editor .row.on {
+    background: #37373d;
+    color: #fff;
+  }
+
+  .code-editor .row.root {
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .code-editor .row.new {
+    color: #73c991;
+  }
+
+  .code-editor .row svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: #bbb;
+    stroke-width: 2;
+  }
+
+  /* The name of the new file, as it is typed. */
+  .code-editor .row u {
+    flex: 1;
+    height: 25px;
+    margin-right: 12px;
+    padding-left: 5px;
+    border: 1.5px solid #0078d4;
+    background: #313131;
+    color: #ddd;
+    line-height: 22px;
+    text-decoration: none;
+  }
+
+  .code-editor .kind {
+    flex: none;
+    width: 20px;
+    font: 700 13px "JetBrains Mono", monospace;
+    text-align: center;
+  }
+
+  .code-editor .editor {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .code-editor .tabs {
+    display: flex;
+    flex: none;
+    height: 46px;
+    border-bottom: 1px solid #2b2b2b;
+    background: #181818;
+  }
+
+  .code-editor .tabs div {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 16px;
+    border-right: 1px solid #2b2b2b;
+    color: #9d9d9d;
+  }
+
+  .code-editor .tabs .on {
+    background: #1f1f1f;
+    color: #fff;
+    box-shadow: inset 0 2px #0078d4, 0 1px #1f1f1f;
+  }
+
+  .code-editor .tabs em {
+    width: 18px;
+    font-size: 20px;
+    font-style: normal;
+    text-align: center;
+  }
+
+  .code-editor .crumbs {
+    flex: none;
+    height: 32px;
+    padding: 8px 20px;
+    color: #a0a0a0;
+    font-size: 15px;
+  }
+
+  .code-editor .code {
+    position: relative;
+    flex: none;
+    height: 672px;
+    color: #d4d4d4;
+    font: 400 23px/32px "JetBrains Mono", monospace;
+    font-variant-ligatures: none;
+    white-space: pre;
+    overflow: hidden;
+  }
+
+  .code-editor .scroll {
+    position: absolute;
+    inset: 0;
+  }
+
+  .code-editor .scroll i {
+    font-style: normal;
+  }
+
+  .code-editor .lines div {
+    position: relative;
+    height: 32px;
+    padding-left: 76px;
+  }
+
+  .code-editor .lines div::before {
+    position: absolute;
+    left: 0;
+    width: 46px;
+    color: #6e7681;
+    text-align: right;
+    content: attr(data-n);
+  }
+
+  .code-editor .lines .on {
+    box-shadow: inset 0 1px #2b2b2b, inset 0 -1px #2b2b2b;
+  }
+
+  .code-editor .lines .on::before {
+    color: #ccc;
+  }
+
+  .code-editor .caret {
+    position: absolute;
+    width: 2.5px;
+    height: 30px;
+    margin-top: 1px;
+    background: #e8e8e8;
+  }
+
+  .code-editor .selection i {
+    position: absolute;
+    height: 32px;
+    background: #264f78;
+  }
+
+  .code-editor .popup {
+    position: absolute;
+    z-index: 2;
+    min-width: 430px;
+    margin-top: 34px;
+    padding: 3px;
+    border: 1px solid #454545;
+    border-radius: 6px;
+    background: #202020;
+    box-shadow: 0 8px 22px rgb(0 0 0 / .5);
+  }
+
+  .code-editor .popup div {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 4px;
+  }
+
+  .code-editor .popup div:first-child {
+    background: #04395e;
+    color: #fff;
+  }
+
+  .code-editor .popup b {
+    color: #2aaaff;
+    font-weight: 400;
+  }
+
+  .code-editor .popup svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: #75beff;
+    stroke-width: 1.7;
+  }
+
+  .code-editor .popup .f svg, .code-editor .popup .m svg {
+    stroke: #b180d7;
+  }
+
+  .code-editor .popup .c svg {
+    stroke: #ee9d28;
+  }
+
+  .code-editor .note {
+    position: absolute;
+    z-index: 3;
+    top: 300px;
+    right: 300px;
+    padding: 17px 24px 19px;
+    border-radius: 13px;
+    background: var(--light);
+    color: #14151a;
+    font: 650 35px/1.1 "Schibsted Grotesk", sans-serif;
+    letter-spacing: -.02em;
+    opacity: 0;
+  }
+
+  .code-editor .terminal {
+    flex: 1;
+    border-top: 1px solid #2b2b2b;
+    background: #181818;
+    overflow: hidden;
+  }
+
+  .code-editor .panel-tabs {
+    display: flex;
+    gap: 26px;
+    margin: 0;
+    padding: 12px 20px 9px;
+    color: #9d9d9d;
+    font-size: 14.5px;
+  }
+
+  .code-editor .panel-tabs b {
+    color: #e7e7e7;
+    font-weight: 400;
+    box-shadow: 0 7px 0 -5px #0078d4;
+  }
+
+  .code-editor .output {
+    padding: 2px 20px;
+    font: 400 17px/25px "JetBrains Mono", monospace;
+    white-space: pre;
+  }
+
+  .code-editor .output b {
+    font-weight: 400;
+  }
+
+  .code-editor .dim {
+    color: #8b8b8b;
+  }
+
+  .code-editor .cy {
+    color: #29b8db;
+  }
+
+  .code-editor .gr {
+    color: #23d18b;
+  }
+
+  .code-editor .status {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 24px;
+    height: 30px;
+    padding: 0 18px;
+    border-top: 1px solid #2b2b2b;
+    background: #181818;
+    font-size: 14.5px;
+  }
+
+  .code-editor .gap {
+    flex: 1;
+  }
+
+  /* ---------- the browsers, in both films ---------- */
+  .film .browser, .cuts .browser {
+    width: 720px;
+    height: 644px;
+    border-radius: 12px;
+    background: #fff;
+    color: #333;
+    font: 400 14px/1 "Segoe UI", system-ui, sans-serif;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18);
+  }
+
+  .browser .strip {
+    position: relative;
+    height: 40px;
+    background: #dfe3e8;
+  }
+
+  .browser .strip .lights {
+    top: 14px;
+    left: 15px;
+    gap: 7px;
+  }
+
+  .browser .strip .lights i {
+    width: 11px;
+    height: 11px;
+  }
+
+  .browser .tab {
+    position: absolute;
+    top: 7px;
+    left: 84px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 210px;
+    height: 33px;
+    padding: 0 12px;
+    border-radius: 9px 9px 0 0;
+    background: #fff;
+  }
+
+  .browser .tab::before {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: #14151a;
+    content: '';
+  }
+
+  .browser .tab s {
+    margin-left: auto;
+    color: #777;
+    font-size: 16px;
+    text-decoration: none;
+  }
+
+  .browser .plus {
+    position: absolute;
+    top: 13px;
+    left: 308px;
+    color: #555;
+    font-size: 19px;
+  }
+
+  .browser .tools {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    height: 44px;
+    padding: 0 14px;
+    border-bottom: 1px solid #e3e6ea;
+  }
+
+  .browser .tools svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: #555;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .browser .address {
+    flex: 1;
+    height: 30px;
+    margin-right: 6px;
+    padding: 0 15px;
+    border-radius: 15px;
+    background: #eef0f3;
+    line-height: 29px;
+  }
+
+  .browser .wait {
+    opacity: .35;
+  }
+
+  .browser .view {
+    position: relative;
+    height: 560px;
+    overflow: hidden;
+  }
+
+  .browser .pointer {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    left: 0;
+    width: 25px;
+    height: 30px;
+    transform-origin: 3px 3px;
+  }
+
+  @media (max-width: 760px) {
+    .code-editor .note {
+      top: 500px;
+      right: 475px;
+    }
+  }
+</style>

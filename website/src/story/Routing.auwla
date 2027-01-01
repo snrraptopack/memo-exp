@@ -1,0 +1,214 @@
+import type { HomeSamples } from '#server/documentation';
+import { Icon } from '../Icon.auwla';
+import { Code } from './Code.auwla';
+
+const NOTES = ['Water the plants', 'Call Ama', 'Buy bread'];
+
+/** Which line of the code shows at this address. */
+function lineFor(path: string): 'home' | 'notes' | 'note' | 'missing' {
+  if (path === '/') {
+    return 'home';
+  }
+  if (path === '/notes') {
+    return 'notes';
+  }
+  return /^\/notes\/[^/]+$/.test(path) ? 'note' : 'missing';
+}
+
+/** A small browser with an address of its own, so trying it doesn't move this page. */
+export function Routing({ samples, here }: { samples: HomeSamples; here: boolean }) {
+  const visited = ['/'];
+  let index = 0;
+  let typed = '/';
+  let begun = false;
+  const path = visited[index]!;
+  const line = lineFor(path);
+  const id = path.split('/')[2] ?? '';
+
+  function show(to: number) {
+    index = to;
+    typed = visited[to]!;
+  }
+
+  function go(address: string) {
+    begun = true;
+    const clean = '/' + address.trim().replace(/^\/+|\/+$/g, '');
+    visited.splice(index + 1, visited.length, clean);
+    show(visited.length - 1);
+  }
+
+  $effect(() => {
+    if (here && !begun) {
+      const timer = setTimeout(() => go('/notes'), 900);
+      return () => clearTimeout(timer);
+    }
+  });
+
+  return (
+    <>
+      <Code sample={samples.routes} lit={[line]} />
+
+      <div class="card browser-card">
+        <form class="bar" @submit.prevent={go(typed)}>
+          <button type="button" aria-label="Back" disabled={index === 0} @click={show(index - 1)}><Icon name="back" size={19} /></button>
+          <button type="button" aria-label="Forward" disabled={index === visited.length - 1} @click={show(index + 1)}><Icon name="arrow" size={19} /></button>
+          <label class="address">
+            <span>"my-app.com"</span>
+            <input aria-label="Address" spellcheck={false} autocapitalize="off" maxlength={40} bind=typed />
+          </label>
+        </form>
+
+        <div class="inside">
+          <nav aria-label="The small site">
+            <button type="button" aria-current={path === '/'} @click={go('/')}>"Home"</button>
+            <button type="button" aria-current={path === '/notes'} @click={go('/notes')}>"Notes"</button>
+          </nav>
+
+          <div class="shown" aria-live="polite">
+            if (line === 'home') {
+              <h3>"Welcome"</h3>
+              <p>"Your notes, wherever you are."</p>
+            } else if (line === 'notes') {
+              <h3>"Notes"</h3>
+              <ul>
+                for (const [at, note] of NOTES.entries()) {
+                  <li key=note><button type="button" @click={go(`/notes/${at + 1}`)}>note</button></li>
+                }
+              </ul>
+            } else if (line === 'note') {
+              <h3>NOTES[Number(id) - 1] ?? 'No such note'</h3>
+              <p>"route.params.id is '{id}'"</p>
+            } else {
+              <h3>"Nothing here"</h3>
+              <p>"The server answers 404."</p>
+            }
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+<style>
+  .browser-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 400px;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 12px;
+    border-bottom: 1px solid #d9dce2;
+    background: #eceef2;
+  }
+
+  .bar button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+  }
+
+  .bar button:disabled {
+    opacity: .3;
+  }
+
+  .bar button:not(:disabled):hover {
+    background: #d9dce2;
+  }
+
+  .address {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    padding: 0 16px;
+    border-radius: 99px;
+    background: #fff;
+  }
+
+  .address span {
+    color: #5b606b;
+  }
+
+  .address input {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-weight: 600;
+    outline: none;
+  }
+
+  .address:focus-within {
+    box-shadow: 0 0 0 2px #14151a;
+  }
+
+  .inside {
+    flex: 1;
+    padding: 22px 28px 30px;
+  }
+
+  nav {
+    display: flex;
+    gap: 22px;
+  }
+
+  nav button, li button {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  nav button[aria-current="true"] {
+    box-shadow: 0 3px 0 #14151a;
+  }
+
+  .shown h3 {
+    margin: 34px 0 10px;
+    font-size: clamp(30px, 2.9vw, 42px);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -.035em;
+  }
+
+  .shown p {
+    margin: 0;
+    color: #5b606b;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    border-bottom: 2px solid #e4e6ea;
+  }
+
+  li button {
+    width: 100%;
+    padding: 10px 0;
+    font-weight: 500;
+  }
+
+  li button:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+</style>

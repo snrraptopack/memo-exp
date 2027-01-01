@@ -12,7 +12,7 @@ export function PageHead({ title, description, path, docs = false }: PageHeadPro
   const image = SITE_ORIGIN + (docs ? '/social-docs.png' : '/social-home.png');
   const imageAlt = docs
     ? 'Auwla documentation with a guide index and an example counter component.'
-    : 'The Auwla homepage with its JavaScript headline and interactive counter example.';
+    : 'The Auwla homepage: its headline above two browsers that both show a to-do item just added in one of them.';
 
   return (
     <head>

@@ -4,6 +4,7 @@ import {
   navigationJson,
   searchSectionsJson,
 } from 'virtual:auwla-website/docs';
+import type { HomeSampleName } from '../scripts/home-samples';
 
 type LocalPath = `/${string}`;
 
@@ -38,11 +39,13 @@ export interface RenderedDocument {
   next: DocLink | undefined;
 }
 
-export interface HomeSamples {
-  counter: string;
-  live: string;
-  page: string;
+/** A piece of code on the home page. A line with a name can be lit by the demo beside it. */
+export interface CodeSample {
+  file: string;
+  lines: { name: string; html: string }[];
 }
+
+export type HomeSamples = Record<HomeSampleName, CodeSample>;
 
 let cachedNavigation: DocGroup[] | undefined;
 let cachedHomeSamples: HomeSamples | undefined;

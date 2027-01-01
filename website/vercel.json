@@ -5,6 +5,7 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "redirects": [
-    { "source": "/:path*", "destination": "https://auwla.dev/:path*", "permanent": true }
+    { "source": "/", "destination": "https://auwla.dev", "permanent": true },
+    { "source": "/(.*)", "destination": "https://auwla.dev/$1", "permanent": true }
   ]
 }

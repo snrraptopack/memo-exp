@@ -1,0 +1,142 @@
+import { Group } from '@auwla/data';
+import { searchDocs } from '#server-functions';
+import type { HomeSamples } from '#server/documentation';
+import { DocsLink } from '../DocsLink.auwla';
+import { Code } from './Code.auwla';
+import { createTrace } from './trace';
+
+const PROBLEM = "Argument of type 'number' is not assignable to parameter of type 'string'.";
+
+/** What this site's own search finds. Each new word is a new call to the server. */
+function Found({ words }: { words: string }) {
+  const pages = searchDocs(words);
+
+  return (
+    <Group
+      pending={() => <p class="quiet">"Asking the server…"</p>}
+      error={() => <p class="quiet">"The server can't be reached right now."</p>}
+    >
+      <ul suspend>
+        for (const page of pages.slice(0, 5)) {
+          <li key={page.path}>
+            <DocsLink path={page.path}>page.heading || page.title</DocsLink>
+          </li>
+        }
+        if (pages.length === 0) {
+          <li class="quiet">"Nothing found."</li>
+        }
+      </ul>
+    </Group>
+  );
+}
+
+export function ServerFunctions({ samples, here }: { samples: HomeSamples; here: boolean }) {
+  let typed = '';
+  let words = '';
+  let wrong = false;
+  let lit: string[] = [];
+  const trace = createTrace((names) => {
+    lit = names;
+  });
+  $cleanup(trace.stop);
+
+  function search(text: string) {
+    words = text.trim();
+    wrong = false;
+    if (words.length > 1) {
+      trace.run([['input', 'call'], ['server'], ['list']]);
+    }
+  }
+
+  $effect(() => {
+    if (here && typed === '' && words === '') {
+      typed = 'live';
+      search('live');
+    }
+  });
+
+  return (
+    <>
+      <div class="files">
+        <Code sample={samples.searchServer} lit=lit />
+        <Code sample=(wrong ? samples.searchWrong : samples.search) lit=lit problem=PROBLEM />
+      </div>
+
+      <div class="card">
+        <label>
+          <span>"Search these docs"</span>
+          <input type="search" maxlength={60} bind=typed @input.debounce(220)={search(typed)} />
+        </label>
+        <div class="found">
+          if (words.length > 1) {
+            <Found words=words />
+          } else {
+            <p class="quiet">"Type two letters or more."</p>
+          }
+        </div>
+        <button class="action" type="button" aria-pressed=wrong @click={wrong = !wrong}>
+          wrong ? 'Pass the words again' : 'Pass a number instead'
+        </button>
+      </div>
+    </>
+  );
+}
+
+<style>
+  .files {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  label span {
+    display: block;
+    margin-bottom: 10px;
+    font-weight: 600;
+  }
+
+  label input {
+    width: 100%;
+  }
+
+  .found {
+    flex: 1;
+    min-height: 246px;
+    margin: 14px 0 20px;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    border-bottom: 2px solid #e4e6ea;
+  }
+
+  .quiet {
+    margin: 0;
+    padding: 10px 0;
+    color: #5b606b;
+  }
+</style>
+
+<style global>
+  .story .found a {
+    display: block;
+    padding: 10px 0;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+
+  .story .found a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+</style>

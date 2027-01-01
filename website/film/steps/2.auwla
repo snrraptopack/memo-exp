@@ -1,0 +1,24 @@
+export function App() {
+  const todos: { text: string }[] = [];
+  let text = '';
+
+  function add() {
+    todos.push({ text });
+    text = '';
+  }
+
+  return (
+    <main>
+      <h1>"To-do"</h1>
+      <form @submit.prevent={add}>
+        <input bind=text placeholder="What needs doing?" />
+        <button>"Add"</button>
+      </form>
+      <ul>
+        for (const todo of todos) {
+          <li>todo.text</li>
+        }
+      </ul>
+    </main>
+  );
+}

@@ -1,0 +1,151 @@
+import type { HomeSamples } from '#server/documentation';
+import { Code } from './Code.auwla';
+import { createTrace } from './trace';
+
+type Note = { id: number; text: string };
+
+const SHOWN = 5;
+
+/** One person's page: the list everyone has, and a field of their own. */
+function Page({ person, notes, onAdd }: { person: string; notes: Note[]; onAdd: (text: string) => void }) {
+  let text = '';
+
+  function add() {
+    const note = text.trim();
+    if (note) {
+      onAdd(note);
+      text = '';
+    }
+  }
+
+  return (
+    <section class="card page" aria-label="{person}'s page">
+      <h3>"{person}'s page"</h3>
+      <form @submit.prevent=add>
+        <input aria-label="New note, by {person}" placeholder="New note" maxlength={40} bind=text />
+        <button class="action">"Add"</button>
+      </form>
+      <ul>
+        for (const note of notes) {
+          <li key={note.id} class=(note.id > 2 ? 'new' : '')>note.text</li>
+        }
+      </ul>
+    </section>
+  );
+}
+
+/** The path of one write, slowed down: it is saved, it names what it changed, the read runs again, both pages have it. */
+export function LiveData({ samples, here }: { samples: HomeSamples; here: boolean }) {
+  const notes: Note[] = [
+    { id: 1, text: 'Water the plants' },
+    { id: 2, text: 'Call Ama' },
+  ];
+  let last = 2;
+  let lit: string[] = [];
+  const trace = createTrace((names) => {
+    lit = names;
+  });
+  $cleanup(trace.stop);
+
+  function add(text: string) {
+    last++;
+    const note = { id: last, text };
+    trace.run([['write'], ['updates', 'live'], ['read'], ['shown']]);
+    setTimeout(() => {
+      notes.push(note);
+      if (notes.length > SHOWN) {
+        notes.shift();
+      }
+    }, 960);
+  }
+
+  $effect(() => {
+    if (here && last === 2) {
+      add('Buy bread');
+    }
+  });
+
+  return (
+    <>
+      <div class="files">
+        <Code sample={samples.notesServer} lit=lit />
+        <Code sample={samples.notes} lit=lit />
+      </div>
+      <div class="pages">
+        <Page person="Kofi" notes=notes onAdd=add />
+        <Page person="Esi" notes=notes onAdd=add />
+      </div>
+    </>
+  );
+}
+
+<style>
+  .files, .pages {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  /* Side by side on every screen: both are seen as a note comes in. */
+  .pages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page {
+    min-height: 420px;
+    padding: clamp(14px, 1.6vw, 24px);
+  }
+
+  h3 {
+    margin: 0 0 14px;
+    font-size: 21px;
+    font-weight: 680;
+    letter-spacing: -.02em;
+  }
+
+  form {
+    display: flex;
+    gap: 8px;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  ul {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    padding: 8px 10px;
+    border-bottom: 2px solid #e4e6ea;
+    overflow-wrap: anywhere;
+  }
+
+  .new {
+    animation: story-arrive 3s ease;
+  }
+
+  /* Half a phone's width is too little for a field beside its button. */
+  @media (max-width: 560px) {
+    form {
+      flex-wrap: wrap;
+    }
+
+    input, .action {
+      flex: 1 0 100%;
+    }
+  }
+</style>
+
+<style global>
+  @keyframes story-arrive {
+    0%, 60% {
+      background: var(--light);
+    }
+  }
+</style>

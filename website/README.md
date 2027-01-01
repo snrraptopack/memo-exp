@@ -26,6 +26,26 @@ sets the sidebar and reading order. The server applies Auwla's editor grammar
 to JSX+ examples. Auwla server functions supply the sidebar and pages, and
 `$routed` retains their results in the browser's route state.
 
+## The homepage
+
+- `src/story/stops.ts` has the words of the timeline, `scripts/home-samples.ts` its code.
+- `src/film/` plays the two films from `film-data.json`. The film itself, with its
+  chapters, typed code and camera, is `film/build.ts`. Change it there, then run it
+  from `website/`:
+
+  ```powershell
+  bun film/build.ts
+  ```
+
+- What the film's browsers show was recorded from the real app in `film/steps/`. After
+  a change to those files, record it again in a new app, and build:
+
+  ```powershell
+  bun film/record.ts <folder of a new app>
+  ```
+
+## Addresses and previews
+
 `src/PageHead.auwla` sets the canonical URL and share tags for the homepage
 and each guide. The preview images are 1200 × 630 screenshots of the site in
 `public/social-home.png` and `public/social-docs.png`. The build writes

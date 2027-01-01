@@ -1,0 +1,198 @@
+import { openCuts, type CutsPlayer } from './cuts';
+import { loadFilmData, prefersCalm } from './data';
+import { PlayButton } from './PlayButton.auwla';
+
+/** The second film: one command each opens the same app on Android, on an iPhone and on the desktop. */
+export function Cuts() {
+  let stage: HTMLDivElement | undefined;
+  let player: CutsPlayer | undefined;
+  let playing = false;
+
+  function play(now: boolean) {
+    playing = now;
+    if (now) {
+      player?.play();
+    } else {
+      player?.pause();
+    }
+  }
+
+  $effect(() => {
+    if (!stage) {
+      return;
+    }
+    const element = stage;
+    let left = false;
+
+    void loadFilmData().then((data) => {
+      if (!left) {
+        player = openCuts(element, data);
+        play(!prefersCalm());
+      }
+    });
+
+    return () => {
+      left = true;
+      player?.close();
+      player = undefined;
+    };
+  });
+
+  return (
+    <div class="cuts-frame">
+      <div
+        class="cuts"
+        ref=stage
+        role="img"
+        aria-label="A short film: one command each opens the same to-do app on Android, on an iPhone and on the desktop"
+        @click={play(!playing)}
+      ></div>
+      <div class="cuts-play"><PlayButton playing=playing onToggle={() => play(!playing)} /></div>
+    </div>
+  );
+}
+
+<style>
+  .cuts-frame {
+    position: relative;
+  }
+
+  .cuts-play {
+    --play: 40px;
+    position: absolute;
+    bottom: 20px;
+    left: var(--side);
+  }
+</style>
+
+<style global>
+  .cuts {
+    position: relative;
+    height: min(92svh, 900px);
+    background: #14151a;
+    color: #14151a;
+    cursor: pointer;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .cuts > div, .cuts .set {
+    position: absolute;
+    inset: 0;
+  }
+
+  .cuts .typed {
+    display: grid;
+    place-items: center;
+    font: 600 clamp(25px, 6.6vw, 124px)/1 "JetBrains Mono", monospace;
+    letter-spacing: -.05em;
+    white-space: pre;
+  }
+
+  .cuts .typed b {
+    font-weight: 600;
+  }
+
+  .cuts .typed u {
+    display: inline-block;
+    width: .5em;
+    height: 1.02em;
+    margin-left: .07em;
+    vertical-align: -.16em;
+  }
+
+  .cuts .everywhere {
+    position: absolute;
+    top: 7%;
+    right: 0;
+    left: 0;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -.045em;
+    text-align: center;
+  }
+
+  .cuts .big {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    line-height: .8;
+    letter-spacing: -.055em;
+    white-space: nowrap;
+  }
+
+  .cuts .big.high {
+    align-items: start;
+    padding-top: 13%;
+  }
+
+  .cuts .set {
+    perspective: 1500px;
+  }
+
+  .cuts .set > div {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    transform-style: preserve-3d;
+  }
+
+  .cuts .thing {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-style: preserve-3d;
+  }
+
+  .cuts .thing > i {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+
+  .cuts .thing > .browser {
+    position: absolute;
+    width: 620px;
+    height: 640px;
+    backface-visibility: hidden;
+    overflow: hidden;
+  }
+
+  .cuts .browser .view {
+    height: 556px;
+  }
+
+  .cuts .screen {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    overflow: hidden;
+  }
+
+  .cuts .screen img {
+    position: absolute;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .cuts .island {
+    position: absolute;
+    top: 1.6%;
+    left: 35%;
+    width: 30%;
+    height: 4.1%;
+    border-radius: 99px;
+    background: #0b0b0d;
+  }
+
+  .cuts .mark {
+    position: absolute;
+    border-radius: .6em;
+    mix-blend-mode: multiply;
+  }
+</style>
