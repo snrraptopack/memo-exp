@@ -1,5 +1,11 @@
 # Spec revisions
 
+## 0.1-draft, revision 17 — 2027-01-01
+
+- [events.md](events.md), S-EVENT-VALUE: the type check accepts a handler without parameters wherever it accepts one that
+  takes the event: with modifiers (`@submit.prevent=add`), beside `bind`, and as a member (`store.reset`). Such
+  a handler was reported as an error. One for something else is reported at its own place. What runs is unchanged.
+
 ## 0.1-draft, revision 16 — 2026-12-31
 
 - [grammar.md](grammar.md), G-BOUNDARY rule 7: a text in backticks after another child is a child of

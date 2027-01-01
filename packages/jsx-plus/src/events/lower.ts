@@ -592,6 +592,30 @@ function analyzeEvent(
   };
 }
 
+/**
+ * Call an authored handler, a name or `object.method`, with the event.
+ *
+ * A handler that takes no arguments suits every event, and `onClick={add}` accepts it. TypeScript
+ * doesn't accept the call `add(event)` though, so for checking the handler is passed on as an event
+ * handler instead. A handler for something else is then reported at its own place in the source.
+ */
+function emitHandlerCall(
+  handler: { readonly pieces: readonly Piece[]; readonly optional?: boolean },
+  param: string,
+  checking: boolean,
+): Piece[] {
+  const call = handler.optional ? `?.(${param})` : `(${param})`;
+  if (!checking) {
+    return [...handler.pieces, generated(call)];
+  }
+  const missing = handler.optional ? ' | null | undefined' : '';
+  return [
+    generated(`(<_$R,>(_$h: ((event: typeof ${param}) => _$R)${missing}) => _$h${call})(`),
+    ...handler.pieces,
+    generated(')'),
+  ];
+}
+
 /** Emit a plain JSX `onEvent={...}` attribute when no runtime pipeline is required. */
 function emitPureInlineAttribute(
   analyzed: AnalyzedEvent,
@@ -607,8 +631,7 @@ function emitPureInlineAttribute(
       return [generated(`${propName}={`), ...handler.pieces, generated('}')];
     }
     if (handler.kind === 'member') {
-      const call = handler.optional ? '?.(_$e)' : '(_$e)';
-      return [generated(`${propName}={(_$e) => `), ...handler.pieces, generated(`${call}}`)];
+      return [generated(`${propName}={(_$e) => `), ...emitHandlerCall(handler, '_$e', analyzed.checking), generated('}')];
     }
     if (handler.kind === 'expression') {
       const prefix = handler.isAsync ? 'async ' : '';
@@ -636,11 +659,8 @@ function emitPureInlineAttribute(
     }
   }
 
-  if (handler.kind === 'identifier') {
-    pieces.push(generated('return '), ...handler.pieces, generated(`(${param}); }` + '}'));
-  } else if (handler.kind === 'member') {
-    const call = handler.optional ? `?.(${param})` : `(${param})`;
-    pieces.push(generated('return '), ...handler.pieces, generated(`${call}; }` + '}'));
+  if (handler.kind === 'identifier' || handler.kind === 'member') {
+    pieces.push(generated('return '), ...emitHandlerCall(handler, param, analyzed.checking), generated('; }}'));
   } else if (handler.kind === 'function') {
     // Bind through a typed local so TypeScript contextually types the authored
     // function's parameters from `onEvent` without TS7006 implicit-any errors.
@@ -659,7 +679,7 @@ function emitPureInlineAttribute(
 }
 
 /** Emit the handler argument for `on(...)` or `pipe(...)`. */
-function emitPipelineHandler(handler: HandlerShape): Piece[] {
+function emitPipelineHandler({ handler, checking }: AnalyzedEvent): Piece[] {
   if (handler.kind === 'none') {
     return [generated('void 0')];
   }
@@ -667,8 +687,7 @@ function emitPipelineHandler(handler: HandlerShape): Piece[] {
     return [...handler.pieces];
   }
   if (handler.kind === 'member') {
-    const call = handler.optional ? '?.(_$e)' : '(_$e)';
-    return [generated('(_$e) => '), ...handler.pieces, generated(call)];
+    return [generated('(_$e) => '), ...emitHandlerCall(handler, '_$e', checking)];
   }
   const prefix = handler.isAsync ? 'async ' : '';
   const param = handler.usesEvent ? '$event' : '';
@@ -824,7 +843,7 @@ function emitOnCall(
   useImport: (name: string) => string,
 ): Piece[] {
   const onFn = useImport('on');
-  const handlerPieces = emitPipelineHandler(analyzed.handler);
+  const handlerPieces = emitPipelineHandler(analyzed);
   const modifierPieces = emitModifierList(analyzed, source, useImport);
 
   const optionParts: string[] = [];
@@ -864,7 +883,7 @@ function emitPipeAttribute(
 ): Piece[] {
   const propName = jsxEventPropName(analyzed.attr.eventName);
   const pipeFn = useImport('pipe');
-  const handlerPieces = emitPipelineHandler(analyzed.handler);
+  const handlerPieces = emitPipelineHandler(analyzed);
   const modifierPieces = emitModifierList(analyzed, source, useImport);
 
   return [

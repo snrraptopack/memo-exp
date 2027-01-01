@@ -1,6 +1,6 @@
 # Events and modifiers (`@event`)
 
-0.1-draft, revision 15 (DX-53). Status: implemented profile in `packages/jsx-plus`
+0.1-draft, revision 17 (DX-53). Status: implemented profile in `packages/jsx-plus`
 with runtime helpers in `packages/events` (`@auwla/events`).
 
 `@event` establishes an event context in `.auwla` markup. Ordinary JSX `onClick={handler}`
@@ -36,7 +36,7 @@ ModifierArgs   ::= HostAssignmentExpression ("," HostAssignmentExpression)*
 | Form | Meaning |
 | --- | --- |
 | `@submit.prevent` | Run modifiers only; no handler call |
-| `@click={save}` / `@click=save` | Call `save(event)` on each accepted event |
+| `@click={save}` / `@click=save` | Call `save(event)` on each accepted event. A function without parameters is accepted too, with modifiers and beside `bind` as without (`@submit.prevent=add`) |
 | `@click={obj.save}` / `@click={obj?.save}` | Call `obj.save(event)` / `obj?.save?.(event)` preserving receiver `obj` at event time |
 | `@click={(e) => save(e)}` / `@click={function (e) { ... }}` | Call the authored function with `event` |
 | `@click={count++}` / `@click={save()}` / `@click={makeHandler()}` | Evaluate the expression lazily on each accepted event; never implicitly invoke its return value |

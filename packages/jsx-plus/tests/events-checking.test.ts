@@ -182,6 +182,41 @@ describe('real TypeScript 7.1 LSP checking, hover, rename, and completion for @e
 });
 
 describe('shared editor @event completions and hover (@auwla/jsx-plus/editor/events)', () => {
+  it('accepts a handler without arguments wherever it accepts one, and says where one for something else is', async () => {
+    const uri = documentUri(taskBoardRoot, 'App.auwla');
+    const source = [
+      'export function Probe(props: { onDone?: () => void }) {',
+      '  let text = "";',
+      '  const store = { reset() { text = ""; } };',
+      '  function add() {',
+      '    text = "";',
+      '  }',
+      '  function pick(index: number) {',
+      '    text = String(index);',
+      '  }',
+      '  return (',
+      '    <form @submit.prevent=add>',
+      '      <input bind=text @input=add />',
+      '      <input bind=text @input={store.reset} @keydown.esc={store.reset} />',
+      '      <button @click=add @focus={store.reset} @blur={props?.onDone}>"Add"</button>',
+      '      <button @click.stop={props?.onDone} @focus.once={store.reset} @blur.once={props?.onDone}>text</button>',
+      '      <button @click.stop=pick>"Wrong"</button>',
+      '    </form>',
+      '  );',
+      '}',
+      '',
+    ].join('\n');
+
+    await withLanguageServer(taskBoardRoot, {}, async (server) => {
+      await server.show(uri, source);
+      const diagnostics = await server.diagnostics(uri);
+      expect(diagnostics.map(({ message }) => message.split('\n')[0])).toEqual([
+        expect.stringContaining('is not assignable to parameter of type'),
+      ]);
+      expect(diagnostics[0]!.range.start).toEqual(positionAt(source, source.indexOf('@click.stop=pick') + '@click.stop='.length));
+    });
+  }, 60_000);
+
   it('completes DOM event names after `@` and ignores strings and <style> blocks', () => {
     const tag = '<button @cl>"Go"</button>';
     const result = eventCompletionsAt(tag, tag.indexOf('@cl') + 3);
