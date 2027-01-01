@@ -38,6 +38,8 @@ return <p>{name}</p>;                   // shows the pending policy until then
 
 - The nearest `Group` says what to show while waiting (`pending`) and after a failure (`error`). Each place waits
   on its own.
+- A request follows what it reads, edited in place or not: `filter.page++` asks at the new address for
+  `$fetch('/rows/' + filter.page)`. An edit of a part it doesn't read, `filter.note = 'x'`, doesn't ask.
 - What was loaded stays while it is asked for again, also when the address changed. The newest request wins.
 - A component with `suspend` is prepared off the page and shown as a whole. Its refs and effects run once it is
   shown. If one of its requests fails, the prepared part is kept, and only that request is asked for again.
@@ -56,6 +58,7 @@ is thrown.
 | `whenSourceInputs(inputs, run)` | A *guard*: runs the code if its inputs are there, and gives a marker if not |
 | `presentSourceValue(x)` | Shows the value, or the policy of its `Group` |
 | `retainSourceValue(…)` | A declaration's own request, moved to another address when its inputs change |
+| `retainedPathInput(x, keys)` | Such an input: the part that is read, or the object with the method or getter that is used. An object counts as changed when it was edited since (`mutatedSince`) |
 
 All of them leave any other value as it is.
 

@@ -1,6 +1,7 @@
 /** Source creation borrows the compiler's existing execution and cleanup owners. */
 import {
-  cleanupSites, createComputation, currentBuildFrame, getExtensionStore, isEffectInvocation, type BuildFrame,
+  cleanupSites, createComputation, currentBuildFrame, getExtensionStore, isEffectInvocation, mutatedSince, mutationTime,
+  noteReader, type BuildFrame,
 } from '@auwla/runtime';
 import { askingFor } from './asking';
 import { moduleSourceAdapter } from './resource-adapters';
@@ -32,6 +33,8 @@ interface RetainedSource extends Declaration {
   value: unknown;
   /** Null until it has a value. */
   inputs: readonly unknown[] | null;
+  /** When its value was made from `inputs` (`mutationTime`): an edit in one of them since then makes it again. */
+  madeAt: number;
   readonly computation: ReturnType<typeof createComputation>;
 }
 
@@ -149,7 +152,34 @@ export function moduleDeclaredValue(frame: BuildFrame, declaration: Declaration,
   return declaredValue(owner, declaration, create);
 }
 
-/** A declaration retains its holder while its request inputs change. */
+/**
+ * What a declaration reads of `value`, to tell later whether that changed: `filter.page`. Where the path goes on into a
+ * method, a getter or a text, the object or text that has it, which holds all that they can read. No getter is run.
+ */
+export function retainedPathInput(value: unknown, keys: readonly PropertyKey[]): unknown {
+  let current = value;
+
+  for (const key of keys) {
+    if (typeof current !== 'object' || current === null || isResolvedSource(current)) {
+      return current;
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(current, key);
+
+    if (descriptor === undefined || !('value' in descriptor)) {
+      return current;
+    }
+
+    current = descriptor.value;
+  }
+
+  return current;
+}
+
+/**
+ * A declaration retains its holder while its request inputs change: each to another value, or edited in place
+ * (`filter.page++`, `tags.push(tag)`).
+ */
 export function retainSourceValue(site: string, readInputs: () => readonly unknown[], create: () => unknown): unknown {
   const owner = currentOwner();
 
@@ -182,7 +212,8 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   let same = known !== undefined && known.inputs !== null && len === known.inputs.length;
   if (same) {
     for (let i = 0; i < len; i++) {
-      if (!Object.is(inputs[i], known!.inputs![i])) {
+      const input = inputs[i];
+      if (!Object.is(input, known!.inputs![i]) || (isObject(input) && mutatedSince(input, known!.madeAt))) {
         same = false;
         break;
       }
@@ -215,12 +246,21 @@ export function retainSourceValue(site: string, readInputs: () => readonly unkno
   }
 
   retained.inputs = inputs;
+  // An object that is made for the list, or that only texts and numbers are read of, needs no time.
+  if (inputs.some(isObject)) {
+    if (noteReader !== null) inputs.forEach(noteReader);
+    retained.madeAt = mutationTime();
+  }
 
   return retained.value;
 }
 
+function isObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null;
+}
+
 function addRetained(owner: SourceOwner, site: string): RetainedSource {
-  const retained: RetainedSource = { value: undefined, inputs: null, computation: createComputation(), asker: undefined };
+  const retained: RetainedSource = { value: undefined, inputs: null, madeAt: 0, computation: createComputation(), asker: undefined };
 
   if (owner.bindings !== null) {
     owner.bindings.set(site, retained);

@@ -766,15 +766,17 @@ function collectInputs(
     const named = (unnamed === -1 ? read.path ?? [] : read.path!.slice(0, unnamed)) as readonly string[];
 
     // A part of a name can be a resource where the name itself is a plain object: of a component's props, of an alias
-    // of them, or of a helper's parameter given them. Data descriptors avoid speculative getters.
-    const path = reach !== null ? reach.pathToSource(binding, named) : isParameter(binding) ? named : [];
+    // of them, or of a helper's parameter given them. Data descriptors avoid speculative getters. A retained source
+    // (`reach` is null) compares the part that is read, whatever it is a part of: `filter.page`, not `filter`.
+    const path = reach !== null ? reach.pathToSource(binding, named) : named;
 
     if (reach !== null && path.length === 0 && !reach.holds(binding)) {
       continue;
     }
 
     // `$track(props.user)`, `const user = props.user`: where the path ends says what it is read for.
-    const use = path.length === 0 ? sources.readUse(read) : sources.pathUse(module, endOfPath(module, position, path.length));
+    const ofName = path.length === 0 || (reach === null && !isParameter(binding));
+    const use = ofName ? sources.readUse(read) : sources.pathUse(module, endOfPath(module, position, path.length));
     const handed = use.handed === true;
     const signature = JSON.stringify([!use.payload, handed, path]);
     const uses = seen.get(binding) ?? new Set<string>();

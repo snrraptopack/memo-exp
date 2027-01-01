@@ -240,7 +240,7 @@ export function emitSourceFlow(
   }
 
   for (const [root, inputs] of flow.retained) {
-    const guarded = sourceInputs(inputs, names, data, replacements, raw);
+    const guarded = sourceInputs(inputs, names, data, replacements, raw, 'retainedPathInput');
     const value = copy(root, guarded.replacements);
 
     const retained = expression('$$data.retainSourceValue($$site, () => $$inputs, () => $$value)', {
@@ -791,12 +791,14 @@ function detachNestedBranchTests(
   return is.ConditionalExpression(copied) || is.LogicalExpression(copied) ? visit(copied) : copied;
 }
 
+/** `pathReader`: what reads a path of a name. A guard looks for a request there, and a retained request for what changed. */
 function sourceInputs(
   plan: SourceInputPlan,
   names: Names,
   data: string,
   initial: ReadonlyMap<Node, Node>,
   raw: (node: Node) => Expression,
+  pathReader: 'sourcePathInput' | 'retainedPathInput' = 'sourcePathInput',
 ) {
   const replacements = new Map(initial);
   const cache = plan.branches.length === 0 ? null : names.fresh('_sourceChoices');
@@ -822,8 +824,9 @@ function sourceInputs(
       let value = raw(read.value);
 
       if (read.path.length > 0) {
-        value = expression('$$data.sourcePathInput($$value, $$keys)', {
+        value = expression('$$data.$$reader($$value, $$keys)', {
           data,
+          reader: pathReader,
           value,
           keys: b.ArrayExpression({ elements: read.path.map(stringLiteral) }),
         });
