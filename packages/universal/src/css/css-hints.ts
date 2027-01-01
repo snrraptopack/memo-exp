@@ -233,6 +233,12 @@ function noteHintsOf(rule: Rule, media: string, { notes, placesOwn, stays, takes
     } else if (isBoxBy(node.property, value)) {
       hint.boxed = true;
     }
+    for (const [name, thick] of edgesBy(node.property, value)) {
+      // Most borders are a pixel, which a field has room for. Another is noted, and one of a pixel where it takes that back.
+      if (parseFloat(thick) > 1 || hint[name] !== undefined || notes.hints.some((other) => other[name] !== undefined)) {
+        hint[name] = thick;
+      }
+    }
     if (hasFullCorners) {
       const corners = cornersIn(node.property, value);
       if (corners !== undefined && (mayBeFull(corners) || notes.hints.some((other) => other.corners !== undefined))) {
@@ -299,6 +305,26 @@ function glides(transition: string): boolean {
 /** Whether a declaration says something that is another by what the box is in: any place, and a size of so many percent. */
 function counts(property: PlacedBy, value: string): boolean {
   return /width|height/.test(property) ? value.includes('%') : value !== 'auto';
+}
+
+/** The widths of a border that have names. */
+const THICK: Readonly<Record<string, string>> = { 0: '0px', thin: '1px', medium: '3px', thick: '5px' };
+
+/** How thick a declaration makes the border above and below. Nothing where it says nothing of it, or only the page can tell. */
+function edgesBy(property: string, value: string): readonly ['edgeTop' | 'edgeBottom', string][] {
+  const [, side, width] = /^border(-top|-bottom|-block)?(-width)?$/.exec(property) ?? [];
+  const isWhole = property === 'border';
+  if ((side === undefined && width === undefined && !isWhole) || value.includes('var(')) {
+    return [];
+  }
+  const thicknesses = words(value).flatMap((word) => THICK[word] ?? (/^[\d.]+[a-z]+$/.test(word) ? word : []));
+  // A style alone draws a border of a browser's `medium`. Without a style there is none.
+  const above = thicknesses[0] ?? (/\b(?:solid|dashed|dotted|double|groove|ridge|inset|outset)\b/.test(value) ? THICK.medium! : '0px');
+  const below = width === undefined ? above : side === undefined ? thicknesses[2] ?? above : side === '-block' ? thicknesses[1] ?? above : above;
+  return [
+    ...(side === '-bottom' ? [] : [['edgeTop', above] as ['edgeTop', string]]),
+    ...(side === '-top' ? [] : [['edgeBottom', below] as ['edgeBottom', string]]),
+  ];
 }
 
 /** Where the margins a declaration gives put a box across. Undefined where they say nothing of it. */

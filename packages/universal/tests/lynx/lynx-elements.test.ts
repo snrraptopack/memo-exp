@@ -1906,6 +1906,30 @@ it('gives a field at least the height of its text, so that it can be as tall as 
   expect(styles('input', 'own')).toBe('height: calc(1.4em + 10px + 10px + 2px); ');
 });
 
+it('makes a field with a thicker border that much taller, as the letters are cut off below otherwise', () => {
+  const css = '.card{border:1px solid #ddd}.ring{padding:12px 16px;border:2px solid #ddd}.bare{border:solid red}.under{border-width:0 0 4px}.ring.thin{border-width:1px}';
+  const context = cssContext([css]);
+  toLynxCss(css, context);
+  setStyleNotes(context.notes);
+  // Nothing is noted of a border of a pixel that takes nothing back.
+  expect(context.notes.hints.find(({ classes }) => classes[0] === 'card')).toEqual({ classes: ['card'], boxed: true });
+  const { view } = pageWithView();
+  const styles = (tag: string, name: string) => {
+    const field = html(tag, name, view);
+    flushPage();
+    return fake(field).styles;
+  };
+  expect(styles('textarea', 'ring')).toBe('height: calc(3em + 12px + 12px + 2px + 2px); ');
+  expect(styles('input', 'ring')).toBe('height: auto; min-height: calc(1.4em + 12px + 12px + 2px + 2px); ');
+
+  stubGlobal('SystemInfo', { platform: 'windows' });
+  expect(styles('input', 'ring')).toBe('height: calc(1.4em + 12px + 12px + 2px + 2px); ');
+  expect(styles('input', 'ring thin')).toBe('height: calc(1.4em + 12px + 12px + 1px + 1px); ');
+  expect(styles('input', 'bare')).toBe('height: calc(1.4em + 2px + 2px + 3px + 3px); ');
+  expect(styles('input', 'under')).toBe('height: calc(1.4em + 2px + 2px + 0px + 4px); ');
+  expect(styles('input', 'card')).toBe('');
+});
+
 it('shows a field in the letters that text-transform asks for, and keeps what was typed', () => {
   const css = '.codes{text-transform:uppercase}.plain{text-transform:none}';
   const context = cssContext([css]);

@@ -172,6 +172,9 @@ export interface StyleHint extends SideHints, TableHints {
   /** Its padding above and below: a text field with some is that much taller. */
   readonly padTop?: string;
   readonly padBottom?: string;
+  /** How thick its border is above and below, where some rule has one of more than a pixel: so much taller is a text field too. */
+  readonly edgeTop?: string;
+  readonly edgeBottom?: string;
   /** `appearance: none`: a checkbox that the app draws itself. */
   readonly plain?: true;
   /** Whether a `<summary>` has its triangle, where the rule says so: not with `list-style: none`. */
