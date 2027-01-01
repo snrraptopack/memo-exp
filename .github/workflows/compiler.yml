@@ -80,7 +80,7 @@ jobs:
         working-directory: packages/compiler
 
   cases:
-    name: every case on compiler (failures must name their phase)
+    name: every case on the compiler
     if: inputs.suite == 'all' || inputs.suite == 'cases'
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -91,11 +91,10 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: bun run build
-      # Cases for later phases fail by design; the gate fails the job only
-      # when a failure does not name the phase that builds it.
-      - run: COMPILER=next bun test tests/cases > cases.log 2>&1 || true
-        working-directory: packages/compiler
-      - run: bun scripts/phase-gate.ts cases.log
+      - run: |
+          set -o pipefail
+          COMPILER=next bun test tests/cases 2>&1 | tee cases.log | tail -n 200
+        shell: bash
         working-directory: packages/compiler
       # The same source cases as a client-only build compiles them.
       - run: DATA_DELIVERY=client COMPILER=next bun test tests/cases/sources.test.ts
