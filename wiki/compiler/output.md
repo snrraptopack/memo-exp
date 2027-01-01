@@ -1,7 +1,7 @@
 # Compiled output
 
 What compiled code looks like, and why. A native app runs the same output, with a runtime module of its own
-([native](../native/lynx.md)).
+([native](../native/README.md)).
 
 ## The model
 

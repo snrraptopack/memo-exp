@@ -12,7 +12,7 @@
  * these few functions; core-js also repairs engines whose own versions are broken, which an
  * engine that lacks them has no use for.
  *
- * Probed on Lynxtron 0.0.34's main thread (wiki/native/lynx.md, "What the threads have"). Additions
+ * Probed on Lynxtron 0.0.34's main thread (wiki/native/page.md, "What the threads have"). Additions
  * from ES2025 on (iterator helpers, the new `Set` methods and others) are not here.
  */
 

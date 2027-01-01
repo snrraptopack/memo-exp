@@ -1,43 +1,34 @@
-# Design
+# Devtools
 
-The approved workflow, and what each step needs. Look and copy follow the canvas; colours and
-type follow the website (`website/src/theme.auwla`): paper `#f4f1ea`, ink `#33241e`, accent
-`#a43812`, Geist and a monospace stack.
+`packages/devtools` is an Auwla app of its own that lies over the page, in development only. An app starts it with `startDevtools()` under
+`import.meta.env.DEV` ([how to use it](../packages/devtools/README.md)).
 
-## The workflow
+## What it does
 
-1. **Turn it on.** A small "Devtools" button in a corner of the page, in development only.
-   Clicking it or `Alt A` turns the devtools on; `Esc` turns them off.
-2. **Hover.** A floating toolbar (Select `V`, Record `R`, server status). The part under the
-   pointer gets an outline and a tag naming its component, its element and its size; the
-   component around it gets a dashed outline. A tip at the bottom says what the keys do.
-3. **Select.** Clicking selects. A panel opens on the right: the component, its source line and
-   "Open in editor", its props, what it reads (and which attribute or text each read drives), and
-   what can change it. It ends with "Start recording".
-4. **Record: your turn.** The devtools ask the person to act: a tip ("Now use the page: tick it,
-   rename it, or wait for the server"), marks on the page next to what can be used, and the same
-   list in the panel with "Do it for me" (fires the real event).
-5. **A change is traced.** Everything that changed lights up, inside the selection and outside
-   it. The panel traces the turn: the event, the handler and its source line, the writes, server
-   calls, what re-ran and how long it took, what changed on the page.
-6. **A change from the server.** A live message is recorded the same way; the new or changed
-   parts are marked "from the server", and the trace starts at the message.
-7. **Stop and review.** A timeline of the turns; dragging it shows the page as it was; a turn can
-   be replayed; the recording can be copied as a bug report.
+- **Turn it on** with the button in the corner or `Alt A`. `Esc` clears what is picked, and then turns it off.
+- **Pick a part of the page.** The panel shows the component that made it, its source line with "Open in editor", its props, what it reads, and
+  the controls on the page that can change it.
+- **Record.** Each *turn* begins at an event the page listens to, or at a change that no event started: a server's answer, a timer. It ends when
+  the page's update finishes, or goes quiet after the server's answers. It holds what started it, the state that changed, the components that ran
+  again, the server calls and live updates, and what the page shows differently. The recording can be copied as text.
+- **Server.** The requests and live updates, each with the live reads it refreshed, and a hint for a write that announced no keys.
 
-The panel also has Server (requests, server functions, live messages) and Performance (update
-counts on the page, cost per turn, hints) tabs.
+## How it is made
 
-## What the runtime must expose
-
-| Need | Where it can come from |
+| File | What it does |
 | --- | --- |
-| The component that made a node, its props, its key | `runtime/src/hot.ts` already keeps, in development, a record per mounted component: its definition key (`./App.tsx#App`), its mount (`id`, `parent`, props cell) and its nodes |
-| Source lines | Definition keys give the file and the component; the compiler's trace locations (`diagnostics.ts`, `TraceLocation`) give lines for events and regions |
-| What a part reads | Computations' dependencies (`computation.ts`); a binding's name needs the compiler to say which binding a version belongs to, in development |
-| A turn: event, handler, writes, re-runs, DOM writes | `diagnostics.ts` traces events, updates, writes and DOM work (`traceEvent`, `traceWrite`, `traceDom`, `traceText`) to an inspector hook |
-| Server calls and live messages | The client side of server functions and of `/_aw/live` |
-| Rows compiled as leaf rows (no component instance) | The row list knows each row's node and item; it needs to name the row component in development |
+| `index.ts` | Puts a host element on the page, renders into its shadow root, mounts the app in an application runtime of its own |
+| `Devtools.tsx`, `theme.ts` | The button, the outlines and the panel, and their styles |
+| `record.ts` | Turns |
+| `server.ts` | What the page and its server say to each other |
+| `changers.ts`, `sites.ts`, `describe.ts` | What can change a part, and the words for where a site writes |
 
-Every hook is development-only: production output and the runtime's production paths do not
-change, and the devtools add nothing to a production bundle.
+- **The page's updates and the devtools' never share a batch**, and the page's styles never reach them.
+- **They never run the app's code.** What the page shows is read from the page. Each noted site is read before and after a turn, so a property such
+  as a field's value counts too, which a DOM observer would miss.
+- **What the runtime tells** comes from `@auwla/runtime/hot`: the component at a node, its props and source, the sites that the compiler noted
+  with what each reads, and each write, render and commit ([the project](compiler/project.md)). Requests and live updates come through the
+  sink `Symbol.for('auwla:diagnostics:v1')`, without their contents.
+- **All of it is development only.** Production output and the runtime's production paths do not change.
+
+Tests: `bun run test` in `packages/devtools`.
