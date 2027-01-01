@@ -1,6 +1,6 @@
-# Two-Way Form Bindings (`bind`)
+# `bind` on form fields
 
-Version: **0.1-draft**, revision **15**.
+`bind=name` shows a variable in a field and writes what the user enters back to it.
 
 ## Syntax (`G-BIND`)
 
@@ -43,12 +43,12 @@ A `bind` attribute may appear on `<input>`, `<textarea>`, and `<select>` opening
 3. **`<input type="radio">`:** Requires a `value` attribute (`JPX1022`). Keeps the authored `value` attribute in place and assigns the exact `value` expression (preserving literal union types such as `'free' | 'pro'`).
 4. **`<select>` and `<select multiple>`:** `<select value={...}>` applies after `<option>` children mount (supporting dynamic `for` option lists) and `setSelectValue` accepts `readonly string[]` for `<select multiple>`. The value is selected again when it or the options changed, and only then: another update leaves the user's choice alone.
 5. **`<input type="file">`:** Rejected with `JPX1021` because file inputs are read-only in browsers; use `@change={files = $event.currentTarget.files}`.
-6. **Unsupported elements (`<div>`, `<button>`, components):** Rejected with `JPX1021` (reserving `bind:prop` for any future multi-prop component bindings). Components are an idea on hold: [bind-on-components.md](../../open-work.md).
+6. **Unsupported elements (`<div>`, `<button>`, components):** Rejected with `JPX1021` `bind` on a component is an idea in [open work](../../open-work.md).
 7. **Conflicting attributes:** Explicit `value` on text/number/range/select or explicit `checked` on checkbox/radio alongside `bind` reports `JPX1022`.
 
 ## Ordering with `@event` and `onInput`/`onChange` (`S-BIND-ORDER`)
 
-Per `wiki/language/README.md` §6.3, `bind` ALWAYS updates its target **before** any authored handler for the same event runs — regardless of attribute order:
+`bind` ALWAYS updates its target **before** any authored handler for the same event runs — regardless of attribute order:
 
 - `<input bind=query @input={log(query)} />` and `<input @input={log(query)} bind=query />` merge into a single inline `onInput` with `query = ...` first (zero runtime imports).
 - `<input bind=query @input.debounce(300)={search(query)} />` and `<input @input.throttle(300)={search(query)} bind=query />` register `bind`'s listener first in the element's `ref` pipeline so `query` is always updated before the modifier chain runs.

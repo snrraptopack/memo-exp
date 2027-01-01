@@ -1,88 +1,111 @@
-# Native CSS blocks: first profile
+# `<style>`
 
-Revision: CSS-1, 2026-11-13. Implementation contract for the first styling slice.
-The user authorized starting implementation after the CSS design discussion.
-The core profile remains revision 8. [styles.cases.json](../../../packages/jsx-plus/tests/spec/styles.cases.json) gives
-the separately identified CSS-001 through CSS-006 conformance fixtures.
-
-## Boundary
-
-This profile accepts **explicit global, static CSS** in a standalone module-level
-block:
+CSS, with three additions: it belongs to a component, `@use` takes rules from elsewhere, and a value may have conditions.
+Everything else is plain CSS and is copied as written, also properties that are newer than Auwla.
 
 ```auwla
-<style global>
-  .card {
-    padding: 4px;
-    color: var(--foreground, black);
-  }
+<style>
+  .file-label { font-weight: bold; }        /* for this file */
+</style>
 
-  @media (min-width: 48rem) {
-    .card { padding: 30px; }
-  }
+<style id="card-look">                      /* a name, used elsewhere */
+  .card { padding: 16px @.expanded:32px; }
 </style>
 
 export function Card() {
-  return <section class="card">"Hello"</section>;
+  <style>                                   /* for this component */
+    @use("./Cards.auwla", "card-look");
+    .title { color: navy; }
+  </style>
+
+  return <article class="card"><h2 class="title">"Card"</h2></article>;
 }
 ```
 
-CSS-1 required `global`. The user's subsequent direction (DX-45) adds
-local-by-default `<style>` and named reusable `<style id="...">` blocks.
-A module-level `<style>` without `global` was an authored syntax error in CSS-1;
-[CSS-3a](style-scopes.md) now extends this with local defaults and named reuse.
-Unsupported attributes remain errors. A `<style>` inside returned markup remains an
-ordinary DOM element and is not extracted.
+## Blocks
 
-Blocks must be complete standalone module items, outside functions, declarations,
-expressions and other markup. Multiple blocks concatenate in source order with a
-newline between them, forming one stylesheet per module. Normal CSS rules apply
-to that combined stylesheet, including placement of `@import` and `@charset`.
-CSS relative URLs and imports resolve relative to the owning module's directory.
+- A `<style>` that stands as a statement is a style block. It is never run. Inside returned markup it is an ordinary
+  element.
+- **In a file** it is for the elements written in that file. **In a component** it is for the elements written in that
+  component, and not for a component inside it.
+- **`<style global>`** is for the whole page.
+- **`<style id="…">`** is only a definition. It shows nothing until `@use` takes it. It stands in the file, not in a
+  component.
+- No block in an `if` or a loop. Use classes for that.
+- Several blocks are one stylesheet, in order.
+- `</style>` inside a CSS text or comment doesn't end the block.
 
-The body is native CSS, without quoted-text/interpolation rules from template
-children. CSS comments, quoted strings and escapes retain their meaning; a
-`</style>` within a CSS string or comment does not close the authoring block.
-Outside those states, `</style>` closes it. CSS is copied without rewriting
-selectors, declarations, keyframes or at-rules. Native CSS semicolons and the
-browser's CSS error recovery apply. Editor CSS diagnostics are advisory and do
-not turn unknown future CSS properties into compiler errors.
+## Scope
 
-## Delivery and tooling
+Each element gets an attribute, and each selector asks for it on its last part: `.card .title` becomes
+`.card .title:where([data-aw-s-…])`. `:where` adds no weight, so which rule wins doesn't change.
 
-JSX+ removes the blocks from host code while retaining host mappings. Its pure
-source-language adapter returns the stylesheet text. The compiler owns the
-generated CSS asset, its import, project updates and Bun/Vite delivery. There is
-no JSX+ build wrapper, Tailwind dependency, generated style element or reactive
-CSS runtime. The single-module JavaScript convenience API alone cannot deliver
-assets; use a project/bundler or the detailed module API.
+- What stands before the last part is free: `body.dark .title` works.
+- `html`, `body` and `:root` mean the page itself, also in a component's block.
+- Children that a component is given keep the scope of where they were written.
+- Inherited properties pass to components inside, as always in CSS.
+- HTML that is put in as a text has no attribute.
+- The attribute comes from the module's path and the component's place in it, so editing CSS doesn't change it.
 
-The companion is named `<module-path>.css`, with a generated side-effect import
-appended to the normalized host module. Do not create a physical file with that
-name. CSS source maps are not provided in this profile; JavaScript maps continue
-to point to the authored `.auwla` code.
+`@media`, `@supports`, `@container`, `@layer`, `@starting-style` and `@scope` work in any block. `@import`,
+`@keyframes` and `@font-face` need `<style global>`.
 
-CSS editor assistance uses a CSS projection separate from TypeScript's checking
-view. Completion, hover and validation positions refer to the authored block.
-Syntax highlighting embeds CSS rather than treating CSS braces as JavaScript.
-An unfinished closing block may project through EOF while typing; builds reject
-a missing closing tag at the opening block's authored location.
+## Nesting
 
-Editor recovery recognizes a bare property name before `}`, `;` or EOF when the
-CSS service reports a missing colon. It reports the error on that property and
-rechecks an equal-width view with the unfinished name blanked, so the parser does
-not borrow a colon from a later selector. Completion still uses the authored
-prefix and edits. Independent errors and genuinely empty-rule warnings remain;
-only empty-rule warnings introduced by the checking repair are omitted. Recovery
-uses the pinned CSS scanner for strings/comments/escapes and is bounded to eight
-passes. Other malformed CSS retains native CSS-service recovery. Production CSS
-is unchanged.
+`&` may be left out: `.card { .title { … } h2:hover { … } }`.
 
-## Deferred
+## `@use(path, id)`
 
-This native foundation is extended by [CSS-2a](style-conditions.md), which accepts
-compact same-element class conditions such as `padding:4px @.loading:40px`.
-Local scope and same-file reuse are defined in [CSS-3a](style-scopes.md). Named
-breakpoint conditions (`@md:30px`), grouped conditions, breakpoint configuration,
-future element `.class` syntax and optional property aliases remain planned under
-`wiki/language/styling.md`.
+Puts the rules of a named block here. They get the scope of the block that uses them. Both are texts. The path is found as
+an import is, and may be the file itself. A named block may use others; a circle is an error. It stands at the top of a
+block.
+
+Relative `url(…)`s keep pointing at the same file. The other file's JavaScript is not loaded.
+
+## Conditions in a value
+
+```css
+.card {
+  padding: 4px @700:24px @.open:30px;
+}
+```
+
+is
+
+```css
+.card { padding: 4px; }
+@media (min-width: 700px) { .card { padding: 24px; } }
+.card.open { padding: 30px; }
+```
+
+- `@700` is a window at least 700 pixels wide. `@40rem` and `@40em` work too.
+- `@.open` is the same element with the class `open`. It is added to the last part of the selector, before `::before`.
+- There must be a value first, and a space before each `@`.
+- The order is kept: when two hold, the later one wins as in CSS. Two conditions are not joined.
+- `!important` at the end is for all of them.
+- Inside a text, a comment, `url(…)` or other brackets, `@` is plain CSS.
+
+## Groups
+
+```css
+.card {
+  padding: 12px;
+  @700 { padding: 24px; .title { font-size: 1.5rem; } }
+}
+```
+
+`@700 { … }` is `@media (min-width: 700px) { … }` at the same place. Groups may be nested, and conditions in a value work
+in them. For a class write `&.open { … }`.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| CSS1001 | Attributes other than `global` or `id`, an empty `id`, or a named block in a component |
+| CSS1002 | `</style>` is missing |
+| CSS1003 | A block in an `if`, a loop or another block |
+| CSS2001 | A malformed condition or group |
+| CSS3001 | A malformed `@use`, a name that is missing or there twice, a circle, or a file that isn't found |
+| CSS3002 | Something that needs `<style global>`, or CSS that isn't complete |
+
+A property that Auwla doesn't know is never an error. The editor may warn about it.

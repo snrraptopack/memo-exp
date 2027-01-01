@@ -2,7 +2,7 @@
  * Every `<style>` error, in the compiler's shape (`Explanation`; `../messages.ts` has the markup's).
  * Codes: CSS1001–CSS1003 the `<style>` tag and its place, CSS2001 conditions (`@.class:`, `@700:`
  * and `@700 { }`), CSS3001 `@use` and named styles, CSS3002 local styles. Codes and ranges are in
- * `wiki/language/spec/styles.md` and its companions; the wording is not pinned there.
+ * `wiki/language/spec/styles.md`; the wording is not pinned there.
  */
 import type { Explanation } from '../diagnostics';
 

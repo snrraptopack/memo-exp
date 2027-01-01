@@ -26,7 +26,7 @@ Edit `styles/Frames.auwla` in Vite: both consumers' CSS updates without replacin
 their component programs. These files are source-only dependencies, so their
 JavaScript imports/code are not executed by a style use. Named resource rules
 such as keyframes still require an explicit global consumer. See the CSS-3b
-contract in `wiki/language/spec/style-reuse.md`.
+contract in `wiki/language/spec/styles.md`.
 
 With adapter 0.0.13, place the cursor inside either argument of an `@use` and
 invoke completion. The first argument suggests relative folders/`.auwla` sources;

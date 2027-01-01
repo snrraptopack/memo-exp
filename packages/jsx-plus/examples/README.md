@@ -95,7 +95,7 @@ ordinary classes; the emitted CSS decides which values apply. Tests run a copy o
 entry (`tests/fixtures/apps/class-conditions`) and apply its emitted stylesheet in both modes. The explicit global profile
 also covers selector lists, pseudo-elements, native grouping rules and authored
 nesting; numeric responsive thresholds have a separate example below, and aliases are later work. See the
-[CSS-2a contract](../../../wiki/language/spec/style-conditions.md).
+[CSS-2a contract](../../../wiki/language/spec/styles.md).
 
 ## Component and file scopes
 
@@ -105,7 +105,7 @@ shared file rules, named/transitive cross-file `@use(path, id)`, direct loop row
 and independent class toggles. A separate imported component and an unstyled
 nested component exercise ownership boundaries with the same class names.
 The emitted selectors use zero-specificity static markers; CSS-3a adds no
-styling runtime. See [the contract](../../../wiki/language/spec/style-scopes.md).
+styling runtime. See [the contract](../../../wiki/language/spec/styles.md).
 
 ## Numeric responsive CSS
 

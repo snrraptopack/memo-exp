@@ -10,4 +10,4 @@ loading and error match, error's later equal-specificity rule wins.
 
 The pseudo-element example tests that the class belongs to `.card` itself.
 Breakpoints, grouped conditions, property aliases and local scoping are later
-slices. See `wiki/language/spec/style-conditions.md` for the provisional CSS-2a contract.
+slices. See `wiki/language/spec/styles.md` for the provisional CSS-2a contract.

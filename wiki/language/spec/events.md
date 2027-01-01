@@ -1,10 +1,8 @@
 # Events and modifiers (`@event`)
 
-0.1-draft, revision 17 (DX-53). Status: implemented profile in `packages/jsx-plus`
-with runtime helpers in `packages/events` (`@auwla/events`).
-
-`@event` establishes an event context in `.auwla` markup. Ordinary JSX `onClick={handler}`
-attributes remain available and keep their existing eager evaluation rules.
+`@click={count++}` runs its expression when the event happens. `onClick={handler}` stays what it is in JSX. The
+reader is in `packages/jsx-plus/src/events`, and the modifiers that need code in the browser are in `packages/events`
+(`@auwla/events`).
 
 ## Grammar (G-EVENT)
 
@@ -71,7 +69,7 @@ Modifiers execute strictly **left to right** (`@click.self.prevent` tests `self`
 
 A chain mounts once with its element or component and lives as long as it. When a list row renders
 again with a new item, the mounted chain keeps its timers and its used-up `.once`, and its handler
-and modifier arguments read the new item (`refreshRef`, `../../wiki/compiler/refs.md`). A handler
+and modifier arguments read the new item (`refreshRef`, [refs](../../compiler/refs.md)). A handler
 that a timing modifier runs after the dispatch finds its element in `$event.currentTarget`.
 
 A modifier's arguments cannot `await` (JPX1016): a modifier decides while the event is handled.
@@ -90,7 +88,7 @@ A modifier's arguments cannot `await` (JPX1016): a modifier decides while the ev
 
 ### Runtime modifiers (`@auwla/events`, auto-imported unless shadowed in scope)
 
-Per DX-53, these modifiers are functions exported from `@auwla/events`. The compiler imports
+These modifiers are functions exported from `@auwla/events`. The compiler imports
 them automatically (aliased at the end of the module) only when used and **not** shadowed by
 a binding of the same name in lexical scope. Any function or modifier of that name in lexical
 scope wins.
@@ -103,7 +101,7 @@ scope wins.
 | `.delay(wait = 0)` | Delays each accepted event by `wait` ms; cancels all pending timers on unmount |
 | `.once` | Runs at most once when reached in the chain; detaches native DOM listener without cancelling downstream timers |
 | `.outside` | Listens on `ownerDocument` (capture phase by default) and passes events whose target/composedPath is outside the element |
-| `.log(...args)` | Always logs via `console.log` in development and production (DX-53). No args logs `event`; expressions evaluate at event time |
+| `.log(...args)` | Always logs via `console.log` in development and production. No args logs `event`; expressions evaluate at event time |
 | `.emit(name, detail?, options?)` | Dispatches a bubbling, cancelable `CustomEvent` from the element; expressions evaluate at event time |
 | `.flag(className, duration?)` | Adds `className` while the handler (or its returned Promise) runs, and for `duration` ms after it; several classes are separated by spaces; cleans up on unmount |
 | `.sel(selector)` | Passes when `event.target` is an `Element` matching `selector` |
