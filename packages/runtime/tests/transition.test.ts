@@ -145,3 +145,20 @@ it('cuts off each look that moves sideways at the sides of its region', () => {
     expect(cut).toBe(true);
   }
 });
+
+/**
+ * One page out and then the other in shows what is behind both: the website's yellow title band flashed white at each
+ * page (2027-01-01). With the same times for both, added up, what the pages have in common never changes.
+ */
+it('keeps what both pages have as it is in a fade', () => {
+  const css = readFileSync(new URL('../transitions.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+  const said = (side: 'old' | 'new', property: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, selectors]) => selectors!.includes(`::view-transition-${side}(.fade)`))
+    .map(([, , body]) => new RegExp(`${property}: ([^;]+);`).exec(body!)?.[1])
+    .findLast((value) => value !== undefined);
+  for (const side of ['old', 'new'] as const) {
+    expect(said(side, 'mix-blend-mode')).toBe('plus-lighter');
+  }
+  expect(said('old', 'animation')).toMatch(/^aw-fade-out /);
+  expect(said('new', 'animation')).toBe(said('old', 'animation')!.replace('aw-fade-out', 'aw-fade-in'));
+});

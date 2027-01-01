@@ -632,6 +632,9 @@ begins, so the region also has `--aw-shift` set on the root: how far down the ol
 The browser draws both above the whole page, so nothing the region stands in cuts them off. A look that moves sideways
 (`slide`, `push`) therefore clips its `::view-transition-group` at the sides, for a region that is a column in a wide
 window (`transition.test.ts`). A new look with `translateX` needs the same.
+In `fade` both pages take the same time in the same way and are added up (`plus-lighter`), so what they have in common
+never changes. One out before the other is in shows what is behind them: a colored band flashed white at each page of
+the website. A native page has no blending, and shows a little of what is behind them halfway.
 
 `@auwla/runtime/transition` provides the named DOM region and the explicit
 `createTransition().run(update)` API. The region stores its selection function

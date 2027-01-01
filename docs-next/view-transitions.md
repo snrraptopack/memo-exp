@@ -130,7 +130,7 @@ export function App() {
 
 | `look` | How the new page comes | Going back |
 | --- | --- | --- |
-| `fade` | The old page fades out, and the new one fades in. | The same. |
+| `fade` | The old page fades into the new one. What both have, such as a colored header, stays still. | The same. |
 | `slide` | Both move a little to the left as they fade, as between Android's pages. | They move to the right. |
 | `push` | From the right edge, over the old page, as between an iPhone's pages. | The page leaves to the right, and the one below appears. |
 | `rise` | From below, for something that opens over the page. | It sinks again. |
@@ -235,6 +235,10 @@ browser's `document.startViewTransition()`:
   }
 </style>
 ```
+
+Here the old page is gone before the new one is all there, so for a moment you see
+what is behind them. On pages with a colored header that looks like a flash. Use
+`look="fade"` for those, or keep the header outside the region.
 
 To use one look for several regions, name it: `look="lift"` is
 `::view-transition-old(.lift)` and `::view-transition-new(.lift)` in CSS.
