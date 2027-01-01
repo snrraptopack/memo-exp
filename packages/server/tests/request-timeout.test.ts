@@ -1,4 +1,4 @@
-/** How long a request may take to be answered: `serve({ requestTimeout })` (FINALIZE P3). */
+/** How long a request may take to be answered: `serve({ requestTimeout })`. */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { createDefine, serve } from '../src/index';
 import { createAnswerLimit, DEFAULT_REQUEST_TIMEOUT, resolveRequestTimeout } from '../src/request-timeout';
@@ -37,7 +37,7 @@ describe('requestTimeout', () => {
     expect(warning[0]).toBe('auwla: warning: GET /never took longer than 50 ms, so it was answered 504');
     expect(warning[2]).toStartWith('Why: ');
     expect(warning[3]).toStartWith('Fix: ');
-    expect(warning.at(-1)).toBe('[AW-W009] docs-next/reference/errors.md#aw-w009');
+    expect(warning.at(-1)).toBe('[AW-W009] docs/reference/errors.md#aw-w009');
   });
 
   it('throws away an answer that comes after the limit', async () => {

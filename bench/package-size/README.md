@@ -34,12 +34,7 @@ Gzip sizes are not additive, so the package graph gzip sizes must not be
 reported as the runtime's contribution to an application bundle.
 
 The benchmark fails if the Todo browser JavaScript exceeds 30,000 B raw or
-11,000 B gzip. On 2026-10-04 it measured 35,144 B raw / 12,584 B gzip after
-preserving runtime module boundaries, down from 35,697 B raw / 12,784 B gzip.
-It still fails the budget. The ceiling is unchanged; the runtime architecture
-needs further reduction. The earlier 2026-09-30 measurement was 29,869 B raw /
-10,850 B gzip, before subsequent runtime growth.
-It also rejects hydration, HMR, and Node host markers in that
+11,000 B gzip. It also rejects hydration, HMR, and Node host markers in that
 browser output.
 
 The live measurements printed by `bun run bench:size` are authoritative. Todo
@@ -60,9 +55,7 @@ attribute minified bytes to runtime modules and generated application code.
 Compression savings cannot be calculated by adding per-module gzip figures.
 
 `bench:size:html` measures HTML and the single browser program selected for each
-document, alongside a direct JS-entry compilation. The host-scope/polling batch compares the same stable fixtures against
-`7873aef`; results and interpretation are recorded in
-`../../docs/browser-bundle-architecture.md`. Published/source attribution checks
+document, alongside a direct JS-entry compilation. Published/source attribution checks
 also verify that ordinary counters omit request storage and the opaque driver,
 while opaque sources retain polling. HTML-associated and ordinary DOM-creation
 figures measure different products and should be identified when reporting them.
@@ -86,9 +79,7 @@ use their dedicated production tests. The current audit verified 44 graphs from
 
 `bun run bench:size:capabilities` audits optional public utility, adapter and server
 APIs independently in source/published graphs. Server probes measure server code,
-not browser payload. Findings, limits and paired evidence are in
-[Optional package cost](../../docs/package-capability-audit.md). The removed CSS
-package is no longer a probe or workspace dependency.
+not browser payload.
 
 Include the optional hydration capability in these same graphs with:
 
@@ -174,8 +165,6 @@ The runtime build preserves module boundaries so unrelated feature initializatio
 does not survive alongside a used helper. The full distributed ESM graph has
 more files and can be larger in aggregate while applications ship less. Both
 figures are reported; the application figures drive bundle decisions.
-See [Browser JavaScript architecture](../../docs/browser-bundle-architecture.md)
-for the baseline, the Marko example analysis and the ordered implementation plan.
 
 The HTML audit includes `future-markup-1-cards` and `future-markup-24-cards`.
 These place static content inside a component that is initially rendered and
@@ -193,66 +182,3 @@ Production SSR browser tests separately verify initial node identity and later
 component state, prop updates and recreation. Read-only fetch/Group source
 audits also reject retained resource-write implementation code; public bundled
 constructor tests verify that explicitly exposed resource writes stay available.
-
-## Historical architecture milestone checkpoint
-
-Source audits use archived runtime sources unchanged and require the compiler
-hooks used by the selected fixtures. Incompatible baselines fail instead of
-receiving API aliases. The paired production audit builds each compiler revision
-without patching it, against the current runtime; that boundary must also be
-API-compatible. To cross a removed API, build each entire revision with its own
-compiler and runtime.
-
-The 2026-10-06 architecture milestone checkpoint is recorded in
-[Browser JavaScript architecture](../../docs/browser-bundle-architecture.md).
-Reproduce its three distinct products after building runtime and compiler:
-
-```bash
-bun run bench:size:ssr --before-ref=9f844f2
-bun run bench:size:audit --verify --before-ref=674001c --fixture=owner-counter --fixture=input-list --fixture=owner-list --fixture=mixed-lists
-bun run bench:size:audit --hydrate-program --verify --before-ref=9f844f2 --fixture=owner-counter --fixture=composition --fixture=input-list --fixture=owner-list --fixture=request-routed-group --fixture=request-markup
-```
-
-SSR archives compiler/Vite while holding current runtime packages constant.
-Source audits archive runtime/data/router and use the current compiler; the
-hydration comparison uses the baseline's general entry and current selected
-bootstrap. Reports include HEAD, baseline and dirty state. These payload checks
-do not measure CPU performance. The general entry's separate cost is available
-with `--hydrate` instead of `--hydrate-program`.
-
-## Retained caller-slot creation
-
-For retained caller-slot creation, use the production delivery audit:
-
-```bash
-bun run bench:size:ssr --before-ref=6c48d1c --fixture=composition-recreated-slot-1 --fixture=composition-recreated-slot-24 --fixture=request-recreated-slot-1 --fixture=request-recreated-slot-24
-bunx vitest run --config packages/vite/vitest.config.ts tests/initial-ssr.test.ts -t "retained caller slot markup"
-```
-
-These stable authored fixtures check small and large future-creation costs.
-The production browser group validates adoption and later interaction; the generic
-source audit's browser verifier does not cover these structural fixture shapes.
-Measurements and limitations are recorded in
-[Browser JavaScript architecture](../../docs/browser-bundle-architecture.md).
-
-## Canonical key interning estimate
-
-After building an application, run:
-
-```bash
-bun run bench/package-size/interning-estimate.ts <assets-directory>
-```
-
-The script estimates how much replacing canonical state-key text with short IDs
-could save. It substitutes matching text in the final JavaScript chunks and
-recompresses them.
-It does not produce runnable code or include the dictionary and runtime support
-that a real implementation would need.
-
-On 2026-09-30, the todo bundle had 10 distinct keys and 26 occurrences. The
-hypothetical substitution saved 521 B raw and 37 B gzip. Fieldnotes had 8 keys
-and 61 occurrences across 10 chunks; it saved 1,096 B raw and 74 B gzip.
-These small gzip savings do not currently justify adding an integer-key
-protocol. The runtime also uses dotted-path prefix matching, independently
-installed module fragments, and string keys at API boundaries; an actual
-implementation must preserve those behaviors and measure its full cost.

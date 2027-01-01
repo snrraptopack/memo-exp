@@ -1,5 +1,5 @@
 /**
- * Signing in as someone else without a page load (FINALIZE G1.23), in a built app and a real
+ * Signing in as someone else without a page load, in a built app and a real
  * browser. Before 2026-11-27 a read that stayed on screen, a module-level read and the layout's
  * `$routed` kept the first person's data, and `clearDataRuntime()` left readers idle for good.
  * `reloadData()` loads every read again, and the router prepares and builds the page anew.

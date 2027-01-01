@@ -22,7 +22,7 @@ function compile(helper: string, optimize = true): string {
 
 /**
  * Whether the call of `help` is observed. A compiled helper's call is observed by the edit
- * clock (`observeCompiled`, `wiki3/plan.md` step 1), any other by a snapshot. A proven
+ * clock (`observeCompiled`, `wiki/compiler/handlers.md`), any other by a snapshot. A proven
  * helper's call is a plain call, observed by neither.
  */
 function observes(code: string): boolean {

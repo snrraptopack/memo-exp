@@ -49,7 +49,7 @@ class SessionExpired extends Error {}
 
 /**
  * A control reached a server that doesn't know the session while its stream is still open: the app
- * runs as several instances, and the load balancer sent the control to another one (FINALIZE L8).
+ * runs as several instances, and the load balancer sent the control to another one.
  */
 class SessionElsewhere extends Error {}
 

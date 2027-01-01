@@ -21,7 +21,7 @@ describe('$snapshot is a declaration initializer', () => {
       '    const saved = $snapshot(draft);',
       '    send(saved);',
       '',
-      '[AW-E002] docs-next/reference/errors.md#aw-e002',
+      '[AW-E002] docs/reference/errors.md#aw-e002',
     ].join('\n'));
   });
 

@@ -1,6 +1,6 @@
 /**
- * CSS Tree loads with the first file that has a `<style>`, not with JSX+ (`src/styles/load.ts`,
- * FINALIZE P10). Each check runs in a fresh process, since this one's tests have loaded it already.
+ * CSS Tree loads with the first file that has a `<style>`, not with JSX+ (`src/styles/load.ts`).
+ * Each check runs in a fresh process, since this one's tests have loaded it already.
  */
 import { expect, it } from 'bun:test';
 import { packageRoot } from './rpc';

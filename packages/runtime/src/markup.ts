@@ -66,7 +66,7 @@ function buildTemplate(document: DocumentLike, roots: readonly TemplateNode[], n
 /**
  * A server's document renders views (`view.ts`), which a server build makes. A browser's build
  * there means the server was built without `routedEnvironment: 'server'`: its pages would come
- * from a second renderer, which the server no longer has (`wiki5/design.md`).
+ * from a second renderer, which the server no longer has (`wiki/compiler/server-html.md`).
  */
 function refuseBrowserProgram(document: DocumentLike): void {
   if ((document as Partial<ViewDocument>).cloneView !== undefined) {

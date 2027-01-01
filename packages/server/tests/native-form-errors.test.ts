@@ -1,6 +1,6 @@
 /**
  * A form sent without JavaScript and refused with `error(data, { status })` renders with the same
- * error the browser would have had: its message, status and body (FINALIZE N2).
+ * error the browser would have had: its message, status and body.
  */
 import { describe, expect, it } from 'bun:test';
 import { formActionField, formInstanceField } from '@auwla/runtime';

@@ -44,9 +44,6 @@ const ENOUGH_DAYS = 3;
 /**
  * The pages, and what the screens show of them all together. That is worked out once, when a page changes,
  * and the screens only read it.
- *
- * It is plain data with functions beside it, not a class with methods: Auwla looks through all that an
- * object holds around each call of a method on it, and this one holds every page (`verse/auwla-bugs.md`).
  */
 export const journal = {
   /** The pages, by their day. */

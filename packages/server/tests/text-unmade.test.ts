@@ -1,5 +1,5 @@
 /**
- * Components a page written as text prints without an instance (`wiki5/text.md`, "A component with no
+ * Components a page written as text prints without an instance (`wiki/compiler/server-html.md`, "A component with no
  * instance"). Nothing of it may show: each call in a component runs as often as it would with one,
  * whenever the instance is made later. `Date.UTC` stands for such a call: the compiler knows nothing
  * of the counting one it is replaced with here.

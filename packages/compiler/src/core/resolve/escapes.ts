@@ -1,5 +1,5 @@
 /**
- * Escaping functions (`wiki/compiler/output.md`, "Phase 3 design", rule 5).
+ * Escaping functions (`wiki/compiler/output.md`, "Reads through unknown callers").
  *
  * A function escapes when its value leaves the code that creates it: it is
  * stored, passed, returned, exported, aliased, or is a method or accessor. Unknown

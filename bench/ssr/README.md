@@ -13,13 +13,13 @@ bun run bench:ssr
 comparison with Vue, Svelte, Solid and React (`table-1000/`: the same seeded data and markup),
 with and without markers. Its gate compares each HTML with `table-1000/expected.ts`, written by
 hand from the data, before timing; `--quick` checks the gate with one short round. The SSR
-renderer rework (`wiki5/`) is measured by it.
+renderer rework (`wiki/compiler/server-html.md`) is measured by it.
 
 `mixed.ts` (`bench:ssr:mixed`) puts six shapes of page under load in turn, as views and as text, at 1, 8, 32 and
 128 connections on Bun and Node, with latency, CPU, allocation and garbage collection a page.
 
 `kinds.ts` (`bench:ssr:kinds`) renders six kinds of page both ways a server can: as views, and as text
-(`wiki5/text.md`). Its gate is that both give the same HTML. `--node` runs it under Node, and `--quick`
+(`wiki/compiler/server-html.md`). Its gate is that both give the same HTML. `--node` runs it under Node, and `--quick`
 checks the gate.
 
 `run.ts` (`bench:ssr`) times a string render of the table and dashboard, the
@@ -59,6 +59,3 @@ statistics are saved to `dist/http-results.json`. `--quick` lowers concurrency
 and request count for correctness verification; use the full matrix for
 performance comparisons. Repeat measurements on an otherwise idle host.
 Run performance measurements separately from builds and tests.
-
-The old compiler's `ssrWriter` experiment (`writer.ts`, `--writer`, `--paired`) went
-with that compiler; `RESULTS.md` keeps what it found.

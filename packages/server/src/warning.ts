@@ -24,7 +24,7 @@ export function formatAdvice(advice: ServerAdvice): string {
   if (advice.example !== undefined) {
     lines.push(`  Not like this: ${advice.example.before}`, `  Like this:     ${advice.example.after}`);
   }
-  lines.push('', `[${advice.code}] docs-next/reference/errors.md#${advice.code.toLowerCase()}`);
+  lines.push('', `[${advice.code}] docs/reference/errors.md#${advice.code.toLowerCase()}`);
   return lines.join('\n');
 }
 

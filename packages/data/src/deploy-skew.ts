@@ -1,5 +1,5 @@
 /**
- * Deploy skew (FINALIZE I6). A page loaded before a deploy still holds the code it was built
+ * Deploy skew. A page loaded before a deploy still holds the code it was built
  * with, and may call a server function the new server no longer has: one renamed, moved or
  * removed. The server marks its answer for such a call (`x-aw-function: missing`, from
  * `@auwla/server`'s router and live session), and the page reloads once to get the code that

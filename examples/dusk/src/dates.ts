@@ -1,9 +1,8 @@
 /**
  * Days as the journal names them: `2026-12-22`, in the person's own time.
  *
- * A list shows many of them at once, so everything here is worked out with numbers and texts. A `Date` for
- * each row, handed to a method such as `toLocaleDateString`, is watched by Auwla for changes, and hundreds
- * of them made the journal slow to open (`verse/auwla-bugs.md`).
+ * A list shows many of them at once, so everything here is worked out with numbers and texts, which is
+ * quicker on a phone than a `Date` and its formatting for each row.
  */
 
 const DAY = 24 * 60 * 60 * 1000;

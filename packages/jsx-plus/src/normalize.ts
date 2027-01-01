@@ -126,7 +126,7 @@ function normalizeIn(context: MarkupContext, validateHost: boolean, deferStyles 
     ? parseModule(output.code)
     : null;
 
-  // DX-53: a binding in lexical scope with the same name as a built-in runtime
+  // A binding in lexical scope with the same name as a built-in runtime
   // modifier (`.log`, `.debounce`, ...) wins over `@auwla/events`. Check once
   // against the normalized AST; re-lower only when something is actually shadowed.
   if (parsed !== null && activeContext.usedShadowableModifiers.size > 0) {

@@ -1,5 +1,5 @@
 /**
- * A server program's second half: what writes a page as text (`wiki5/text.md`).
+ * A server program's second half: what writes a page as text (`wiki/compiler/server-html.md`).
  *
  * `emitSites` gives each site a write now and a guarded write later. A page sent once it is
  * complete needs neither: `emitText` evaluates each site once, in the same order, and joins the

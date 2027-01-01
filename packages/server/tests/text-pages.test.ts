@@ -1,5 +1,5 @@
 /**
- * Pages written as text (`wiki5/text.md`). Every kind of content has to give the HTML its views
+ * Pages written as text (`wiki/compiler/server-html.md`). Every kind of content has to give the HTML its views
  * give, numbers and comments included, because the browser adopts either the same way. The
  * compiler's cases compare the two as well (`compiler/tests/delivery/views.test.ts`); these are
  * the kinds that need a server's data, or that no case renders.

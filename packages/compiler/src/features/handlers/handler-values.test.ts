@@ -23,7 +23,7 @@ describe('an event attribute given a change', () => {
       '  Not like this: onClick={open = !open}',
       '  Like this:     onClick={() => { open = !open; }}',
       '',
-      '[AW-C004] docs-next/reference/errors.md#aw-c004',
+      '[AW-C004] docs/reference/errors.md#aw-c004',
     ].join('\n'));
     expect(() => compile('<button onClick={open = !open}>Open</button>'))
       .toThrow('auwla: `onClick` is given a change, not a function to call later (./App.tsx:5:39)');

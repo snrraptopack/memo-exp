@@ -1,4 +1,4 @@
-/** Phase 3 state/mutation coverage alongside the unchanged full-view generator. */
+/** State and mutation coverage alongside the unchanged full-view generator. */
 import { expect, it } from 'bun:test';
 import fc from 'fast-check';
 import { observeBoth } from '../harness/run';

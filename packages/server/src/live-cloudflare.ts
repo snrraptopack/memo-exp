@@ -1,5 +1,5 @@
 /**
- * The live bus on Cloudflare Workers (FINALIZE L6, with L7's bus).
+ * The live bus on Cloudflare Workers.
  *
  * Workers run an app in many isolates, and any request can reach any of them. On a process host each
  * instance holds its own readers and subscribes to the bus (`live-bus.ts`). A Worker can't: what a

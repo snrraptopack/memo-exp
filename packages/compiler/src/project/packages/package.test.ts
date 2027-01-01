@@ -121,6 +121,6 @@ describe('cli.ts package', () => {
     const lines: string[] = [];
     expect(await run({ name: 'package', root: author }, (line) => lines.push(line))).toBe(1);
     expect(lines.join('\n')).toStartWith("auwla: This module imports 'not-listed', but 'not-listed' isn't in the package's dependencies");
-    expect(lines.join('\n')).toEndWith('[AW-K002] docs-next/reference/errors.md#aw-k002');
+    expect(lines.join('\n')).toEndWith('[AW-K002] docs/reference/errors.md#aw-k002');
   });
 });

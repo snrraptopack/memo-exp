@@ -26,7 +26,7 @@ export function serverFunctionClient(
 ): string {
   const server = options.side === 'server';
   const lines = [`import { $fetch as __aw_fetch } from ${JSON.stringify(dataModule)};`];
-  // Served below a path (FINALIZE P6): the browser calls the endpoints below it too
+  // Served below a path: the browser calls the endpoints below it too
   // (`@auwla/data` `server-base.ts`). Without one, the facade is what it was.
   const base = serverBasePath(options.base);
   if (base !== null) {

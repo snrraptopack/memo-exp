@@ -9,7 +9,7 @@ import { auwlaSource, normalize } from '../src';
 import { projectForChecking } from '../src/checking/project';
 import { authoredOffset } from '../src/source';
 import { createCssSession } from '../src/styles/tooling';
-import cases from '../../../wiki2/spec/styles.cases.json';
+import cases from './spec/styles.cases.json';
 
 const root = fileURLToPath(new URL('./fixtures/apps/styling/', import.meta.url));
 const source = readFileSync(`${root}/App.auwla`, 'utf8');

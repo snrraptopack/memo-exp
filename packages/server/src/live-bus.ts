@@ -1,5 +1,5 @@
 /**
- * Live data when one app runs as several instances (FINALIZE L7): several processes behind a load
+ * Live data when one app runs as several instances: several processes behind a load
  * balancer, a cluster, replicas, or isolates.
  *
  * A live reader is a stream held by one instance, and a change is a signal in that instance's memory

@@ -1,6 +1,4 @@
-/**
- * Builds the authored refs graph through the public auwla Vite adapter.
- */
+/** Serves the small examples, each at a URL of its own (`/hacker-news/`, `/todo/`). */
 import { defineConfig } from 'vite';
 import auwla from '@auwla/vite';
 
@@ -11,11 +9,8 @@ export default defineConfig({
   },
   plugins: [
     auwla({
-      // Select an example graph without editing this file:
-      //   AUWLA_EXAMPLE=workspace/main.ts bun run example:workspace
-      // Defaults to the workspace example; each example also serves its own
-      // graph when visited directly (e.g. /hacker-news/).
-      clientEntry: process.env.AUWLA_EXAMPLE ?? 'workspace/main.ts',
+      // `example:build` builds this one; `example:dev` serves each at its own URL.
+      clientEntry: process.env.AUWLA_EXAMPLE ?? 'hacker-news/main.ts',
     }),
   ],
 });

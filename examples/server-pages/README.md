@@ -43,7 +43,7 @@ in-memory server records and observe matching board keys. Equal keys alone do
 not share data or browser-local state. A private page can be live too: each
 subscriber's query uses its own authenticated context, and user-scoped keys can
 avoid unnecessary reruns for other users. Keys do not replace authorization.
-See [Alice and Bob's private inboxes](../../docs/live-streaming-design.md#same-keys-private-data-and-collaboration).
+See [Live data](../../docs/server-live.md#match-keys-to-changes).
 
 ## Where to look
 
@@ -98,4 +98,4 @@ Build with `bun run example:server-pages:build`. Type-check after generating
 types with `node packages/vite/dist/cli.js types --config examples/server-pages/vite.config.ts`,
 then `bun check -p examples/server-pages/tsconfig.json`.
 
-See [server-owned components](../../docs/server-components-design.md) for limits.
+See [server-owned components](../../docs/server-components.md) for limits.

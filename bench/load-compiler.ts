@@ -6,7 +6,7 @@
  *   `bun run bench`, since an environment variable reaches each step and a flag only the last;
  * - otherwise the compiler, `packages/compiler`.
  *
- * The old compiler was deleted with Phase 10's exit (`wiki/compiler/plan.md`). A baseline commit
+ * The old compiler was deleted. A baseline commit
  * that still has it is compared through `bench/dom/compare.ts --before-ref=<commit>` or a
  * snapshot path here.
  */

@@ -1,7 +1,7 @@
 /**
- * Lexical scope resolution for `@event` modifiers (DX-53).
+ * Lexical scope resolution for `@event` modifiers.
  *
- * Per DX-53, built-in runtime modifiers (`.debounce`, `.log`, `.throttle`,
+ * The built-in runtime modifiers (`.debounce`, `.log`, `.throttle`,
  * `.once`, `.outside`, ...) come from `@auwla/events` automatically unless a
  * binding of the same name exists in lexical scope at that element, in which
  * case the in-scope binding wins.

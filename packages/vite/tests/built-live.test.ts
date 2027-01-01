@@ -1,5 +1,5 @@
 /**
- * Live reads on a built server, Node and Bun, as a browser sees them through a proxy (FINALIZE L2):
+ * Live reads on a built server, Node and Bun, as a browser sees them through a proxy:
  * a read left idle for two minutes stays on one connection, a proxy that answers 502 for a while is
  * recovered from, and so is a restart of the server.
  */

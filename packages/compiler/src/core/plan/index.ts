@@ -1,8 +1,8 @@
 /**
  * plan: graph → one `ModulePlan` per module (`wiki/compiler/core.md`, "plan").
  *
- * Setup keeps native storage. Phase 4 also plans expression returns and return-only
- * if/else tails as lazy regions, retaining the authored graph and syntax identities.
+ * Setup keeps native storage. Expression returns and return-only if/else tails are
+ * planned as lazy regions, retaining the authored graph and syntax identities.
  */
 import { b, type Expression, type Node, type Statement } from 'yuku';
 import { is } from 'yuku/utils';
@@ -587,7 +587,7 @@ function declaredWithVar(module: ResolvedModule['module'], name: Node): boolean 
 /**
  * Whether evaluating `expression` reads something that can change: a reactive
  * binding, or a global the program writes. An unknown call alone does not make
- * it so (`wiki/compiler/output.md`, "Phase 3 design", rule 4).
+ * it so (`wiki/compiler/output.md`, "Unknown calls").
  */
 function readsReactive(graph: SemanticGraph, queries: InputQueries, entry: ResolvedModule, expression: Expression): boolean {
   if (expression.end === 0) return false;

@@ -1,5 +1,5 @@
 /**
- * An application served below a path (FINALIZE P6). With Vite's `base: '/app/'` the pages are at
+ * An application served below a path. With Vite's `base: '/app/'` the pages are at
  * `/app/…` (the router reads routes below it, `wiki/compiler/routes.md`, "Base path"), and the
  * browser calls the server's own endpoints below it too: `/app/_fn/…`, `/app/_aw/live`,
  * `/app/_aw/routed`. A proxy that sends only `/app/` to this server then reaches all of it.

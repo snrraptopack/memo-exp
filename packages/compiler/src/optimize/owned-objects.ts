@@ -1,5 +1,5 @@
 /**
- * Stores into an object only its own name can reach (`wiki3/plan.md`, step 2).
+ * Stores into an object only its own name can reach (`wiki/compiler/handlers.md`).
  *
  * A store `store.state = next` goes through `mutationTarget`, whose alias lookup first walks
  * every root of the application not yet indexed, so it can find which of them hold the edited

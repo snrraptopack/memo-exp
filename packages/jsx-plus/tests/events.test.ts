@@ -530,7 +530,7 @@ describe('@event execution through @auwla/compiler', () => {
       expect(container.querySelector('#menu')).toBeNull();
     });
 
-    it(`supports DX-53 lexical scope shadowing and custom user modifiers in scope (optimize=${optimize})`, () => {
+    it(`supports lexical scope shadowing and custom user modifiers in scope (optimize=${optimize})`, () => {
       const source = `
         import type { EventModifier } from '@auwla/events';
         export const trace: string[] = [];

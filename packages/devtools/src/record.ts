@@ -1,5 +1,5 @@
 /**
- * Recording turns (`wiki4/plan.md`, slice 5). A turn starts at an event the page listens to, or at
+ * Recording turns (`wiki/devtools.md`). A turn starts at an event the page listens to, or at
  * a change no event started (a server's answer, a timer), and ends when the page's update finishes.
  * It holds what started it, the state that changed, the components that ran again, and what the
  * page shows differently: every noted site is read before and after (`sites.ts`), so a property

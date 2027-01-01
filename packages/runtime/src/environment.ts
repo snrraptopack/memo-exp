@@ -1,5 +1,5 @@
 /**
- * environment.ts - Phase 1.2 capability descriptor.
+ * environment.ts - what the place a program runs in can do.
  *
  * Runtime behavior must be selected by explicit capabilities, not inferred
  * from `typeof window` probes scattered across modules. The active
@@ -7,11 +7,11 @@
  * resolves lazily against ambient globals so existing imports behave
  * identically.
  *
- * Modes map to proposal phases:
- *   client-create  ordinary browser mounting (today's only path)
- *   server-dom     Phase 1.4 LinkeDOM reference rendering
- *   server-string  Phase 4 string writer
- *   hydrate        Phase 3 adoption
+ * Modes:
+ *   client-create  a browser mounts the program
+ *   server-dom     a LinkeDOM document, the reference the server's tests compare with
+ *   server-string  the server writes HTML
+ *   hydrate        a browser takes over the server's page
  */
 
 import type { Creations } from './adoption';
@@ -23,17 +23,14 @@ export type RenderMode =
   | 'hydrate';
 
 /**
- * Lifecycle capabilities. 'defer' is reserved for hydration (Phase 3):
- * recorded now, executed after adoption. Until then it behaves like
- * 'disabled'.
+ * Lifecycle capabilities. 'defer' behaves like 'disabled'.
  */
 export type Capability = 'run' | 'defer' | 'disabled';
 
 /**
  * The node operations the RUNTIME itself performs (structural anchors,
  * fragments, range removal, host lookup). Compiled element creation goes
- * through the same document in server-dom mode once Phase 1.4 lands; the
- * string tier replaces it in Phase 4.
+ * through the same document in server-dom mode.
  */
 export interface DocumentLike {
   readonly hidden?: boolean;

@@ -50,4 +50,4 @@ Only point it at a server of your own.
 
 The starter answers 500 to `{"text":7}`: its `addNote` has no `input` schema, so a number reaches
 `text.trim()`. The answer says nothing about the code, and a function with a schema answers 400
-(`docs-next/server-functions.md`, "Arguments and validation").
+(`docs/server-functions.md`, "Arguments and validation").

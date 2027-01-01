@@ -35,7 +35,7 @@ const committed = (key: string) => resolvedValueSnapshot(sourceRef(key) as unkno
 
 function fetchCalls(): { calls: string[]; fetch: typeof fetch } {
   const calls: string[] = [];
-  // Explicit Response construction (mirroring examples/workspace/api.ts):
+  // Explicit Response construction:
   // happy-dom's Response.json() static does not settle through the decode
   // chain reliably in this environment.
   const fetch = ((url: RequestInfo | URL) => {

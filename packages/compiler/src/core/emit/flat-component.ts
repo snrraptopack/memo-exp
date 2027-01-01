@@ -1,5 +1,5 @@
 /**
- * A component's first print without an instance (`wiki5/text.md`, "A component with no instance").
+ * A component's first print without an instance (`wiki/compiler/server-html.md`, "A component with no instance").
  *
  * A component keeps an instance so that it can change: its state, what its props were, what each of
  * its derivations read. On a server nothing it renders is clicked, and most components are printed

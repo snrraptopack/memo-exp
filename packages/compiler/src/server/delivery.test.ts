@@ -123,7 +123,7 @@ it('has a Node server listen on every address unless the backend names one', asy
   expect(answers).toEqual(['node', 'node']);
 });
 
-// FINALIZE P3: the Node host's connection limits, and the entry's own.
+// The Node host's connection limits, and the entry's own.
 it('limits a Node request\'s headers, and keeps the limits an entry sets', async () => {
   writeFileSync(join(folder, 'node-limits.ts'), `
     export default {
@@ -174,7 +174,7 @@ it('keeps an idle timeout of 0, which turns it off', async () => {
   expect((await bunHost('off', 'idleTimeout: 0')).idleTimeout).toBe(0);
 });
 
-// FINALIZE P1: on SIGTERM a built server refuses new requests, ends its live streams so browsers
+// On SIGTERM a built server refuses new requests, ends its live streams so browsers
 // reconnect, lets running requests finish, runs the entry's `dispose`, and exits. The Bun host's
 // shutdown is driven directly: Windows can't send a child process SIGTERM.
 it('stops a Bun server cleanly: live streams end, a running request finishes, dispose runs', async () => {
@@ -254,7 +254,7 @@ it('stops a Node server cleanly on SIGTERM', async () => {
   expect(await Bun.file(join(folder, 'node-disposed.txt')).text()).toBe('yes');
 });
 
-// FINALIZE P6: the server takes the base off its own endpoints, so it is told the base.
+// The server takes the base off its own endpoints, so it is told the base.
 it('tells the server the path the client is served below, but not `/` or a URL', () => {
   const delivery = (base?: string) => deliveryModule({ runtime: 'node', document: '<!--ssr-outlet-->', files: [], ...(base === undefined ? {} : { base }) });
   expect(delivery('/app/')).toContain('base: "/app",');

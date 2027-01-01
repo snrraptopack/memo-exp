@@ -95,7 +95,7 @@ export default {
 
 /**
  * The path the application is served below (`/app`, from a `base` of `/app/`), which the server
- * takes off its own endpoints' paths (`/app/_fn/…`, FINALIZE P6). Nothing for `/`, `./` or a URL:
+ * takes off its own endpoints' paths (`/app/_fn/…`). Nothing for `/`, `./` or a URL:
  * those only place assets.
  */
 function serverBase(base: string | undefined): string {
@@ -242,7 +242,7 @@ const portArgument = launch ? process.argv.find((arg) => arg.startsWith('--auwla
 const launchPort = portArgument === undefined ? undefined : Number(portArgument.slice('--auwla-port='.length));`;
 
 /**
- * The comment above the Node host's connection limits (FINALIZE P3). The rest are Node's own:
+ * The comment above the Node host's connection limits. The rest are Node's own:
  * request line and headers at most 16 KB (431), the whole request received within 5 minutes.
  */
 const NODE_LIMITS_DOC = `// A connection kept alive between requests stays open 65 s, longer than the 60 s a load balancer
@@ -251,7 +251,7 @@ const NODE_LIMITS_DOC = `// A connection kept alive between requests stays open 
   // \`maxHeaderSize\` (16 KB, for the request line and headers together).`;
 
 /**
- * The comment the hosts carry above their shutdown (FINALIZE P1, `@auwla/adapters` `createServerDrain`).
+ * The comment the hosts carry above their shutdown (`@auwla/adapters` `createServerDrain`).
  */
 const SHUTDOWN_DOC = `// On SIGTERM (a deploy, a scale-down) or SIGINT: refuse new requests, end the live streams so
 // their browsers reconnect, wait for the running requests up to \`shutdownTimeout\` (8 s unless the

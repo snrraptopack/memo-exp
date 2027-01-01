@@ -394,7 +394,7 @@ plugin only connects the compiler's results to Vite (`../rules.md`, rule 17).
 - **What the built server imports:** only the host adapter (`@auwla/adapters`) is bundled into
   `dist/server.js`. The framework (`@auwla/runtime`, `data`, `router`, `server`) is named as an SSR
   external for the build, so it stays an import even where it is linked, and one copy of each runs
-  where it is installed (`docs-next/deploying.md`: `dist/`, `package.json` and the lockfile, then a
+  where it is installed (`docs/deploying.md`: `dist/`, `package.json` and the lockfile, then a
   production install). Until 2026-11-26 Vite bundled the linked framework in this repository but
   not in a project installed from npm, so the templates' tests passed while the READMEs' "copy
   `dist/` and run it" failed; `create-auwla`'s packed test found it. A project's own linked
@@ -642,7 +642,7 @@ bun packages/compiler/src/project/cli.ts package [--root packages/kit] [--config
 - **With a server:** the client in `<out>/client`, then the server in `<out>/server.js`, whose
   delivery module serves the built page as the document (or a generated page with the
   `<!--ssr-outlet-->` marker when there is no `index.html`) and the client's files through
-  `@auwla/adapters/bun`. `bun dist/server.js` runs it, as in `docs/09-ssr.md`.
+  `@auwla/adapters/bun`. `bun dist/server.js` runs it, as in `docs/server-rendering.md`.
 - `--budget-initial <size>` and `--budget-route <size>` fail the build when it loads more
   ("Build report").
 

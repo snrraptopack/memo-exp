@@ -1,5 +1,5 @@
 /**
- * The live bus (`live-bus.ts`, FINALIZE L7): one app as two instances, each with its own definition
+ * The live bus (`live-bus.ts`): one app as two instances, each with its own definition
  * and hub as two processes have, sharing a bus. A change on one reaches a reader on the other.
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
@@ -200,7 +200,7 @@ describe('bus messages', () => {
       expect(messages.flatMap((message) => (JSON.parse(message) as { keys: unknown[] }).keys)).toEqual([['a'], ['b']]);
       const warning = String(logged.mock.calls[0]?.[0]);
       expect(warning).toStartWith(`auwla: warning: The live key ["${'x'.repeat(78)}… is over 7,500 bytes, so its change reached only this instance\n\nWhy: `);
-      expect(warning).toEndWith('[AW-W007] docs-next/reference/errors.md#aw-w007');
+      expect(warning).toEndWith('[AW-W007] docs/reference/errors.md#aw-w007');
     } finally {
       logged.mockRestore();
     }

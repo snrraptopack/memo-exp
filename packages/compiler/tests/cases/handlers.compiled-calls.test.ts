@@ -1,5 +1,5 @@
 /**
- * Calls of compiled functions (`wiki3/plan.md`, step 1). The callee reports what it edits
+ * Calls of compiled functions (`wiki/compiler/handlers.md`). The callee reports what it edits
  * through its parameters, and the caller takes no snapshot. Each case edits through a
  * parameter, in a different way, and checks that the page shows it.
  */

@@ -1,4 +1,4 @@
-/** Browser correctness gates for wiki6. No timing samples.
+/** Browser correctness gates. No timing samples.
  * Build packages/runtime first, then run bun bench/ui-bench/check.ts. */
 import assert from 'node:assert/strict';
 import { browserBundle, executablePath } from './browser';

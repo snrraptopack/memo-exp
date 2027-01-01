@@ -8,7 +8,7 @@ Happy DOM or the testing entry. No benchmark-specific compiler rules are install
 ## Run from a fresh checkout
 
 ```sh
-git clone --branch compiler-rewrite https://github.com/amiheretheophilus/auwla.git
+git clone https://github.com/snrraptopack/memo-exp.git
 cd auwla
 bun install
 bun run build

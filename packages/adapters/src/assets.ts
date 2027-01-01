@@ -128,7 +128,7 @@ export function notModified(request: Request, etag: string): boolean {
 }
 
 /**
- * The response for a resolved asset, the same on every runtime with a disk (FINALIZE P2): a
+ * The response for a resolved asset, the same on every runtime with a disk: a
  * precompressed copy when the browser accepts it, an ETag and `Last-Modified`, 304 for a copy the
  * browser has, and one byte range (206, or 416 when it lies outside the file). `open` reads a file
  * the build declared; `null` when it is missing.

@@ -1,6 +1,6 @@
 /**
  * A live read that notices a change, while checking an outside service, refreshes another key with
- * `define.invalidate`: a transfer whose status changed also refreshes the inbox (FINALIZE D12).
+ * `define.invalidate`: a transfer whose status changed also refreshes the inbox.
  */
 import { expect, it, vi } from 'bun:test';
 import { createDefine, serve } from '../src/index';

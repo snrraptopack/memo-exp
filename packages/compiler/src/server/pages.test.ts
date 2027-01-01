@@ -109,7 +109,7 @@ describe('server page extraction', () => {
       expect(() => extract(`import {page} from '@auwla/server';export async function make(){return ${body};}`))
         .toThrow(`auwla: ${what} (./server/functions/board.tsx:1:72)`);
       expect(() => extract(`import {page} from '@auwla/server';export async function make(){return ${body};}`))
-        .toThrow(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+        .toThrow(`[${code}] docs/reference/errors.md#${code.toLowerCase()}`);
     }
     expect(() => extract(`import {page} from '@auwla/server';
       const other=page;export async function make(){return page(<p/>);}`))

@@ -387,7 +387,7 @@ export function hearTreeChanges(changes: TreeChanges | null): void {
  * Have an element show no fields of its own, as one in a browser does.
  *
  * Auwla's runtime follows what an app's variables hold, through every field, to tell what a call may have changed.
- * It passes by an element, and not everywhere (`verse/auwla-bugs.md`). In a browser that costs nothing, as there is
+ * It passes by an element where it meets one, and a library may not. In a browser that costs nothing, as there is
  * nothing to follow. Here an element holds its parent and its children, so one `ref` in a component led through the
  * whole app, 10,000 objects at a time, and a phone stood still for a minute.
  */

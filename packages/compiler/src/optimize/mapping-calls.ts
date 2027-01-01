@@ -7,7 +7,7 @@
  * - `Array.from(items, row)`: two arguments, with `Array` the host global, which
  *   the module never assigns, and no `from` the module defines itself
  *   (`redefinedNames`). JSX+ lowers a direct `for...of` loop in markup to this
- *   form (`packages/jsx-plus`, `wiki2/syntax.md`). The runtime collects the
+ *   form (`packages/jsx-plus`, `wiki/language/syntax.md`). The runtime collects the
  *   items as `Array.from` does (`iteratedItems`).
  *
  * Each form takes the callback as `(item, index)`. Whether the callback lets rows

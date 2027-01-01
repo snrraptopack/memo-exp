@@ -1,6 +1,6 @@
 /**
  * `reloadData()`: after signing in as someone else without a page load, everything loaded belongs
- * to the person signed in before (FINALIZE G1.23). Every reader in use loads again from no data,
+ * to the person signed in before. Every reader in use loads again from no data,
  * cached data is forgotten, and `clear()`, which ends a runtime, still starts nothing.
  */
 import { waitFor, type FetchStub } from '../../../test-support/helpers';

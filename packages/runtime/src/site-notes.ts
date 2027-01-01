@@ -1,7 +1,7 @@
 /**
  * What each site of a component shows, noted on its node in a development build: the compiler
  * calls `noteSite` from a component's mount when it builds with `hot` (`compiler/src/core/emit/sites.ts`).
- * The devtools list them as "What this part reads" (`wiki4/`). A production build never calls it.
+ * The devtools list them as "What this part reads" (`wiki/devtools.md`). A production build never calls it.
  */
 
 import { markHandle } from './handles';

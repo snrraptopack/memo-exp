@@ -10,7 +10,7 @@ and a page the server renders links its lazy routes' styles (both 2026-11-14, be
 
 ## What it does
 
-Lowers the two routing attributes (`docs/07-routing.md`) to ordinary JSX before analysis, so a
+Lowers the two routing attributes (`docs/routing.md`) to ordinary JSX before analysis, so a
 route region gets the same tracking, adoption and delivery as any conditional:
 
 ```tsx
@@ -101,7 +101,7 @@ scheduler differ by design.
 
 ## Preparations
 
-`$routed(callback)` (`docs/16-routed.md`) is lowered in the same pass:
+`$routed(callback)` (`docs/routing.md`) is lowered in the same pass:
 
 ```tsx
 export function Story() {                       $registerRoutedPreparation({ id: "./Story.tsx#routed:Story:0",
@@ -234,7 +234,7 @@ server table and `routeComponents`) and `packages/server/tests/route-styles.test
 ## Lazy route chunks
 
 In a client build (`routedEnvironment: 'client'`), a component imported only to be shown by routes
-loads with its route, not with the page (`docs/07-routing.md`, `features/routes/split.ts`):
+loads with its route, not with the page (`docs/routing.md`, `features/routes/split.ts`):
 
 ```tsx
 import { Profile } from './Profile';        (gone from the printed module)

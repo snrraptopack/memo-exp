@@ -5,7 +5,7 @@ import type { SourceLanguage } from './core/parse/languages';
  * needs it (`wiki/compiler/README.md`, rule 2).
  *
  * The old compiler's options arrived with the phase that needed each one
- * (`wiki/compiler/plan.md`). Unknown options are ignored.
+ * (`wiki/compiler/README.md`). Unknown options are ignored.
  */
 export interface CompileModulesOptions {
   /**

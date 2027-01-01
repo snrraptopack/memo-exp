@@ -102,7 +102,7 @@ export function mount(
       'auwla: warning: The page has HTML rendered by the server, but the client entry can\'t adopt it\n\n'
         + 'Why: Adopting server HTML needs the hydration runtime, which this entry doesn\'t import, so the page is rendered again in the browser.\n'
         + "Fix: Import the hydration runtime in the client entry, before `mount`: `import '@auwla/runtime/hydrate';`\n\n"
-        + '[AW-W004] docs-next/reference/errors.md#aw-w004',
+        + '[AW-W004] docs/reference/errors.md#aw-w004',
     );
     host.innerHTML = '';
     return createApplication(host, definition);

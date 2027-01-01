@@ -238,7 +238,7 @@ async function listMarkdownFiles(directory: string): Promise<string[]> {
 
 /** Pre-renders every doc page, navigation, search sections, and home code blocks at build time. */
 async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
-  const docsRoot = resolve(repoRoot, 'docs-next');
+  const docsRoot = resolve(repoRoot, 'docs');
   const absoluteFiles = await listMarkdownFiles(docsRoot);
   const fileMap = new Map<string, string>();
   for (const absolute of absoluteFiles) {
@@ -255,7 +255,7 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
     if (!match) return href;
     const linkedFile = posix.join(posix.dirname(file), match[1]!);
     if (!fileMap.has(linkedFile)) {
-      throw new Error(`docs-next/${file}: the link to ${href} leads to no page of the docs.`);
+      throw new Error(`docs/${file}: the link to ${href} leads to no page of the docs.`);
     }
     return docsPath(linkedFile) + (match[2] ?? '');
   }
@@ -366,7 +366,7 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
       title: doc.title,
       description: pageDescription(doc.tokens),
       section: section ?? 'Documentation',
-      source: `docs-next/${doc.file}`,
+      source: `docs/${doc.file}`,
       minutes: doc.minutes,
       headings: doc.headings,
       html: markdown.renderer.render(doc.tokens, { ...markdown.options, highlight }, {}),
@@ -399,7 +399,7 @@ function sitemap(docs: readonly string[]): string {
 /** Vite plugin that pre-renders docs and home code samples at build time (zero Shiki/markdown in Workers). */
 export function docsPrebuildPlugin(): Plugin {
   const repoRoot = resolve(import.meta.dirname, '../..');
-  const docsRoot = resolve(repoRoot, 'docs-next');
+  const docsRoot = resolve(repoRoot, 'docs');
   let cached: Promise<DocsModule> | undefined;
 
   return {

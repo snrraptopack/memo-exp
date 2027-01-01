@@ -526,7 +526,7 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
   }
 
   /**
-   * After `reloadData()` (FINALIZE G1.23): prepare the page shown again and build every route region
+   * After `reloadData()`: prepare the page shown again and build every route region
    * anew, at the same URL. The cookie now belongs to another person, so what `$routed` gave, and what
    * a component made with it, belongs to the one before; a region reads its `$routed` value once, when
    * built, and a layout that stays on screen would keep the previous person's. Preparation runs as

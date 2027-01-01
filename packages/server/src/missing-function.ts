@@ -1,5 +1,5 @@
 /**
- * The answer for a call to a server function this server doesn't have (FINALIZE I6). `/_fn/` is
+ * The answer for a call to a server function this server doesn't have. `/_fn/` is
  * reserved for server functions, so a call there that matches none comes from a page built for
  * another version of the server: one loaded before a deploy that renamed, moved or removed the
  * function. The header tells that page to reload once for the current code

@@ -1,6 +1,6 @@
 /**
  * What each escaping function reads (`../resolve/escapes.ts`;
- * `wiki/compiler/output.md`, "Phase 3 design", rule 5).
+ * `wiki/compiler/output.md`, "Reads through unknown callers").
  *
  * The reads are those its parameters' defaults and its body evaluate, plus those
  * of the helpers it calls directly. Its own parameters and locals are left out:

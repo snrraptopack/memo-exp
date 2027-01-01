@@ -1,6 +1,6 @@
 /**
  * Stores into an object only its own name reaches skip the alias walk
- * (`optimize/owned-objects.ts`, `wiki3/plan.md` step 2). What its fields hold can still be
+ * (`optimize/owned-objects.ts`, `wiki/compiler/handlers.md`). What its fields hold can still be
  * reached through other names, and an edit there must still reach its readers, before and after
  * the field is replaced.
  */

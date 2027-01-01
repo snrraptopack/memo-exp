@@ -340,7 +340,7 @@ export class RenderSession {
 
   /**
    * Mounts a page that is sent once it is complete as text, when the program has it: nothing can
-   * change such a page after it is written, so nothing is kept to change it (`wiki5/text.md`).
+   * change such a page after it is written, so nothing is kept to change it (`wiki/compiler/server-html.md`).
    */
   private mountText(component: ServerComponent): Node | null {
     const { text } = this.options;

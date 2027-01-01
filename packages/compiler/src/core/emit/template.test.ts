@@ -25,7 +25,7 @@ describe("a component's roots", () => {
 });
 
 /**
- * A server program's templates are views (`emitViewNodes`, `wiki5/design.md`). Every case renders
+ * A server program's templates are views (`emitViewNodes`, `wiki/compiler/server-html.md`). Every case renders
  * both ways in `tests/delivery/views.test.ts`; these check what the program holds.
  */
 describe('a server view', () => {

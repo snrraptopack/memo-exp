@@ -1,6 +1,6 @@
 /**
  * Dates and numbers formatted on the server and again in a browser with another time zone and
- * language (FINALIZE G1.25, `docs-next/dates-and-languages.md`). The server runs in UTC; the
+ * language (`docs/dates-and-languages.md`). The server runs in UTC; the
  * browser in Tokyo, in German.
  *
  * When the browser takes over, it computes every text again, so text formatted with the runtime's

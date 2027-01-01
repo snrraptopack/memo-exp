@@ -152,7 +152,7 @@ An event site with a replaceable handler installs its value through `setListener
 function (removing a previous listener), and wraps a function in the component's write
 batch. The installed listener forwards to the site's current handler, so a new function
 replaces the handler in place rather than removing and adding the native listener
-(`wiki3/decisions.md`, `packages/runtime/tests/listener-swap.test.ts`).
+(`wiki/compiler/handlers.md`, `packages/runtime/tests/listener-swap.test.ts`).
 A site installed just once uses `setFixedListener` and the same batch
 wrapper without allocating a forwarding record. This includes a proven
 local listener in a compiled leaf row. Its binding stays fixed while the
@@ -214,7 +214,7 @@ included: a value the function just allocated and has not passed on
 (`isFreshLocal`), and an event listener's parameter, the event
 (`compiled-calls.ts`, `reportsThroughParameters`).
 
-**Self-reporting calls** (`../../wiki3/plan.md`, step 1, 2026-12-05). A function's parameters,
+**Self-reporting calls** (`../../wiki/compiler/handlers.md`, step 1, 2026-12-05). A function's parameters,
 plain or destructured, are aliases too, so a compiled function reports every edit it makes
 through them: stores, deletes and known edits through the barriers, a foreign call it hands
 them to through its own observation. A call of such a function therefore takes no snapshot
@@ -323,7 +323,7 @@ is asked of the file that holds it (`toolchain.md`).
 
 For reactivity, `conversions.ts` (`mayRunCode`) still trusts literal data, functions, markup and the
 host to convert with built-in methods. When no module names a conversion hook, it treats every value
-as converting without the program's code (`FINALIZE.md`, D38).
+as converting without the program's code (`wiki/open-work.md`, D38).
 
 Finding the roots that share an edited object must not cost the size of all
 mounted data on every write. The runtime keeps, per root, the set of objects it
@@ -337,7 +337,7 @@ A root that now holds another value, within a turn, is extended from that value
 rather than walked again: objects already in its set are linked to where they
 were found and not descended into, since what they hold is in the set too. Only
 new containers are read. The set is then stale. After 16 extensions the next one
-walks from scratch, which bounds what the set keeps (`wiki3/plan.md`, step 2b).
+walks from scratch, which bounds what the set keeps (`wiki/compiler/handlers.md`, step 2b).
 
 The set records, for each object, the container and key it was last found under
 (a store and a `push` or `unshift` record theirs). A hit on a stale set is first

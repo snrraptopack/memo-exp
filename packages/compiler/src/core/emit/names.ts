@@ -100,7 +100,7 @@ export class Names {
 
   /**
    * Whether this module is printed for the server's program (`routedEnvironment: 'server'`), whose
-   * templates are views that write HTML instead of nodes (`template.ts`, `wiki5/design.md`).
+   * templates are views that write HTML instead of nodes (`template.ts`, `wiki/compiler/server-html.md`).
    */
   readonly server: boolean;
 

@@ -1,10 +1,7 @@
 import '../../../test-support/dom';
 import { waitFor } from '../../../test-support/helpers';
 /**
- * Phase 1.5 — CSR-equivalence corpus.
- *
- * Expands slice 1.4's single-fixture parity into the proposal §1.5
- * categories: text/attribute/class/style/boolean attributes, escaping,
+ * The server's HTML equals a browser render's, by category: text/attribute/class/style/boolean attributes, escaping,
  * innerHTML passthrough, SVG namespaces, fragments/multiple roots,
  * conditional branches, keyed/nested/empty lists, dynamic tags,
  * component props + children slots, and the effects/refs/cleanup

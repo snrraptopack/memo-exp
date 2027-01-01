@@ -1,4 +1,4 @@
-/** Phase 9: native module identities, live exports and readiness (linking.md). */
+/** Native module identities, live exports and readiness (linking.md). */
 import { expect } from 'bun:test';
 import { behaves } from '../harness/run';
 import { requestedUrls } from '../harness/requests';

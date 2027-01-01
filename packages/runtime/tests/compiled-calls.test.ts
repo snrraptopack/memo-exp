@@ -1,6 +1,6 @@
 /**
  * `observeCompiled`: the call of a function whose own code reports its edits
- * (`wiki3/plan.md`, step 1). No snapshot is taken; the edit clock decides.
+ * (`wiki/compiler/handlers.md`). No snapshot is taken; the edit clock decides.
  */
 import { expect, it } from 'bun:test';
 import {

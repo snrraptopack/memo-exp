@@ -406,7 +406,7 @@ const APPS = {
     },
   },
   // Colors that classes and styles give and take, and movements that go on while their element is restyled. It is what to
-  // look at first with another Lynx (`wiki7/lynx-style-engines.md`).
+  // look at first with another Lynx (`wiki/native/style-engines.md`).
   styles: {
     width: 412,
     height: 800,

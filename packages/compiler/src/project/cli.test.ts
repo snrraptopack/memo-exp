@@ -123,7 +123,7 @@ describe('the command line', () => {
     expect(warnings[0]).toContain('`window` is read while Page renders');
     expect(warnings[0]!.split('\n')[0]).toEndWith('(./src/Page.tsx:2:14)');
     expect(warnings[0]).toContain('  2 | return <p>{window.innerWidth}</p>;');
-    expect(warnings[0]).toEndWith('[AW-W001] docs-next/reference/errors.md#aw-w001');
+    expect(warnings[0]).toEndWith('[AW-W001] docs/reference/errors.md#aw-w001');
   });
 
   it('builds a client into its output folder, with source maps', async () => {

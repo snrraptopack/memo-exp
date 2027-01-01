@@ -1,5 +1,5 @@
 /**
- * text-plan.ts — how a page written as text prints (`runtime/src/text-view.ts`, `wiki5/text.md`).
+ * text-plan.ts — how a page written as text prints (`runtime/src/text-view.ts`, `wiki/compiler/server-html.md`).
  *
  * A text program evaluates its sites and joins their values with its template's constant HTML. This
  * module gives it that HTML, cut where the program writes (`TextTemplate.cuts`), and prints what is

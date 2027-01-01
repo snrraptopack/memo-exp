@@ -1,5 +1,5 @@
 /**
- * Shared CSR-equivalence harness (Phase 1.5).
+ * Shared CSR-equivalence harness.
  *
  * Compiles one authored source, instantiates it as TWO separate module
  * records (server tier + client tier - compiled template caches capture the
@@ -41,7 +41,7 @@ export interface CompiledTiers {
 
 /**
  * Compiles `source` as an application does: once for the browser and once for the server, whose
- * templates are views (`wiki5/design.md`). Each build has its own `routedEnvironment`.
+ * templates are views (`wiki/compiler/server-html.md`). Each build has its own `routedEnvironment`.
  *
  * Both builds register the same routed preparations, and a process holds one registry, where an
  * application never loads both. A test that asks for `routedEnvironment: 'server'` exercises the
@@ -72,7 +72,7 @@ export async function compileFixture(
   );
   const compile = (environment: 'client' | 'server') => compileAll(environment)[`./${name}.tsx`]!;
   const browser = serverOnly ? '' : compile('client');
-  // Distinct module records per tier - see ssr.md slice 1.4 finding #1.
+  // Distinct module records per tier: a compiled template keeps the document that made it first.
   // The compiled output may retain authored TypeScript annotations, so every
   // record must keep a .ts extension for the test transform pipeline.
   const write = (tier: string, code: string): string => {

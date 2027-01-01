@@ -204,7 +204,7 @@ describe('consistent CLI launcher', () => {
   }, 90_000);
 
   // The compiler does not yet emit the runtime's trace calls in development: devtools diagnostics
-  // belong to the project (`wiki/decisions.md`, 2026-11-12) and are on hold with devtools (FINALIZE).
+  // belong to the project (`wiki/open-work.md`).
   it.skip('supports opt-in filtered runtime diagnostics in browser development', async () => {
     const root = await project('browser');
     await writeFile(join(root, 'src/App.tsx'), `export function App(){let count=0;return <button onClick={()=>count++}>{count}</button>;}`);
@@ -482,7 +482,7 @@ describe('consistent CLI launcher', () => {
 
   it('answers a mistake in the command with one line and the usage, not a stack', async () => {
     // `--host` crashed with Node's ERR_PARSE_ARGS_UNKNOWN_OPTION and its stack (found installing the
-    // packed packages, FINALIZE G1.1).
+    // packed packages).
     const root = await project('browser');
     for (const [caller, args, said] of [
       ['node', ['dev', '--host', '127.0.0.1'], "auwla: Unknown option '--host'."],

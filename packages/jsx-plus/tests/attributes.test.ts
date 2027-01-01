@@ -128,9 +128,9 @@ it('says what, where with the line quoted, why and how to fix, and ends with a c
     '  Not like this: value=count + 1',
     '  Like this:     value={count + 1}',
     '',
-    '[JPX1009] docs-next/reference/errors.md#jpx1009',
+    '[JPX1009] docs/reference/errors.md#jpx1009',
   ].join('\n'));
   // A mistake in the TypeScript around the markup has the compiler's syntax code.
   expect(() => normalize('<main><input onInput={event => go(event)\n  /></main>'))
-    .toThrow(/^auwla: This `\{` in an attribute value has no matching `\}` \(\.\/App\.auwla:1:22\)\n[^]*\[AW-T001\] docs-next\/reference\/errors\.md#aw-t001$/);
+    .toThrow(/^auwla: This `\{` in an attribute value has no matching `\}` \(\.\/App\.auwla:1:22\)\n[^]*\[AW-T001\] docs\/reference\/errors\.md#aw-t001$/);
 });

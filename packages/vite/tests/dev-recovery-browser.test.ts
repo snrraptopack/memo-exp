@@ -143,7 +143,7 @@ it.skipIf(!chrome)('repairs an ordinary component syntax error even when the ori
 }, 90_000);
 
 // Code that needs the browser, read while rendering: the server can't render the page, the browser
-// does, and the overlay says why (FINALIZE D24).
+// does, and the overlay says why.
 it.skipIf(!chrome)('shows why the server could not render a page that the browser rendered', async () => {
   const root = await project();
   await writeFile(resolve(root, 'src/App.tsx'), 'export function App(){const width=window.innerWidth;return <main><h1 data-wide>Wide {width}</h1></main>}');
@@ -153,7 +153,7 @@ it.skipIf(!chrome)('shows why the server could not render a page that the browse
     dev = await start(root);
     const page = await browser.newPage();
     const document = await page.goto(dev.origin, { waitUntil: 'networkidle0' });
-    // Not an empty 200 a crawler would index (FINALIZE N1); the page still works.
+    // Not an empty 200 a crawler would index; the page still works.
     expect(document?.status()).toBe(500);
     try {
       await page.waitForSelector('[data-wide]', { timeout: 15_000 });

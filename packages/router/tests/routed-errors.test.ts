@@ -1,6 +1,6 @@
 /**
  * A `$routed` that returns an error response, `error({ message }, { status: 404 })`: its route can't
- * show, so what matches without it shows instead, usually a catch-all (FINALIZE D7). Until
+ * show, so what matches without it shows instead, usually a catch-all. Until
  * 2026-11-27 the response was taken as the page's data.
  */
 import { describe, expect, it } from 'bun:test';

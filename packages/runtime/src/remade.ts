@@ -89,7 +89,7 @@ function report({ component, made }: Watched): void {
     '  Like this:     const paint = new Material();',
     '                 $effect(() => { paint.opacity = level; });',
     '',
-    '[AW-W010] docs-next/reference/errors.md#aw-w010',
+    '[AW-W010] docs/reference/errors.md#aw-w010',
   ];
   try {
     console.warn(lines.join('\n'));

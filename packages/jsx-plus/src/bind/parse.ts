@@ -1,5 +1,5 @@
 /**
- * Parser for `bind` attributes in `.auwla` markup (`wiki2/spec/bind.md`, Spec revision 14).
+ * Parser for `bind` attributes in `.auwla` markup (`wiki/language/spec/bind.md`).
  *
  * Accepts:
  * - `bind=draft`             (bare identifier)

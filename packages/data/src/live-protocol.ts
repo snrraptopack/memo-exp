@@ -141,7 +141,7 @@ export class LiveProtection {
       return;
     }
     // The change was made through another instance of the app than this read's: its stamp compares
-    // with what this read says it has taken in from that instance over the bus (FINALIZE L5).
+    // with what this read says it has taken in from that instance over the bus.
     if (required !== undefined && required.epoch !== snapshot.stamp.epoch && snapshot.stamp.covers !== undefined) {
       const covered = coveredRevision(snapshot.stamp, required.epoch);
       if (covered === undefined || covered < required.revision) {

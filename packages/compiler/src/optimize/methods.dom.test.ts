@@ -25,7 +25,7 @@ function compile(source: string, optimize: boolean): string {
 
 /**
  * Whether a call is observed: a compiled function's call by the edit clock (`observeCompiled`,
- * `wiki3/plan.md` step 1), any other by a snapshot. A lowered call is observed by neither.
+ * `wiki/compiler/handlers.md`), any other by a snapshot. A lowered call is observed by neither.
  */
 function observes(code: string): boolean {
   // A call that may run foreign code is made by the runtime, which compares what it was handed later.
@@ -77,7 +77,7 @@ it('decides from the name at compile time, with no runtime check of the callee',
   expect(observed('items.map((item) => { total += item.n; return item; })')).toBe(false);
 
   // An inline callback that edits what it receives reports the edit itself, as does a compiled
-  // function it calls (`wiki3/plan.md` step 1): the method stays a plain call. A callback that
+  // function it calls (`wiki/compiler/handlers.md`): the method stays a plain call. A callback that
   // is not inline keeps the general observation.
   expect(observed('items.map((item) => { item.n++; return item; })')).toBe(false);
   expect(observed('items.map((item) => touch(item))')).toBe(false);
@@ -382,7 +382,7 @@ it('does not watch a step of a derived value that can edit nothing', () => {
 
 it('reports an inline callback\'s edits where they happen, and observes a callback it cannot see', async () => {
   // An inline callback reports what it edits through its parameter or an alias of it
-  // (`wiki3/plan.md` step 1), so the method itself is a plain call. Before, the whole call
+  // (`wiki/compiler/handlers.md`), so the method itself is a plain call. Before, the whole call
   // was snapshotted because the callback could edit what it received.
   const reported = (call: string) => {
     const output = handlerCalling(call);

@@ -1,5 +1,5 @@
 /**
- * `$routed` preparations (`wiki/compiler/routes.md`, "Preparations"; `docs/16-routed.md`).
+ * `$routed` preparations (`wiki/compiler/routes.md`, "Preparations"; `docs/routing.md`).
  *
  *     export function Story() {                         $registerRoutedPreparation({ id: "./Story.tsx#routed:Story:0",
  *       const story = $routed(({ params }) => …);          server: false, prepare: ({ params }) => … });

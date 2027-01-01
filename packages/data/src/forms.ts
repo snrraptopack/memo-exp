@@ -22,7 +22,7 @@ import type {
 /**
  * What went wrong with a submission. `parse`: the input failed a schema, at `path`. `submit`: the
  * call failed; when a server function answered with `error(data, { status })`, `data` is that body,
- * typed from the function (FINALIZE N2), and `status` its status.
+ * typed from the function, and `status` its status.
  */
 export type FormError<TData = unknown> =
   | { readonly kind: 'parse'; readonly message: string; readonly path?: readonly PropertyKey[] }

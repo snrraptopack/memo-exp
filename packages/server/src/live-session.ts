@@ -737,7 +737,7 @@ export function createLiveSessions(
       let session = input.session === undefined ? undefined : sessions.get(input.session);
       if (input.session !== undefined) {
         // Not here: ended, or held by another instance of the app behind a load balancer that
-        // doesn't keep a browser on one (FINALIZE L8). Said apart from "out of order", so a browser
+        // doesn't keep a browser on one. Said apart from "out of order", so a browser
         // whose session stream is still open moves its reads to streams of their own.
         if (!session) return new Response('Live session unknown here', { status: 409, headers: { 'x-aw-session': 'unknown' } });
         if (session.auth !== fingerprint(request)) return new Response('Forbidden', { status: 403 });

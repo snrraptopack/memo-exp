@@ -197,7 +197,7 @@ function lowerCall(
 /**
  * Every callback the known method runs either edits no object (`callbacksKnown`), or is an
  * inline function compiled for the browser, which reports its own edits while the call runs
- * (`features/handlers/compiled-calls.ts`, `wiki3/plan.md` step 1). Either way the call itself
+ * (`features/handlers/compiled-calls.ts`, `wiki/compiler/handlers.md`). Either way the call itself
  * needs no observation. Before, `items.map((item) => render(item))` was snapshotted whole
  * because `render` might edit `item`; now that call inside the callback is observed, alone.
  */

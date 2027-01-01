@@ -110,7 +110,7 @@ export interface SitesContext {
   readonly routeReads?: RouteReads;
   /**
    * In a development build, the module's text. Each site then notes on its node what it shows and
-   * the code it shows (`runtime.noteSite`), for the devtools' "What this part reads" (`wiki4/`).
+   * the code it shows (`runtime.noteSite`), for the devtools' "What this part reads" (`wiki/devtools.md`).
    */
   readonly notes?: SiteNotes;
   /** The module being emitted, and printable JSX expressions for flat server list capture. */

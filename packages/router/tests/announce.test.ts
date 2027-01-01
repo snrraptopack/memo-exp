@@ -1,5 +1,5 @@
 /**
- * After a client navigation a screen reader hears the new page's title (FINALIZE N5): the router
+ * After a client navigation a screen reader hears the new page's title: the router
  * writes it into a visually hidden live region once the page has rendered.
  */
 import { waitFor } from '../../../test-support/helpers';

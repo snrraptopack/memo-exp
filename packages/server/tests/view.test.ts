@@ -1,5 +1,5 @@
 /**
- * Server views (`src/view.ts`, `wiki5/design.md`): what a server program's views print, without
+ * Server views (`src/view.ts`, `wiki/compiler/server-html.md`): what a server program's views print, without
  * numbers (markers) and with them. Each expectation is HTML a browser adopts. Until 2026-12-12 these
  * cases compared with the browser's program rendered on the string document; the literals are what
  * it printed then, and the delivered cases check adoption (`compiler/tests/harness/compilers.ts`).

@@ -1,8 +1,8 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
-  - name: Question
-    url: https://github.com/amiheretheophilus/auwla/discussions
-    about: How to do something, or why something works the way it does. Ask in Discussions.
+  - name: The docs
+    url: https://auwla.dev/docs
+    about: How to do something, or why something works the way it does. Not there? Open a blank issue and ask.
   - name: Security problem
-    url: https://github.com/amiheretheophilus/auwla/security/advisories/new
+    url: https://github.com/snrraptopack/memo-exp/security/advisories/new
     about: Report it privately, not in an issue.

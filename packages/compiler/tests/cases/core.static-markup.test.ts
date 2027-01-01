@@ -1,4 +1,4 @@
-/** Phase 3 template slice: visible output plus independent DOM assertions. */
+/** Templates: visible output plus independent DOM assertions. */
 import { expect } from 'bun:test';
 import { behaves } from '../harness/run';
 

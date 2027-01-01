@@ -502,7 +502,7 @@ behaves('spread/rest: JSX spread primitive children retain order and update', {
   check(container, observation) { expect(container.querySelector('p')?.textContent).toBe(['12', '123'][observation]); },
 });
 
-// --- Phase 4 audit (2026-10-24): early returns and regions under pressure ---
+// --- Early returns and regions under pressure ---
 
 behaves('conditional: deferred setup writes state when first reached', {
   source: `export function App() {

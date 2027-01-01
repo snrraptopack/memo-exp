@@ -1,7 +1,7 @@
 /**
  * Pages whose every observable step has to be the same as views and as text: the HTML with its
  * numbers, and the order in which the page's code ran (`log`). The cases are those a review of
- * `wiki5/text.md` asked for: form selection, crashes, arrays read once, and data within a budget.
+ * `wiki/compiler/server-html.md` asked for: form selection, crashes, arrays read once, and data within a budget.
  */
 import { describe, expect, it } from 'bun:test';
 import { render } from '../src/index';
@@ -14,7 +14,7 @@ interface Page {
   readonly shows: string;
   readonly logs?: string;
   readonly timeout?: number;
-  /** The numbers of rows that moved while data came differ (`wiki5/text.md`, "What is covered"). */
+  /** The numbers of rows that moved while data came differ (`wiki/compiler/server-html.md`, "What is covered"). */
   readonly numbersDiffer?: true;
 }
 

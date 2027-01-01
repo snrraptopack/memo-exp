@@ -1,6 +1,6 @@
 /**
  * A server `$routed` that returns `error(body, { status })`: the page answers with that status and
- * shows what matches without the route, the app's catch-all (FINALIZE D7). Until 2026-11-27 it
+ * shows what matches without the route, the app's catch-all. Until 2026-11-27 it
  * answered 200 with an empty page: the error response was taken as the page's data.
  */
 import { describe, expect, it } from 'bun:test';

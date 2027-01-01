@@ -1,5 +1,5 @@
 /**
- * Text views: a server program that writes its HTML as it evaluates (`wiki5/text.md`).
+ * Text views: a server program that writes its HTML as it evaluates (`wiki/compiler/server-html.md`).
  *
  * A view (`view.ts`) keeps what each site shows, so that an update can change one of them later. A
  * page that is sent once it is complete reads none of that: it needs each component's HTML, once,

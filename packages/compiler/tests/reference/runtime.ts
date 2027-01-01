@@ -1769,7 +1769,7 @@ class Renderer {
   }
 
   /**
-   * `suspend` (`docs/06-group.md`): until the region first publishes, its active
+   * `suspend` (`docs/data.md`): until the region first publishes, its active
    * subtree is prepared without DOM. It publishes all at once when nothing in it
    * waits, shows the error policy if something failed, and the pending policy
    * otherwise. After publishing it renders like any element.

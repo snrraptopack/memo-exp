@@ -1,5 +1,5 @@
 /**
- * What the page and its server say to each other (`wiki4/plan.md`, slice 7), as the framework
+ * What the page and its server say to each other (`wiki/devtools.md`), as the framework
  * reports it in development to a diagnostics sink (`Symbol.for('auwla:diagnostics:v1')`): each
  * request the data runtime makes (`@auwla/data`, `withServerDiagnostics`) and each live update a
  * read applies (`live-protocol.ts`, `snapshot-applied`). The devtools install the sink while they

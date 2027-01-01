@@ -139,7 +139,7 @@ describe('multiplexed live server transport',()=>{
     }finally{await reader.cancel();}
   });
 
-  it('marks a read of a server function it no longer has, so a page older than the server reloads (FINALIZE I6)', async () => {
+  it('marks a read of a server function it no longer has, so a page older than the server reloads', async () => {
     const { router } = fixture();
     const subscribe = (url: string) => router.fetch(request({ revision: 1, subscribe: [{ ...descriptor('one'), url }], unsubscribe: [] }));
     const missing = await subscribe('/_fn/renamed');

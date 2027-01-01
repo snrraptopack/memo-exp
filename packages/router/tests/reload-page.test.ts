@@ -1,5 +1,5 @@
 /**
- * `reloadData()` from `@auwla/data` reaches the router (FINALIZE G1.23): the page shown prepares its
+ * `reloadData()` from `@auwla/data` reaches the router: the page shown prepares its
  * `$routed` data again and every route region is built anew at the same URL, so a layout that stayed
  * on screen shows the person signed in now, not the one before. A navigation afterwards keeps an
  * unchanged layout as usual.

@@ -142,7 +142,7 @@ it('says once that an object of a library is made again and again, and from what
   expect(warnings).toHaveLength(1);
   expect(warnings[0]).toStartWith('auwla: warning: `paint` in App was made again 20 times within 2 seconds (./App.tsx)\n');
   expect(warnings[0]).toContain('\nWhy: It is made from `level`, which changed each time.');
-  expect(warnings[0]).toEndWith('[AW-W010] docs-next/reference/errors.md#aw-w010');
+  expect(warnings[0]).toEndWith('[AW-W010] docs/reference/errors.md#aw-w010');
   host.remove();
 });
 
@@ -169,7 +169,7 @@ it('reports a derived value an unseen edit left out of date', async () => {
   expect(warnings[0]).toStartWith('auwla: warning: `open` in App is out of date: it holds 2 items, but computing it again gives 1 item (./App.tsx)\n');
   expect(warnings[0]).toContain('\nWhy: Nothing it reads (`rows`) reported a change');
   expect(warnings[0]).toContain('\nFix: Make the edit in compiled code');
-  expect(warnings[0]).toEndWith('[AW-W005] docs-next/reference/errors.md#aw-w005');
+  expect(warnings[0]).toEndWith('[AW-W005] docs/reference/errors.md#aw-w005');
   host.remove();
 });
 

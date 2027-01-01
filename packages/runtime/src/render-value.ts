@@ -70,7 +70,7 @@ export interface SuspendedContent {
 }
 
 /**
- * A stateless server program printed from its values (`wiki5/design.md`, item 3): its view template,
+ * A stateless server program printed from its values (`wiki/compiler/server-html.md`): its view template,
  * the sites that must hold primitives, and the mount's writes into a view (`compiler`,
  * `emitPrintedFill`). A server's region keeps the values and fills a view with them when it prints
  * (`view-region.ts`), so the row is no instance: no slots, no closures, nothing to dispose.

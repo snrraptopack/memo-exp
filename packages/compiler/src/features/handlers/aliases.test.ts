@@ -80,7 +80,7 @@ it.each([true, false])('shows an edit through a destructured local in a handler 
 
 it.each([true, false])('reports an edit through a plain function\'s destructured parameter where it happens (optimize: %p)', async (optimize) => {
   // `mark` reports its own edit, and its caller needs no snapshot (`compiled-calls.ts`,
-  // `wiki3/plan.md` step 1). Before, `mark` reported nothing and its caller was snapshotted.
+  // `wiki/compiler/handlers.md`). Before, `mark` reported nothing and its caller was snapshotted.
   const source = `
     function mark({ task }) { task.done = true; }
     export function App() {

@@ -7,8 +7,8 @@
  * - compiled and runtime-owned DOM creation both route through that runtime's
  *   `RenderEnvironment.document`; rendering never swaps process globals, so
  *   concurrent request documents cannot contaminate one another;
- * - module-level authored state becomes request-safe with the Phase 1.3 cell
- *   lowering.
+ * - module-level authored state becomes request-safe as the compiler
+ *   keeps it per application (`wiki/compiler/server.md`, "Request isolation").
  *
  * Every renderer runs through one `RenderSession` (session.ts), which owns
  * the request runtimes, cancellation, settlement, and exactly-once disposal.

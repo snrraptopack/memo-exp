@@ -92,7 +92,7 @@ it('completes a component from another .auwla file while its tag is being typed,
     await openAll(server);
     const item = await complete(server, typing, '<Badg', 'Badge');
     expect(item.labelDetails?.description).toBe('./Badge.auwla');
-    // The import names the extension (DX-40), as relative `.auwla` imports must.
+    // The import names the extension, as relative `.auwla` imports must.
     expect(item.additionalTextEdits?.map((edit) => edit.newText)).toEqual(["import { Badge } from './Badge.auwla';\n"]);
 
     // With no text edit, a client replaces the typed word with the label. Then the author
@@ -111,7 +111,7 @@ for (const [where, typing, typed, imported] of [
   // The file already imports from `./Badge.auwla`: that import gains the name.
   ['an attribute expression', authored['Page.auwla'].replace('label="page"', "label={shou('page')}"), 'label={shou',
     "import { Badge, shout } from './Badge.auwla';"],
-  // It imports nothing yet: a new import, naming the extension (DX-40).
+  // It imports nothing yet: a new import, naming the extension.
   ['a child expression', withoutImport.replace('<Badge label="page" />', "<b>; shou('page')</b>"), '; shou',
     "import { shout } from './Badge.auwla';"],
 ] as const) {

@@ -1,6 +1,6 @@
 /**
  * Lowering for `bind=target` / `bind={target}` / `bind=(target)` on HTML form
- * controls (`wiki2/spec/bind.md`, Spec revision 14).
+ * controls (`wiki/language/spec/bind.md`).
  *
  * Auto-selects the bound property and DOM event from the element and its static
  * attributes, with zero runtime imports for standard cases:
@@ -13,7 +13,7 @@
  * - `<select bind=country>`                         → `value` + `change` (`string`)
  * - `<select multiple bind=tags>`                   → `value` + `change` (`string[]`)
  *
- * Ordering guarantee (`dx.md` §6.3): when `bind` shares an element with an
+ * Ordering guarantee (`wiki/language/spec/bind.md`): when `bind` shares an element with an
  * authored `@input`/`@change` or `onInput`/`onChange` handler, `bind` ALWAYS
  * updates the target BEFORE the authored handler runs — regardless of attribute order.
  */

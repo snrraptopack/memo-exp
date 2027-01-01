@@ -320,7 +320,7 @@ it('forgets a record of the factory API once its parent goes, after a failed upd
 }));
 
 it('names the innermost component that made a node, and follows a replacement', () => application(() => {
-  // The devtools ask this on hover (`wiki4/design.md`).
+  // The devtools ask this on hover (`wiki/devtools.md`).
   const labelKey = freshKey('Label');
   componentSource(labelKey, 12);
   const { Parent } = parent(defineComponent(label('v1'), labelKey));

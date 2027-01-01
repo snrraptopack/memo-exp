@@ -1,5 +1,5 @@
 /**
- * After a client navigation a screen reader hears the new page's title (FINALIZE N5): in a built app
+ * After a client navigation a screen reader hears the new page's title: in a built app
  * and a real browser, the title a page's `<head>` sets reaches the router's live region, on a link
  * and on Back, while focus stays on the followed link.
  */

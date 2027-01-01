@@ -142,7 +142,7 @@ One page per group of related files:
 
 | Page | Covers |
 | --- | --- |
-| [plan.md](plan.md) | **the order of work**: phases, steps, exit checks. Start here to continue |
+| [plan.md](README.md) | **the order of work**: phases, steps, exit checks. Start here to continue |
 | [output.md](output.md) | what the compiler emits: the old output, the reference, the proposal |
 | [toolchain.md](toolchain.md) | yuku packages and other libraries, and what each replaces |
 | [typescript.md](typescript.md) | TypeScript 7's API: what it offers, what we use, what to check before using more |

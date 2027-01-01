@@ -139,7 +139,7 @@ describe('fullstack browser integration', () => {
               <span>{story.title}: {story.votes}</span>
               <button data-detail={story.id} onClick={() => { selectedId = story.id; }}>Details</button>
               <button data-vote={story.id} onClick={() => {
-                // A POST returns a promise; \`$read\` makes it a source to track (docs/05-data.md).
+                // A POST returns a promise; \`$read\` makes it a source to track (docs/data.md).
                 lastVote = $read(postVote(story.id));
                 voted = true;
                 const tracked = $track(lastVote);
@@ -283,8 +283,8 @@ describe('fullstack browser integration', () => {
     const inspected = await page.evaluate(
       () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.panel')?.textContent,
     );
-    // The panel names the component and where it is defined (the definition key gave way to its
-    // source line in slice 3).
+    // The panel names the component and where it is defined (its
+    // source line).
     expect(inspected).toMatch(/App\.\/App\.tsx:\d+Open in editor/);
     await page.keyboard.down('Alt');
     await page.keyboard.press('KeyA');

@@ -1,5 +1,5 @@
 /**
- * Generated components rendered as views and as text (`wiki5/text.md`): both have to show the same.
+ * Generated components rendered as views and as text (`wiki/compiler/server-html.md`): both have to show the same.
  * A case somebody writes covers what they thought of; these mix conditionals, lists, stored markup,
  * components, leaf components, suspended content and requests that end at different times, with
  * calls, getters and component bodies that write state while the page renders.

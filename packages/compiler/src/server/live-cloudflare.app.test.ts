@@ -1,5 +1,5 @@
 /**
- * Live data on Cloudflare Workers, in real workerd (FINALIZE L6): the built Worker runs as two
+ * Live data on Cloudflare Workers, in real workerd: the built Worker runs as two
  * workers, so that the isolate a change is made in is not the one holding the live reader, as on
  * Cloudflare. The front worker sends live reads to the live host (a Durable Object of the other),
  * and a mutation or a `define.invalidate` made on the front reaches the reader through the bus, with

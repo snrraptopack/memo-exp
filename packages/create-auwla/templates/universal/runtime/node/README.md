@@ -1,6 +1,6 @@
 # auwla-app
 
-A universal full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app: the same app runs
+A universal full-stack [Auwla](https://github.com/snrraptopack/memo-exp) app: the same app runs
 in a browser, in a desktop window and on a phone, and its server runs on Node.
 
 | Command | What it does |

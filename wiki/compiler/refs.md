@@ -62,8 +62,8 @@ Makes element refs reactive, so a user never needs a ref plus an effect
   readers. If it reads state, it re-runs when that state changes, running its
   cleanup first (roadmap).
 - An effect first runs after its owner's refs have mounted.
-- **The contract for outside DOM changes** (`docs-next/refs.md`, "What a library may change";
-  `../../wiki3/decisions.md`, 2026-12-06). Auwla owns the nodes it renders: rows are added,
+- **The contract for outside DOM changes** (`docs/refs.md`, "What a library may change";
+  `../../wiki/compiler/handlers.md`, 2026-12-06). Auwla owns the nodes it renders: rows are added,
   removed and reordered by changing the data. Through a ref, code may read, measure, focus,
   scroll and listen; an attribute, class or text Auwla also sets is overwritten at its next
   update. Removing, replacing or moving single nodes Auwla made is unsupported: the page can be

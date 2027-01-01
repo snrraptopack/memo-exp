@@ -1,5 +1,5 @@
 /**
- * The body a server function passes to `error()` reaches `form.errors` typed (FINALIZE N2). The
+ * The body a server function passes to `error()` reaches `form.errors` typed. The
  * facade below is declared the way `#server-functions` declares one a form can submit to
  * (`compiler/src/server/generate.ts`, `serverFunctionDeclarations`). Checked by `bun check`.
  */

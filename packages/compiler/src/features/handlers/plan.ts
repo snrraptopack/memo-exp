@@ -170,7 +170,7 @@ function isFreshLocal(binding: Binding): boolean {
  * alias index, which finds the state holding the object, as an imported value's does.
  *
  * A function's parameters are included, so that compiled code reports what it edits
- * through them and its callers need no snapshot (`compiled-calls.ts`, `wiki3/plan.md`
+ * through them and its callers need no snapshot (`compiled-calls.ts`, `wiki/compiler/handlers.md`
  * step 1). Not included: a value the function just allocated, which nothing else holds
  * yet; and an event listener's parameter, the event.
  */

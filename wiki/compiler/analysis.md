@@ -67,11 +67,11 @@ input coordinates; appended ambient imports are generated. `lowered` indicates
 rewritten input. Without lowering maps those offsets cannot be used as authored.
 
 The JSX+ adapter distinguishes exact, enclosing and unmapped ranges, and refuses
-shifted lowering coordinates. See [the prototype map](../../wiki2/architecture.md).
+shifted lowering coordinates. See [the prototype map](../language/README.md).
 
 Tests cover classifications, row shadowing, enums, globals, live imports, builders
 and unchanged output around inspection. Spread tests pin the argument's range and
 binding identity. JSX+ consumes these facts for its hardened paired checking
 profile, clearing 34 targets including receiving-component errors. Complete
 replay proofs, incremental invalidation and cross-file editing remain open on
-[checking flow](../../wiki2/checking-flow.md).
+[checking flow](../language/tooling.md).

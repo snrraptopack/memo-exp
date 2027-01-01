@@ -1,5 +1,5 @@
 /**
- * An application served below a path (FINALIZE P6): the browser sends the server's own endpoints
+ * An application served below a path: the browser sends the server's own endpoints
  * below it, and nothing else, while their paths stay `/_fn/…` for everything that names them.
  */
 import { waitFor, type FetchStub } from '../../../test-support/helpers';

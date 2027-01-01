@@ -357,7 +357,7 @@ All paths below are under `packages/compiler/`. This is test code only.
   body statements that build its first value are skipped, since in JavaScript
   they ran before the handler (`../decisions.md`, 2026-10-19).
 - A `null` target sends no request and the payload is `null` at once, not pending
-  (`docs/05-data.md`: "pauses the request and clears the payload"). No request
+  (`docs/data.md`: "pauses the request and clears the payload"). No request
   ran, so `$track(source).status` stays `idle` and nothing reports a success
   (`../decisions.md`, 2026-10-27). Payload readers use
   `fetchResourcePayloadSnapshot`, which sees the paused `null` as committed.
@@ -375,7 +375,7 @@ returns a `Waiting` value carrying its sources, rather than evaluating against
 computations. No `try`/`catch`/`finally` is introduced.
 
 A source that took a loaded one's place (an input change) reports `refreshing`
-and not `pending` while it loads, as `docs/05-data.md` says and the data runtime
+and not `pending` while it loads, as `docs/data.md` says and the data runtime
 does; before 2026-10-27 the reference reported a fresh load.
 
 A prop can hold a source handle several members deep, so `prepareModuleReads`

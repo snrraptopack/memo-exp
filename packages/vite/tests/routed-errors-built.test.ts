@@ -1,6 +1,6 @@
 /**
  * A server `$routed` that returns `error({ message }, { status: 404 })`, in a built app and a real
- * browser (FINALIZE D7). Opened directly, the page answers 404 with the app's catch-all, and the
+ * browser. Opened directly, the page answers 404 with the app's catch-all, and the
  * browser adopts that same page without asking the server again; a link to it from another page
  * shows the catch-all too. Until 2026-11-27 such a page answered 200 and showed nothing.
  */

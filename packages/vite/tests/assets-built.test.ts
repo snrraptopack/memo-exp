@@ -1,6 +1,6 @@
 /**
- * Images, fonts and site files in a built full-stack app, as `docs-next/assets.md` shows them
- * (FINALIZE G1.27): an image a component imports keeps one URL in the server's HTML and the
+ * Images, fonts and site files in a built full-stack app, as `docs/assets.md` shows them:
+ * an image a component imports keeps one URL in the server's HTML and the
  * browser's files, a font the stylesheet names is served, `public/` files are served at the root,
  * and a sitemap is an ordinary route.
  */

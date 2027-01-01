@@ -1,6 +1,6 @@
 # auwla-app
 
-A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app that runs as a Cloudflare
+A full-stack [Auwla](https://github.com/snrraptopack/memo-exp) app that runs as a Cloudflare
 Worker.
 
 | Command | What it does |

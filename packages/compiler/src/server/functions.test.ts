@@ -119,7 +119,7 @@ describe('server functions', () => {
     expect(serverFunctionClient(analyzed('server/functions/users.ts'))).not.toContain('__aw_args');
   });
 
-  // FINALIZE P6: served below a path, the browser calls the endpoints below it too.
+  // Served below a path, the browser calls the endpoints below it too.
   it('set the base in the browser for an application served below a path, and only then', () => {
     const plain = serverFunctionClient(analyzed('server/functions/users.ts'));
     const below = serverFunctionClient(analyzed('server/functions/users.ts'), undefined, { base: '/app/' });
@@ -145,7 +145,7 @@ describe('server functions', () => {
     expect(declarations).toContain('T extends JsonResponse<infer U> ? Jsonified<U> : T extends Response ? unknown : Jsonified<T>;');
   });
 
-  // FINALIZE N2: a form gets the bodies the function passes to `error()`, typed
+  // A form gets the bodies the function passes to `error()`, typed
   // (`packages/server/tests/form-errors.types.ts` checks what these types give).
   it('declare the error bodies of a function a form can submit to', () => {
     const declarations = serverFunctionDeclarations([analyzed('server/functions/accounts.ts')], (moduleId) => `../${moduleId.replace(/\.tsx?$/, '.js')}`);
@@ -202,7 +202,7 @@ describe('server functions', () => {
       expect(message).toStartWith(`auwla: ${what}\n`);
       expect(message).toContain('\nWhy: ');
       expect(message).toContain('\nFix: ');
-      expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+      expect(message).toEndWith(`[${code}] docs/reference/errors.md#${code.toLowerCase()}`);
     });
   }
 
@@ -218,7 +218,7 @@ describe('server functions', () => {
       '  Not like this: get(context) { … }',
       '  Like this:     async get(context) { … }',
       '',
-      '[AW-S003] docs-next/reference/errors.md#aw-s003',
+      '[AW-S003] docs/reference/errors.md#aw-s003',
     ].join('\n'));
   });
 

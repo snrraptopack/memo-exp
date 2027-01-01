@@ -4,7 +4,7 @@
  * Assignable refs are compiled into this callback contract, so the runtime
  * never needs to understand source l-values or allocate JSX/ref objects.
  *
- * Ref invocation is capability-gated (SSR slice 1.2): server environments
+ * Ref invocation is capability-gated: server environments
  * record ownership without handing over nodes.
  *
  * mountRef runs during element creation — before insertion in create mode
@@ -85,8 +85,7 @@ export function mountRef<T extends Node>(
   value: RefValue<T>,
 ): () => void {
   // Server rendering records ownership but never invokes ref callbacks:
-  // there is no attached browser node to hand over. 'defer' will replay
-  // refs after hydration adoption (Phase 3); until then it behaves as
+  // there is no attached browser node to hand over. 'defer' behaves as
   // disabled.
   if (getActiveEnvironment().refs !== 'run') {
     return () => {};

@@ -1,6 +1,6 @@
 /**
  * A root whose value changes within a turn is extended from its new value rather than walked
- * again (`wiki3/plan.md`, step 2b). The set may then hold objects the root dropped, so a hit is
+ * again (`wiki/compiler/handlers.md`). The set may then hold objects the root dropped, so a hit is
  * checked along the links the set recorded, and walked again when a link no longer holds.
  * These tests pin the answers: every write the root reaches notifies, and no other write does.
  */

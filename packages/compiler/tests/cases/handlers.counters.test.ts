@@ -1,4 +1,4 @@
-/** Phase 3 local state and handler writes; memo replay is the following slice. */
+/** Local state and handler writes. */
 import { expect } from 'bun:test';
 import { behaves } from '../harness/run';
 

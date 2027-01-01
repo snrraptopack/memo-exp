@@ -1,6 +1,6 @@
 # auwla-app
 
-A browser-only [Auwla](https://github.com/amiheretheophilus/auwla) app.
+A browser-only [Auwla](https://github.com/snrraptopack/memo-exp) app.
 
 | Command | What it does |
 | --- | --- |

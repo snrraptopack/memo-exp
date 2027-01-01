@@ -24,7 +24,7 @@
  *   bun run bench:vm --compiler=<entry>    a snapshot compiler's src/index.ts, for reference
  *   bun run bench:vm --no-build            skip `bun run build`
  *
- * The old compiler was deleted with Phase 10's exit; `--before-ref=d6e678b` still compares with it,
+ * The old compiler was deleted; `--before-ref=d6e678b` still compares with it,
  * since the baseline brings its own compiler.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -180,8 +180,7 @@ if (only === undefined || only === 'octane') {
     return quick ? 'one sample per scenario (--smoke); see octane/results.md' : 'see octane/results.md';
   });
   // The suite times its targets one after another, so in the run above the baseline always runs
-  // just before this checkout. Order alone moved the columns apart (`wiki3/measurements.md`,
-  // 2026-12-05): run the pair again the other way round and report both orders and their mean,
+  // just before this checkout. Order alone moved the columns apart: run the pair again the other way round and report both orders and their mean,
   // as the DOM comparison alternates.
   if (beforeRef !== undefined && !quick) {
     await step('Octane: the baseline pair again, this checkout first', async () => {

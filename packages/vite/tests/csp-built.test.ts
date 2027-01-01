@@ -1,5 +1,5 @@
 /**
- * A strict Content Security Policy on a built app, in each render mode (FINALIZE G1.8). One page
+ * A strict Content Security Policy on a built app, in each render mode. One page
  * is served as `resolve` (streamed and buffered delivery), `shell` and `stream`, behind middleware
  * that sends `script-src 'self' 'nonce-…'` with a fresh nonce per request. Each must render, load
  * its data, take over in the browser (a click counts) and break no rule of the policy. Only

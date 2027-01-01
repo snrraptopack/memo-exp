@@ -97,7 +97,7 @@ function benchmarkSync(
 }
 
 console.log('========================================================================================');
-console.log('                 AUWLA SSR & HYDRATION BENCHMARK (Phase 4 String-Writer)         ');
+console.log('                 AUWLA SSR & HYDRATION BENCHMARK                                 ');
 console.log('========================================================================================\n');
 
 setScheduler((fn) => fn());
@@ -134,6 +134,6 @@ for (const r of results) {
 
 console.log('\n========================================================================================');
 console.log('Notes:');
-console.log('- Server render uses compiled server views (server-string mode, wiki5).');
+console.log('- Server render uses compiled server views (server-string mode).');
 console.log('- LinkeDOM (server-dom mode) is preserved as the correctness oracle for tests.');
 console.log('========================================================================================\n');

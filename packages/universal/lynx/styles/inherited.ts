@@ -18,7 +18,7 @@
  *   that colors what is in its element: `.tool.active .label { color: white }`.
  *
  * Lynx's newer way of working styles out has no such copy, but breaks animations on a phone. What is known of it, and
- * what to check before it is used: `wiki7/lynx-style-engines.md`.
+ * what to check before it is used: `wiki/native/style-engines.md`.
  */
 import type { ElementRef } from '@lynx-js/type-element-api';
 import { INHERITED, RENEWAL_PROPERTY } from '../../src/shared/lynx-names';

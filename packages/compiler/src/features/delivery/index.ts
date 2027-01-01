@@ -46,7 +46,7 @@ export function planInitialRender(
   options: CompileModulesOptions,
   /**
    * The server's build of the same modules (`routedEnvironment: 'server'`), made only when the run
-   * happens: a server renders views, which only that build has (`wiki5/design.md`).
+   * happens: a server renders views, which only that build has (`wiki/compiler/server-html.md`).
    */
   serverOutput: () => Readonly<Record<string, string>>,
 ): InitialRender {

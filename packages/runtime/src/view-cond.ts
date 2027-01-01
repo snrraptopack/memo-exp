@@ -1,5 +1,5 @@
 /**
- * A server's conditional region (`wiki5/design.md`, item 3): the branch a conditional shows, held
+ * A server's conditional region (`wiki/compiler/server-html.md`): the branch a conditional shows, held
  * as a record in its view's hole instead of as nodes between two comments.
  *
  * A browser's conditional (`cond.ts`, `createCondRegion`) puts its branch between an opening

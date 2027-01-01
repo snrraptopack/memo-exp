@@ -1,6 +1,6 @@
 # auwla-app
 
-A universal [Auwla](https://github.com/amiheretheophilus/auwla) app: the same app runs in a
+A universal [Auwla](https://github.com/snrraptopack/memo-exp) app: the same app runs in a
 browser, in a desktop window and on a phone.
 
 | Command | What it does |

@@ -1,6 +1,6 @@
 /**
  * A server program that only sends whole pages (`CompileModulesOptions.wholePages`): each component
- * and each stored JSX value has its text program and no other (`wiki5/text.md`, "One program").
+ * and each stored JSX value has its text program and no other (`wiki/compiler/server-html.md`, "One program").
  *
  *     export function Price(_id, _parent, _props) {
  *       if (typeof _id === "object") { …the text program… }

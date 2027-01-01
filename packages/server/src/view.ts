@@ -1,5 +1,5 @@
 /**
- * view.ts — a compiled template's record on the server (`wiki5/design.md`).
+ * view.ts — a compiled template's record on the server (`wiki/compiler/server-html.md`).
  *
  * A server program clones a view where the browser's program clones a template
  * (`runtime/src/view.ts`). The view holds only what can change: one hole per node of the template,

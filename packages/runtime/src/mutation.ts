@@ -161,7 +161,7 @@ function arrayIndex(key: PropertyKey): boolean {
  * Walking every root on every write would cost the size of all mounted data.
  *
  * A root whose value changed is extended from its new value, not walked again
- * (`wiki3/plan.md`, step 2b): a render that derives a new list from the same items
+ * (`wiki/compiler/handlers.md`): a render that derives a new list from the same items
  * visits the new list's slots, not every item again. The set is then stale. After
  * `EXTENSIONS_BEFORE_REBUILD` extensions the next one walks from scratch, so links
  * and memberships of objects the root no longer reaches do not pile up.
@@ -816,7 +816,7 @@ function recoverSince(state: MutationStore, opened: number, depth: number): void
 }
 
 /**
- * The call of a function the compiler compiled (`wiki3/plan.md`, step 1). Its code reports
+ * The call of a function the compiler compiled (`wiki/compiler/handlers.md`). Its code reports
  * every edit it makes through a barrier (`mutationTarget`, `deleteMutation`, `editArray`,
  * or an observation of a foreign call it makes), so no snapshot is needed. What is left to
  * answer is whether an edit made while it ran reached one of the caller's reads, whose

@@ -1,6 +1,6 @@
 /**
- * A server function's `error(data, { status })` reaches `form.errors` with its body and status
- * (FINALIZE N2), so a form can show which fields were refused.
+ * A server function's `error(data, { status })` reaches `form.errors` with its body and status,
+ * so a form can show which fields were refused.
  */
 import { waitFor } from '../../../test-support/helpers';
 import { describe, expect, it } from 'bun:test';

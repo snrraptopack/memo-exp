@@ -1,7 +1,5 @@
 /**
- * Phase 1 exit review — proposal §Phase 1 exit criteria.
- *
- * Criterion probes against the real renderer, not earlier slices' fixtures:
+ * What every server render keeps to, probed on the real renderer:
  *
  * 1. Importing @auwla/server requires no window/document. This file
  *    runs in the plain `node` environment: no DOM globals exist at import or
@@ -9,7 +7,7 @@
  * 2. Two simultaneous (sequential on the event loop, as all synchronous SSR
  *    is) requests over ONE shared compiled module record cannot observe each
  *    other's router, module-state, or entity state.
- * 3. CSR-equivalence matrix: covered by parity.test.ts (slices 1.5/1.6).
+ * 3. CSR-equivalence matrix: covered by parity.test.ts.
  * 4. Every render disposes its context, including on thrown errors.
  */
 // Runs with Bun globals; no DOM preload.
@@ -18,7 +16,7 @@ import { renderToString } from '../src/index';
 import { compileFixture } from './parity-harness';
 
 
-describe('Phase 1 exit criteria', () => {
+describe('every server render', () => {
   afterEach(() => {
     // The global-swap contract: after every render (success or failure) the
     // ambient document must be gone in this bare-node environment.

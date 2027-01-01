@@ -1,4 +1,4 @@
-/** One hook for every request, server function call, render and live read: `serve({ onTrace })` (FINALIZE P5). */
+/** One hook for every request, server function call, render and live read: `serve({ onTrace })`. */
 import { describe, expect, it, spyOn } from 'bun:test';
 import { waitFor } from '../../../test-support/helpers';
 import { createDefine, serve, type TraceEvent } from '../src/index';

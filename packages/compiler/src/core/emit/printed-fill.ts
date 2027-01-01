@@ -1,5 +1,5 @@
 /**
- * Server-only printable list and row fill/writer emission (`wiki5/design.md`).
+ * Server-only printable list and row fill/writer emission (`wiki/compiler/server-html.md`).
  *
  * Stateless stored JSX values whose sites need only primitive values compile to a `print`
  * spec (`fill` + direct string `write`), and `map`/`Array.from` over them flattens into
@@ -38,7 +38,7 @@ export interface PrintedFill {
 
 /**
  * `write(values, statics, text, element, markers, classTag?)`: a printed row's HTML in one
- * expression (`wiki5/design.md`, item 2), without its view or the view's interpreter. The server
+ * expression (`wiki/compiler/server-html.md`), without its view or the view's interpreter. The server
  * gives it the template's constant HTML between the cuts (`statics`, from its own view of the
  * template, which checks the cuts: `server/src/view.ts`, `printPlan`), how a text site's value
  * prints (`text`: the `textValue` the fill gives its hole, escaped), a record for an element
@@ -267,7 +267,7 @@ function printedListCall(
 }
 
 /**
- * A server program's row as its values (`wiki5/design.md`, item 3): the writes a stateless stored
+ * A server program's row as its values (`wiki/compiler/server-html.md`): the writes a stateless stored
  * JSX value makes, into a view the server fills again for each row it prints
  * (`runtime/src/view-region.ts`, `server/src/view.ts`), instead of a mounted instance per row.
  * They are the mount's own writes (`writeValue`), in its order, the last of duplicate attributes

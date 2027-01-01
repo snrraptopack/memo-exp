@@ -1,5 +1,5 @@
 /**
- * Self-reporting calls (`wiki3/plan.md`, step 1).
+ * Self-reporting calls (`wiki/compiler/handlers.md`).
  *
  * Compiled code reports every edit it makes to a value it did not allocate: a store, a
  * `delete` or a known edit goes through a runtime barrier, and a foreign call it makes is

@@ -902,7 +902,7 @@ async function renderPage<
   // client. Settle and validate the body before committing the response.
   const delivery = requestHtml || nativeForm !== undefined ? 'buffer' : policyDelivery;
   const nonce = policyNonce?.(context.request);
-  // A streamed page in `resolve` mode answers once its render has finished (FINALIZE N1, below),
+  // A streamed page in `resolve` mode answers once its render has finished,
   // so a browser that leaves meanwhile must stop that render: it has no body to cancel yet. HEAD
   // renders no body, so it answers after preparation as before.
   const waitsForRender = delivery === 'stream' && policyMode === 'resolve' && context.request.method !== 'HEAD';
@@ -981,8 +981,8 @@ async function renderPage<
     }
 
     if (waitsForRender) {
-      // The page waits for all its data anyway, so it waits for its render too before answering
-      // (FINALIZE N1): a render that throws answers 500, not an empty page with 200 that a
+      // The page waits for all its data anyway, so it waits for its render too before answering:
+      // a render that throws answers 500, not an empty page with 200 that a
       // crawler would index. The document still goes with it, its outlet empty, so the browser
       // renders the page itself, as a component that needs the browser expects.
       const page = await renderForDocument(target.component, renderOptions);

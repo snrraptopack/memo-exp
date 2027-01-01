@@ -1,5 +1,5 @@
 /**
- * Stopping a built server cleanly (FINALIZE P1): on `SIGTERM`, as a container platform or a process
+ * Stopping a built server cleanly: on `SIGTERM`, as a container platform or a process
  * manager sends before a deploy or a scale-down, the server refuses new requests, lets the running
  * ones finish, and ends its live streams so their browsers reconnect, to the next process.
  *

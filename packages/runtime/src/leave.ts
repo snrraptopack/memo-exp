@@ -269,7 +269,7 @@ function start(parent: Node, element: Element, value: LeaveValue): void {
       `auwla: The \`leave\` of this <${element.tagName.toLowerCase()}> failed, so it was removed without its exit\n\n`
         + 'Why: Its `leave` class or function threw or was rejected, and an element that is going away can\'t wait for it.\n'
         + 'Fix: Check the error below. A `leave` function returns a promise that settles when the exit is done.\n\n'
-        + '[AW-W003] docs-next/reference/errors.md#aw-w003',
+        + '[AW-W003] docs/reference/errors.md#aw-w003',
       element,
       error,
     );

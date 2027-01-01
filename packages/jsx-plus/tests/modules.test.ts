@@ -65,7 +65,7 @@ it('collects the app through the compiler\'s project, .auwla modules under their
   expect([...build.modules].sort()).toEqual([
     './App.auwla', './NoteForm.auwla', './components/NoteList.auwla', './components/index.ts', './main.ts', './notes.ts',
   ]);
-  // `.auwla` is built in (DX-52, 2026-11-16): with no option, the compiler reads the same modules
+  // `.auwla` is built in (2026-11-16): with no option, the compiler reads the same modules
   // and gives the same output. Before, it read `./main.ts` alone.
   const plain = await createProject({ entries: ['./main.ts'], host: fileSystemHost(root) }).build();
   expect([...plain.modules].sort()).toEqual([...build.modules].sort());

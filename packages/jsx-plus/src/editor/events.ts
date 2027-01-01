@@ -1,6 +1,6 @@
 /**
  * Shared editor completions and hover documentation for `@event` attributes
- * and modifiers (DX-36, DX-53).
+ * and modifiers.
  *
  * Independent of any editor SDK: VS Code and other editors consume these pure
  * offset-based helpers directly. Built-in modifier completions complement
@@ -140,7 +140,7 @@ const BUILTIN_MODIFIERS: readonly ModifierSpec[] = [
   { name: 'delay', group: 'runtime', timing: true, detail: '@auwla/events · .delay(wait = 0)', snippet: 'delay(${1:250})', docs: 'Delays every accepted event by `wait` ms. Cancels all pending timers on unmount.' },
 
   // Runtime actions & guards (`@auwla/events`)
-  { name: 'log', group: 'runtime', repeatable: true, detail: '@auwla/events · .log(...args)', snippet: 'log(${1})', docs: 'Logs via `console.log` in both development and production (DX-53). No args logs the event; expressions evaluate at event time.' },
+  { name: 'log', group: 'runtime', repeatable: true, detail: '@auwla/events · .log(...args)', snippet: 'log(${1})', docs: 'Logs via `console.log` in both development and production. No args logs the event; expressions evaluate at event time.' },
   { name: 'emit', group: 'runtime', repeatable: true, detail: '@auwla/events · .emit(name, detail?, options?)', snippet: 'emit("${1:event}")', docs: 'Dispatches a bubbling, cancelable `CustomEvent` from this element.' },
   { name: 'flag', group: 'runtime', repeatable: true, detail: '@auwla/events · .flag(className, duration?)', snippet: 'flag("${1:active}")', docs: 'Adds `className` while the handler (or its returned Promise) runs, or for at least `duration` ms; cleans up on unmount.' },
   { name: 'sel', group: 'runtime', detail: '@auwla/events · .sel(selector)', snippet: 'sel("${1:.selector}")', docs: 'Passes only when `event.target` itself matches the CSS `selector`.' },

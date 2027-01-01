@@ -47,3 +47,7 @@ tests/dbg-out.txt
 .gradle/
 .vercel
 packages/vite/docs/
+
+# What the DOM benchmark wrote
+bench/dom/state-placement-results*.md
+bench/dom/state-placement-latest*.json

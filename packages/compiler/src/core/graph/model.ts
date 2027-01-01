@@ -134,7 +134,7 @@ export interface FunctionFacts {
 /**
  * A function unknown code may call during a computation. When it runs inside
  * one, it reports `reads` to it, so a value computed through an unknown caller
- * still follows them (`output.md`, "Phase 3 design", rule 5).
+ * still follows them (`output.md`, "Reads through unknown callers").
  */
 export interface EscapingFunction {
   readonly fn: FunctionNode;

@@ -10,7 +10,7 @@
  * the browser takes it over in place of asking again (`serializeState` and `restoreState`). Here the page sends it to
  * itself, as answers of which more is to come (`streamed`). When such a stream ends, each request that took one asks
  * the server itself, with the old answer still showing, and a live source opens its connection again. (`revalidate`
- * alone says the same, and does it only while a server's page is taken over: `verse/auwla-bugs.md`.)
+ * alone says the same, and does it only while a server's page is taken over: `wiki/open-work.md`.)
  *
  * That also says which requests are kept: server functions and `$fetch` that read (GET), without headers of their
  * own. A request with a token in its headers is not.

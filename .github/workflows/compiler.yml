@@ -3,7 +3,7 @@
 # come first; this workflow never runs on push.
 #
 #   gh workflow run compiler.yml --ref compiler-rewrite -f suite=cases
-#   gh run watch <id> --repo amiheretheophilus/auwla --exit-status
+#   gh run watch <id> --repo snrraptopack/memo-exp --exit-status
 name: compiler
 
 on:
@@ -49,8 +49,7 @@ jobs:
       - run: bun run test
         working-directory: packages/data
 
-  # The root tests pin the old compiler until the acceptance switch in Phase 10. `--parallel`,
-  # since one shared process fails files that pass alone and runs out of memory.
+  # `--parallel`, since one shared process fails files that pass alone and runs out of memory.
   root:
     name: root tests
     if: inputs.suite == 'all' || inputs.suite == 'root'
@@ -101,7 +100,7 @@ jobs:
       # The same source cases as a client-only build compiles them.
       - run: DATA_DELIVERY=client COMPILER=next bun test tests/cases/sources.test.ts
         working-directory: packages/compiler
-      # Every case's server views write what the string document wrote (wiki5, slice 3).
+      # Every case's page is the same as views and as text, with numbers and without.
       - run: bun test tests/delivery/views.test.ts
         working-directory: packages/compiler
       - if: always()
@@ -112,7 +111,7 @@ jobs:
           retention-days: 3
       # What compiler emitted for every case (`next/`, or `next/ERROR.txt`
       # when it did not compile) beside the reference's output (`reference/`):
-      #   gh run download <id> --repo amiheretheophilus/auwla -n cases-output -D packages/compiler/tests/out
+      #   gh run download <id> --repo snrraptopack/memo-exp -n cases-output -D packages/compiler/tests/out
       - if: always()
         uses: actions/upload-artifact@v5
         with:

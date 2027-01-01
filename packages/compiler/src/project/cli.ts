@@ -320,7 +320,7 @@ async function buildWorker(
 
 /**
  * The document the server renders into: the built page, or one that loads the client's script.
- * Either way it needs the `<!--ssr-outlet-->` marker where the app goes (`docs/09-ssr.md`).
+ * Either way it needs the `<!--ssr-outlet-->` marker where the app goes (`docs/server-rendering.md`).
  */
 async function documentOf(client: BuildOutput, clientOut: string): Promise<string> {
   const html = client.outputs.find((output) => output.path.endsWith('.html'));

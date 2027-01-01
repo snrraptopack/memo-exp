@@ -12,7 +12,7 @@
  * convert with built-in methods the program leaves alone, and answers "none" for every value when
  * no module names one of those methods. That keeps the usual program cheap but is not a proof: a
  * proxy's `get` trap, a name built at run time or a replaced `Array.prototype.toString` supplies a
- * method the scan cannot see (`FINALIZE.md`, D38).
+ * method the scan cannot see (`wiki/open-work.md`).
  */
 import type { Binding, Node } from 'yuku';
 import { is } from 'yuku/utils';
@@ -87,7 +87,7 @@ export interface ConversionChecks {
    * answers "no" for every value when no module names a conversion (`definesConversion`). That scan
    * proves nothing: a proxy's `get` trap or a name built at run time supplies a hook it cannot see.
    * The reactivity cost of a miss is stale text. Proving every value instead cost about 1.2 KB
-   * gzipped per app (2026-12-04, Triaxis, Conduit, Common Ground; `FINALIZE.md`).
+   * gzipped per app (`wiki/open-work.md`).
    */
   mayRunCode: ConversionCheck;
   /**

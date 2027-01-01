@@ -11,7 +11,7 @@ import { auwlaSource, normalize } from '../src';
 import { authoredOffset } from '../src/source';
 import { createCssSession } from '../src/styles/tooling';
 import { projectForChecking } from '../src/checking/project';
-import cases from '../../../wiki2/spec/style-scopes.cases.json';
+import cases from './spec/style-scopes.cases.json';
 import { normalizeForLanguage } from '../src/normalize';
 
 const root = fileURLToPath(new URL('./fixtures/apps/scoping/', import.meta.url));

@@ -1,4 +1,4 @@
-/** Work after the response: `after()` (FINALIZE P4). */
+/** Work after the response: `after()`. */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { after, createDefine, serve } from '../src/index';
 import { AFTER_WORK } from '../src/after';

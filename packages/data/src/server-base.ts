@@ -1,6 +1,6 @@
 /**
  * The path the application is served below, for the browser's calls to the server's own endpoints
- * (FINALIZE P6): with Vite's `base: '/app/'`, `/_fn/notes/get` is sent to `/app/_fn/notes/get`, and
+ * of its own: with Vite's `base: '/app/'`, `/_fn/notes/get` is sent to `/app/_fn/notes/get`, and
  * the shared live stream and WebSocket connections the same way, so a proxy that sends only
  * `/app/` to the server reaches all of it.
  *

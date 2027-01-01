@@ -3,8 +3,7 @@
  *
  * A change that is meant to leave a program's output alone can be checked without timing it:
  * if every emitted module is identical, no benchmark of those modules can move. Where the
- * output differs, the counts of runtime observations show which way it moved
- * (`wiki3/measurements.md`).
+ * output differs, the counts of runtime observations show which way it moved.
  *
  *   bun bench/emitted/compare.ts <baseline checkout> [files…]
  *

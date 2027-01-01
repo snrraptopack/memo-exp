@@ -1,5 +1,5 @@
 /**
- * Tracing (FINALIZE P5): `serve({ onTrace })` is told about every request, server function call,
+ * Tracing: `serve({ onTrace })` is told about every request, server function call,
  * page render and live read, with its request's id, when it started, how long it took and how it
  * ended. That is what a span needs, so OpenTelemetry, a log line or a metrics counter can be fed
  * from one place.

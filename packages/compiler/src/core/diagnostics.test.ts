@@ -27,7 +27,7 @@ describe('a compile error', () => {
       '    run(() => save(draft));',
       '  Like this:     $effect(() => save(draft));',
       '',
-      '[AW-E001] docs-next/reference/errors.md#aw-e001',
+      '[AW-E001] docs/reference/errors.md#aw-e001',
     ].join('\n'));
   });
 

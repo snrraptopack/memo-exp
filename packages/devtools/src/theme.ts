@@ -1,7 +1,7 @@
 /**
  * The devtools' styles, inside their shadow root: the app's CSS cannot reach them, nor they the
  * app. Colours and type follow the website (`website/src/theme.auwla`), as the approved design
- * does (`wiki4/design.md`).
+ * does (`wiki/devtools.md`).
  */
 export const styles = `
 :host { all: initial; }

@@ -21,7 +21,7 @@ describe('innerHTML and JSX children', () => {
       '  Not like this: <div innerHTML={html}>More</div>',
       '  Like this:     <div><div innerHTML={html} />More</div>',
       '',
-      '[AW-C001] docs-next/reference/errors.md#aw-c001',
+      '[AW-C001] docs/reference/errors.md#aw-c001',
     ].join('\n'));
   });
 

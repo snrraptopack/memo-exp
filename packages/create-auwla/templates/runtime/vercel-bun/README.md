@@ -1,6 +1,6 @@
 # auwla-app
 
-A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app deployed to
+A full-stack [Auwla](https://github.com/snrraptopack/memo-exp) app deployed to
 Vercel Functions on Bun (`vercel-bun`).
 
 | Command | What it does |

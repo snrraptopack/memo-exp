@@ -1,5 +1,5 @@
 /**
- * A server's value slot (`wiki5/design.md`, item 3): what a child site shows, held as a record in its
+ * A server's value slot (`wiki/compiler/server-html.md`): what a child site shows, held as a record in its
  * view's hole instead of as nodes between two anchors.
  *
  * A browser's slot (`render-value.ts`, `createSlot`) sits at a text node, its end anchor. Content

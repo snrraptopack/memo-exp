@@ -1,5 +1,5 @@
 /**
- * An application served below a path (FINALIZE P6): the browser calls the server's own endpoints
+ * An application served below a path: the browser calls the server's own endpoints
  * below the base, and they reach the same routes as at the root.
  */
 import { describe, expect, it } from 'bun:test';

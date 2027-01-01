@@ -5,7 +5,7 @@
  * Lynx has no such name. Only the main thread gets it, where the page and the app run.
  *
  * What a native page has not is undefined, as code expects that asks for it first: `window.indexedDB`. What there is,
- * is listed in `verse/web/README.md`.
+ * is listed in `docs/native/web-apis-and-packages.md`.
  */
 import { defineMissing } from '../web-platform/define';
 import type { AddEventListenerOptions, Event, EventListenerOrObject } from '../web-platform/events';

@@ -1,5 +1,5 @@
 /**
- * The devtools, as an Auwla application of their own (`wiki4/`). A corner button turns them on
+ * The devtools, as an Auwla application of their own (`wiki/devtools.md`). A corner button turns them on
  * (`Alt A`; `Esc` turns them off), the part under the pointer is outlined and named, and a click
  * selects it and opens the Inspect panel. Record (`R`) lets the page have its clicks and lists each
  * turn in the Turns tab (`record.ts`), lighting up what changed.
@@ -109,9 +109,9 @@ export function Devtools() {
   let panel = false;
   let floating = null as { left: number; top: number } | null;
   let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
-  // Asking the person to act (slice 6): the control "Do it for me" uses once the recorder listens.
+  // Asking the person to act: the control "Do it for me" uses once the recorder listens.
   let action = null as Changer | null;
-  // Review (slice 8): the turn being looked at, its changes shown on the page; what copying said.
+  // Review: the turn being looked at, its changes shown on the page; what copying said.
   let reviewing = null as number | null;
   let copied = null as string | null;
 
@@ -241,7 +241,7 @@ export function Devtools() {
     }
   };
 
-  // The page-wide listeners, for as long as the devtools are mounted (`$effect`, `docs-next/effects.md`).
+  // The page-wide listeners, for as long as the devtools are mounted (`$effect`, `docs/effects.md`).
   $effect(() => {
     const document = settings.document;
     const view = document.defaultView!;

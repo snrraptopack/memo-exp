@@ -1,5 +1,5 @@
 /**
- * Slice 1 of `wiki4/plan.md`: turn on, hover, select, inspect. The devtools' sources are compiled
+ * The devtools (`wiki/devtools.md`): turn on, hover, select, inspect. The devtools' sources are compiled
  * with the Auwla compiler, as an application that uses them would compile them, and run over a
  * page whose components are the runtime's own development records (`runtime/src/hot.ts`).
  */

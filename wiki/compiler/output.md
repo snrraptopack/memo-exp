@@ -1,6 +1,6 @@
 # Compiled output
 
-The [native target](../../wiki7/lynx.md) runs this same client output on Lynx. It has
+The [native target](../native/lynx.md) runs this same client output on Lynx. It has
 its own runtime module, which makes native elements of the templates.
 
 **Status: decided on 2026-10-20** (`../decisions.md`): the proposal below, no

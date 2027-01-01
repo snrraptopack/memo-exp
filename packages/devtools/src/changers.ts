@@ -1,5 +1,5 @@
 /**
- * What can change a part of the page (`wiki4/plan.md`, slice 6): the controls on the page whose
+ * What can change a part of the page (`wiki/devtools.md`): the controls on the page whose
  * listeners write the state the part reads, or what that state is derived from. The compiler notes,
  * with each listener, the state its code writes (`SiteNote.writes`). Read from the notes only: no
  * code of the app runs to find them.

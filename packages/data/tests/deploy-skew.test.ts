@@ -1,5 +1,5 @@
 /**
- * Deploy skew (FINALIZE I6, `src/deploy-skew.ts`): a page loaded before a deploy calls a server
+ * Deploy skew (`src/deploy-skew.ts`): a page loaded before a deploy calls a server
  * function the new server no longer has, and reloads once to get the code that matches it. The
  * calls go to the real server router, which marks its answer for such a call.
  */

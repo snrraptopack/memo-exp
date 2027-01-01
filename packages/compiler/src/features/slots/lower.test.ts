@@ -74,7 +74,7 @@ describe('slot mistakes are compile errors', () => {
     expect(message).toStartWith(`auwla: ${what}\n`);
     expect(message).toContain('\nWhy: ');
     expect(message).toContain('\nFix: ');
-    expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+    expect(message).toEndWith(`[${code}] docs/reference/errors.md#${code.toLowerCase()}`);
   });
 
   it('content for a slot a component of the module does not show', () => {

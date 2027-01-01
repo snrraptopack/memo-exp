@@ -1,6 +1,6 @@
 import '../../../test-support/dom';
 /**
- * Phase 1.4 — LinkeDOM reference renderer.
+ * LinkeDOM reference renderer.
  *
  * Proves compiled output renders deterministically through a server
  * document: correct structure, no effects executed, request runtime always

@@ -1,5 +1,5 @@
 /**
- * Work after the response (FINALIZE P4): `after(() => sendReceipt(order))` in a server function, a
+ * Work after the response: `after(() => sendReceipt(order))` in a server function, a
  * route or middleware runs once the request is answered, so the browser doesn't wait for it.
  *
  * Each host keeps going until the work ends:

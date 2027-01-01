@@ -32,7 +32,7 @@ The tables are written to `out/pages.md`, and every sample to `out/pages.json`.
   leave it to a proxy. It holds an answer until it is complete, so streaming gains nothing here.
 - Vessel's build checks types, and the others' leave that out or do it in part.
 - The counter is in the component that is edited, and starts from a value written in its code, which
-  Auwla keeps (`docs-next/getting-started.md`, "What an edit keeps").
+  Auwla keeps (`docs/getting-started.md`, "What an edit keeps").
 - Auwla's packages are linked from this repository, and the others are installed.
 - On Bun, Vessel isn't measured: its server starts Node.
 

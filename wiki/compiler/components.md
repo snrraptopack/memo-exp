@@ -112,7 +112,7 @@ An ordinary DOM binding keeps its own site handle even when its first
 property read finds no hidden dependency. Empty frames can be reused
 sequentially within one application. A later getter may subscribe, so
 every evaluation still runs under tracking. The batch binds its stable
-`mark` callback on first use. See [creation and ownership](../../wiki6/round-six.md)
+`mark` callback on first use. See [creation and ownership](conditionals-and-lists.md)
 for the lifetime rules and browser check.
 
 The compiler emits `scope.enterSetup(entity)` for registered components.

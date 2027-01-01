@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import fixtures from '../../../wiki2/spec/cases.json';
+import fixtures from './spec/cases.json';
 import flowFixtures from './fixtures/checking-flow.json';
 import * as runtime from '../../runtime/src/index';
 import * as transitions from '../../runtime/src/transition';

@@ -3,7 +3,7 @@
  *
  * A component's `<style>` compiles to ordinary CSS whose local selectors end in
  * `:where([data-aw-s-…])`, the scope attribute JSX+ puts on the component's elements
- * (`wiki2/spec/style-scopes.md`). Lynx CSS has class, id, type and combinator selectors, but no
+ * (`wiki/language/spec/style-scopes.md`). Lynx CSS has class, id, type and combinator selectors, but no
  * attribute selectors and no `:where` (https://lynxjs.org/api/css/selectors). The native tree
  * turns each scope attribute into a class instead (`lynx/tree/native-tree.ts`), so this rewrite turns
  * each scope selector into that class:

@@ -378,7 +378,7 @@ evaluation: parent attributes evaluate before child expressions.
 | --- | --- |
 | `model.ts` | `ModulePlan`, `ComponentPlan`, `Template`, memo groups, writes and text/attribute/property/event site contracts |
 | `index.ts` | Plans component setup and returned markup, retains each site's binding inputs and invokes state/write/memo feature planning; selects writable takeover candidates and distinguishes direct replay writes from nested callback writes |
-| `evaluation.ts` | What evaluating an expression again would do: what it reads, whether it writes state, and whether it does more than give its value. For the program that evaluates a component's sites together (`core/emit/text.ts`, `wiki5/text.md`) |
+| `evaluation.ts` | What evaluating an expression again would do: what it reads, whether it writes state, and whether it does more than give its value. For the program that evaluates a component's sites together (`core/emit/text.ts`, `wiki/compiler/server-html.md`) |
 | `foreign-reads.ts` | Which property reads may run a getter of an object code outside the program made, through props and arguments, for `evaluation.ts`. |
 | `made-by-library.ts` | Which names hold an object that a library made (`state-and-derived.md`, "What a library made") |
 | `kept-inside.ts` | Which functions keep their values to themselves, so that nobody has to be told of an edit of one (`state-and-derived.md`, "What a function keeps to itself") |
@@ -448,7 +448,7 @@ to none.
 | `render-value.test.ts` | Reference comparisons for one stored template consumed in HTML and SVG, updates/remounting, fragment text roots, custom tags and foreignObject boundaries |
 | `core/emit/row-list.test.ts` | Reference comparison for custom compiled rows consumed in both namespaces through edits, reordering and clearing |
 | `packages/runtime/src/render-value.ts` | Keeps program metadata in a WeakMap and gives each consuming slot its own anchored DOM range |
-| `packages/runtime/src/computation.ts` | Captures hidden version reads with stable keys and nested restoration. `sites.ts` uses [reusable empty frames](../../wiki6/round-six.md) for ordinary sites. Lists keep a full collector for retained reads and refresh. |
+| `packages/runtime/src/computation.ts` | Captures hidden version reads with stable keys and nested restoration. `sites.ts` uses [reusable empty frames](conditionals-and-lists.md) for ordinary sites. Lists keep a full collector for retained reads and refresh. |
 | `template.ts` | Hoists one description per template and emits its clone and `firstChild`/`nextSibling` navigation (`packages/runtime/src/markup.ts` builds and caches it) |
 | `names.ts` | Allocates generated names against authored names; `of(node, base)` shares distinct roles for one authored node |
 | `quote.ts` | Parses and copies generated statement snippets, filling AST holes; syntax that cannot parse at module scope uses builders directly. A snippet's offsets are zeroed, as a built node's, so source maps leave it unmapped |
@@ -479,21 +479,21 @@ Fix: <what to do>
   Not like this: <code>
   Like this:     <code>
 
-[CODE] docs-next/reference/errors.md#code
+[CODE] docs/reference/errors.md#code
 ```
 
 - `what` names the author's code, never the compiler's: "`$snapshot(…)` is called inside an
   expression", not "invalid snapshot". It has no final period in the first line, since the place
   follows; `reason` (what an editor shows, with the code after it) adds one.
 - The marker spans the node the message is about (`CompileError.at(…, length)`), not one character.
-- The code is a heading of `docs-next/reference/errors.md`, which has one entry per code with a
+- The code is a heading of `docs/reference/errors.md`, which has one entry per code with a
   short why and a `// Not like this` / `// Like this` pair. A new code gets its entry in the same
   change. The message's example uses the same labels (2026-12-03; it said `Before:` / `After:`).
   `ERRORS_REFERENCE` is a path in the repository until the docs site has a domain.
 - Families: `AW-C` components, `AW-E`/`AW-I` markers, `AW-D` server data, `AW-H` head, `AW-L` slots,
   `AW-R` routes, `AW-S` server, `AW-K` packaging, `AW-P` setup, `AW-T` syntax, `AW-W` warnings
   (W003–W005 the browser's, W006–W009 the server's), `AW-B` compiler bugs; `.auwla` keeps `JPX` and
-  `CSS` (`wiki2/spec/diagnostics.md`). A retired code (AW-S004) is never reused.
+  `CSS` (`wiki/language/spec/diagnostics.md`). A retired code (AW-S004) is never reused.
 - Tests check each message's text: the first line in full for most, and the whole frame for one per
   feature.
 
@@ -610,7 +610,7 @@ view, emitted by the same `writeValue`. Text, attributes, classes, styles and
 properties qualify, except `action` and `leave`; an event, a ref, a conditional
 or a nested region does not, and the program has no `print`. A server region
 keeps such a row's values and prints it from one shared view
-(`wiki5/decisions.md`, 2026-12-13). `views.test.ts` renders each case with
+(`wiki/compiler/server-html.md`, 2026-12-13). `views.test.ts` renders each case with
 `print` removed too and requires the same HTML.
 
 Where the template has one element root, no region, no `option`, `select`,

@@ -58,7 +58,7 @@ it('allows reuse only for JSX-returning arrows that read tracked or constant val
   expect(caches('(item) => <li>{item.id}{shared}{fixed}</li>')).toEqual(['createRowList(']);
   expect(caches('(item, index) => <li>{index}</li>')).toEqual(['createRowList(']);
   expect(caches('(item, index) => <><li>{index}</li></>')).toEqual(['createRowCache(true)']);
-  // Its own `const` names first, as `.auwla`'s `const` in a `for` block lowers (FINALIZE D22).
+  // Its own `const` names first, as `.auwla`'s `const` in a `for` block lowers.
   expect(caches('(item) => { const label = item.id + fixed; return <li>{label}</li>; }')).toEqual(['createRowList(']);
   expect(caches('(item) => { const label = item.id + fixed; return <><li>{label}</li></>; }')).toEqual(['createRowCache(false)']);
   // Component state and props read in a callback are emitted as tracked reads.

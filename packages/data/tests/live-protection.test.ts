@@ -98,7 +98,7 @@ describe('optimistic live delivery boundaries', () => {
   });
 });
 
-describe('a change made through another instance of the app (FINALIZE L5)', () => {
+describe('a change made through another instance of the app', () => {
   // The read's stream is on instance B; the mutation was answered by instance A.
   const onB = (revision: number, covers: Record<string, number> = {}) => ({ epoch: 'B', key: '["notes"]', revision, covers });
   const fromA = { epoch: 'A', key: '["notes"]', revision: 5 };

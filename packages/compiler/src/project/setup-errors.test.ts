@@ -26,7 +26,7 @@ describe('setup errors', () => {
     expect(lines[0]).toBe(`auwla: ${first}`);
     expect(lines[2]).toStartWith('Why: ');
     expect(lines[3]).toStartWith('Fix: ');
-    expect(lines.at(-1)).toBe(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+    expect(lines.at(-1)).toBe(`[${code}] docs/reference/errors.md#${code.toLowerCase()}`);
     expect(error.code).toBe(code);
   });
 });

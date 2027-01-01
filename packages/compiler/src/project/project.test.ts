@@ -100,7 +100,7 @@ describe('building', () => {
       'Why: The build starts from its entry files and follows their imports, so without the entry there is nothing to build.',
       'Fix: Create the file, or point the entry option at the file your app starts from.',
       '',
-      '[AW-P001] docs-next/reference/errors.md#aw-p001',
+      '[AW-P001] docs/reference/errors.md#aw-p001',
     ].join('\n'));
   });
 });

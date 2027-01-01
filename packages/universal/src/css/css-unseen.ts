@@ -10,7 +10,7 @@
  *
  * So a style that this build learns to say in other words is no longer told of, with nothing to change here. Two things
  * have to be written down: the styles that say nothing of how a page looks (`SAYS_NOTHING`), and the values that Lynx takes
- * and does not show (`NOT_AS_WRITTEN`). The second are also in `verse/reference/limits.md`.
+ * and does not show (`NOT_AS_WRITTEN`). The second are also in `wiki/native/limits.md`.
  */
 import { isForDrawing } from '../shared/drawings.ts';
 import { isDrawnStyle } from '../shared/style-names.ts';

@@ -18,6 +18,4 @@ auwla android    # on the phone
 auwla android --watch    # there, with each change as you save it
 ```
 
-How to write each is in the native docs: [scrolling and swiping](../../verse/writing/scrolling.md),
-[icons](../../verse/writing/pictures.md#icons-and-drawings), [sheets](../../verse/writing/dialogs.md) and
-[films and web pages](../../verse/writing/video-and-web-pages.md).
+How to write each is in the docs of native apps, [HTML, styling, forms, media and motion](../../docs/native/ui-and-styling.md).

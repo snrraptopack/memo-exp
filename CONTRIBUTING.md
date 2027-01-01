@@ -3,8 +3,7 @@
 Thanks for helping. This page says how to set up, where things are, how changes are
 tested, and the rules every change follows.
 
-**Questions** go in [GitHub Discussions](https://github.com/amiheretheophilus/auwla/discussions).
-**Bugs and ideas** go in [issues](https://github.com/amiheretheophilus/auwla/issues/new/choose).
+**Questions, bugs and ideas** go in [issues](https://github.com/snrraptopack/memo-exp/issues/new/choose).
 Please read the [code of conduct](./CODE_OF_CONDUCT.md) first.
 
 ## Set up
@@ -12,7 +11,7 @@ Please read the [code of conduct](./CODE_OF_CONDUCT.md) first.
 You need [Bun](https://bun.sh) 1.5 or later and Node 26 or later.
 
 ```bash
-git clone https://github.com/amiheretheophilus/auwla.git
+git clone https://github.com/snrraptopack/memo-exp.git auwla
 cd auwla
 bun install
 bun run build
@@ -26,9 +25,8 @@ bun run build
 | `packages/jsx-plus` | The `.auwla` language: it turns `.auwla` files into what the compiler reads |
 | `packages/runtime`, `data`, `router`, `server` | What compiled apps run on |
 | `packages/vite`, `create-auwla`, `editor-vscode` | The Vite plugin and CLI, the project starter, the editor extension |
-| `docs-next/` | The user docs |
-| `wiki/` | How the compiler works: one page per concept in `wiki/compiler/`, and `wiki/rules.md` |
-| `wiki2/` | The `.auwla` language: `wiki2/spec/` is its grammar, semantics and fixtures |
+| `docs/` | The user docs |
+| `wiki/` | How Auwla is built: `compiler/`, the `.auwla` `language/`, `native/` apps, and the `rules.md` every change follows |
 | `tests/` | Tests across packages, run against the built packages |
 | `bench/` | Benchmarks |
 
@@ -132,8 +130,8 @@ reasons.
   it pass; fix the code.
 - **No cost in speed or size.** Check the benchmark gates when you touch hot code.
 - **Language changes start in the spec.** A change to `.auwla` syntax updates
-  `wiki2/spec/` and its fixtures first, then the code.
-- **Docs move with the code.** A change people can see updates `docs-next/`. A
+  `wiki/language/spec/` and its fixtures (`packages/jsx-plus/tests/spec/`) first, then the code.
+- **Docs move with the code.** A change people can see updates `docs/`. A
   compiler change updates its page in `wiki/compiler/`.
 
 ## Pull requests

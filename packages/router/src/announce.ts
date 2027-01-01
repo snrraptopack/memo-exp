@@ -1,5 +1,5 @@
 /**
- * After a client navigation a screen reader hears the new page's title (FINALIZE N5). A page load
+ * After a client navigation a screen reader hears the new page's title. A page load
  * says it by itself; a navigation that only swaps the page's content says nothing, so someone who
  * can't see the screen doesn't know the page changed.
  *

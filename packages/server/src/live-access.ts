@@ -1,5 +1,5 @@
 /**
- * A live read's access, checked again (FINALIZE G1.22). Middleware runs when a live stream opens;
+ * A live read's access, checked again. Middleware runs when a live stream opens;
  * before this, nothing ran it again, so a stream kept sending data after the person's session ended
  * (signed out in another tab, or ended on the server). The router gives a live server function's
  * context a check that runs the same middleware again, as a new request with the same headers and a

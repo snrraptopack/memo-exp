@@ -1,5 +1,5 @@
 /**
- * A session that ends ends the live reads it opened (FINALIZE G1.22). Middleware ran once, when a
+ * A session that ends ends the live reads it opened. Middleware ran once, when a
  * live stream opened: with the session removed and the data changed, a new request answered 401
  * while the open stream got the new data. Now the reader's middleware runs again before each later
  * value it is sent, its own read, one shared with others, or a scheduled check, and a refusal ends

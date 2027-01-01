@@ -370,7 +370,7 @@ checks before retention checks as well as in isolation when changing this fixtur
 
    Fixed since (2026-11-22): hydrated facade sources (`fullstack-browser`), a test change by the
    documented API: a POST server function returns a promise, tracked as `$read(postVote(id))`
-   (`docs/05-data.md`, "`$track(promise)` is unsupported"), and its result is guarded by a flag,
+   (`docs/data.md`, "`$track(promise)` is unsupported"), and its result is guarded by a flag,
    since `lastVote !== null` reads the payload, which a failed vote does not have (its initial
    error follows the error policy). It now also checks the failed vote's rollback. Lazy route navigation with `Group`, refs and effects
    (`lazy-route-browser`). The server's program compiled the lazy page with readiness and the

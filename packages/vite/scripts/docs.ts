@@ -1,5 +1,5 @@
 /**
- * Copies the framework documentation (`docs-next/`, or `docs/` once promoted) into `docs/` inside
+ * Copies the framework documentation (`docs/`) into `docs/` inside
  * `@auwla/vite` so every app installing `@auwla/vite` has version-matched offline docs at
  * `node_modules/@auwla/vite/docs/llms.txt`.
  */
@@ -15,11 +15,10 @@ if (dirname(destination) !== packageRoot || basename(destination) !== 'docs') {
   throw new Error(`Refusing to write docs to unexpected path: ${destination}`);
 }
 
-const candidates = ['docs-next', 'docs'].map((folder) => resolve(repoRoot, folder));
-const source = candidates.find((directory) => existsSync(join(directory, 'llms.txt')));
+const source = resolve(repoRoot, 'docs');
 
-if (source === undefined) {
-  throw new Error(`@auwla/vite: could not find docs with llms.txt in ${candidates.join(' or ')}`);
+if (!existsSync(join(source, 'llms.txt'))) {
+  throw new Error(`@auwla/vite: could not find llms.txt in ${source}`);
 }
 
 await rm(destination, { recursive: true, force: true });

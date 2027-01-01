@@ -104,7 +104,7 @@ describe('what a program with routes compiles to', () => {
       '  Not like this: base: \'./\'',
       '  Like this:     base: \'/app/\'',
       '',
-      '[AW-R017] docs-next/reference/errors.md#aw-r017',
+      '[AW-R017] docs/reference/errors.md#aw-r017',
     ].join('\n'));
   });
 
@@ -114,7 +114,7 @@ describe('what a program with routes compiles to', () => {
     expect(output).not.toMatch(/route-to|"route"/);
   });
 
-  // FINALIZE D7: a not-found page answers 404, which a wildcard alone can't say (`/docs/*` is a page).
+  // A not-found page answers 404, which a wildcard alone can't say (`/docs/*` is a page).
   it('puts route-status in the table for the server, never on the element or in props', () => {
     const output = compile(`
       function NotFound(props) { return <p>{Object.keys(props).join()}</p>; }
@@ -137,7 +137,7 @@ describe('route mistakes are compile errors', () => {
     expect(message).toStartWith(`auwla: ${what}\n`);
     expect(message).toContain('\nWhy: ');
     expect(message).toContain('\nFix: ');
-    expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+    expect(message).toEndWith(`[${code}] docs/reference/errors.md#${code.toLowerCase()}`);
   };
 
   it('says what, where, why and how to fix in full', () => {
@@ -314,7 +314,7 @@ describe('$routed preparations', () => {
     expect(message).toStartWith(`auwla: ${what}\n`);
     expect(message).toContain('\nWhy: ');
     expect(message).toContain('\nFix: ');
-    expect(message).toEndWith(`[${code}] docs-next/reference/errors.md#${code.toLowerCase()}`);
+    expect(message).toEndWith(`[${code}] docs/reference/errors.md#${code.toLowerCase()}`);
   });
 
   it('a preparation no route runs, in an application that mounts', () => {

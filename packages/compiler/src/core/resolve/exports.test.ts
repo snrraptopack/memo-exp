@@ -1,4 +1,4 @@
-/** Phase 9 value-export facts must follow native export identity, not just names. */
+/** Value-export facts must follow native export identity, not just names. */
 import { expect, it } from 'bun:test';
 import { parseModule } from '../parse';
 import { resolve } from '.';

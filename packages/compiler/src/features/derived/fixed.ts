@@ -6,7 +6,7 @@
  * computation, so whatever compiled code it reaches can report a read (`trackRead`), and it is
  * run again in `_update` when one of those reads changes. A declaration proven here to reach no
  * read that can change has nothing to report: it runs once, as written, with no computation and
- * no branch to run it again (FINALIZE P10).
+ * no branch to run it again.
  *
  * The proof follows the value through everything that runs while the declaration does. Each
  * value is a primitive, a fresh array or object made here, a built-in's result, or a function;

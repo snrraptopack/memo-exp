@@ -1,5 +1,5 @@
 /**
- * Auwla Devtools (`wiki4/`): an Auwla application of its own, over the page, in development.
+ * Auwla Devtools (`wiki/devtools.md`): an Auwla application of its own, over the page, in development.
  *
  * `startDevtools` puts a host element on the page, renders the devtools into its shadow root with
  * their styles, and mounts them in a separate application runtime, so the page's updates and

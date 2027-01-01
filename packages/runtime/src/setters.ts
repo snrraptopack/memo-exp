@@ -38,7 +38,7 @@ const forwarded = new WeakMap<EventListener, { handler: EventListener }>();
  * Returns what is installed, the next call's `previous`.
  *
  * A new function for a site that already has a listener replaces the handler
- * the installed listener forwards to (`wiki3/decisions.md`). A parent that
+ * the installed listener forwards to (`wiki/compiler/handlers.md`). A parent that
  * passes `onPick={() => pick(id)}` makes a new function on every update, and
  * removing and adding the native listener for each of a thousand rows was most
  * of what such an update cost. The listener keeps its place among the element's

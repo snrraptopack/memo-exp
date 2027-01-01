@@ -1,41 +1,16 @@
-# JSX+ package boundary
+# `packages/jsx-plus`: the `.auwla` language
 
-Read the repository `AGENTS.md`, then `wiki2/README.md`, `wiki2/status.md` and the
-relevant `wiki2/spec/` rules. Implementation maps live in `wiki2/architecture.md`
-and `wiki2/syntax.md`.
+Read the repository's [AGENTS.md](../../AGENTS.md) first, then [wiki/language/README.md](../../wiki/language/README.md),
+and the rules of what you change in [wiki/language/spec/](../../wiki/language/spec/README.md).
 
-- This separate package owns extended syntax, normalization, authored mappings
-  and the compiler public-API adapter. Keep implementation here.
-- Production compilation depends on the compiler's public exports and yuku. It does
-  not copy the compiler's graph, optimizer, emitters, runtime or ref feature.
-- DX-39 (2026-11-13): JSX+ is a standalone template layer. For builds it gives only
-  `auwlaSource`, a compiler source language (`src/language.ts`). Projects, imports
-  across files, applications, the CLI, the Bun and Vite plugins, source maps and hot
-  updates are the compiler's, which reads `.auwla` with no option (DX-52). Never add a project
-  wrapper, build graph, bundler plugin or map composer here, and never use Bun or
-  Node APIs in `src/` (examples and tests may). A missing build capability belongs in
-  the compiler's generic hook, recorded under DX-34. The user rejected and discarded
-  an agent's JSX+ project wrapper and Bun plugin for exactly this reason.
-- The separate checking export imports the normalizer directly. Mapper transport
-  uses JSON-RPC streams and must not load the production compiler facade.
-- Treat compiler/runtime sources as dependencies. Under DX-34 (2026-11-11),
-  this branch may change the compiler where `.auwla` interop needs it; keep
-  syntax code here, and list each change in `wiki2/status.md` under "Compiler
-  changes to reconcile" so the rewrite can adopt or correct it later.
-- P3-FACTS adds a compiler-owned read-only public integration API, with all new
-  files under the compiler's `src/analysis/`. Extended syntax, checking
-  transforms and authored mappings remain in this package.
-- Run `bun check` and `bun test` in this package. Root-suite execution and timing
-  benchmarks are not routine checks for this isolated slice.
-- Review and verify code directly before pushing. Do not use sub-agents: the
-  user's latest instruction supersedes the earlier second-agent review request.
-- Keep conformance claims scoped to tested cases. Report missing host contexts,
-  tooling, module-graph integration and delivery coverage rather than implying
-  a complete language implementation.
-- The user wants actual authoring code in `examples/`, not only small inline test
-  programs: extend the real examples as features grow. But tests never read
-  `examples/` (2026-11-14, `wiki/rules.md` rule 16): a test that needs a real app
-  uses its own copy in `tests/fixtures/apps/`, so the user can edit or replace an
-  example without breaking anything. To test an example's new feature, copy what
-  the test needs into its fixture. Build helpers shared by previews and tests live
-  in `tools/`. See `examples/README.md`.
+- **This package only knows syntax.** It turns `.auwla` into TSX, with a map of where each piece came from. What the
+  program means is the compiler's: reactivity, refs, lists, optimizing, projects, imports, bundler plugins, source maps
+  and hot updates. Where one of those falls short, change the compiler.
+- For builds it gives one thing, `auwlaSource` (`src/language.ts`). Nothing in `src/` uses an API of Bun or Node, as
+  the compiler also runs in a browser. Tests, tools and examples may.
+- Type checking starts at `src/checking/` and does not load the compiler, except in `checking/facts`, which uses the
+  compiler's public `./analysis`. All `yuku` packages have the compiler's version.
+- **Changing syntax:** the rule in the spec, its fixtures (`tests/spec/`) and the code change together.
+- Tests never read `examples/`, which anyone may change. A test that needs an app has its own in `tests/fixtures/apps/`.
+- Run `bun check` and `bun test` here. Before type checks of `.auwla` anywhere else, build the package: `tsc` runs
+  `dist/mapper.js`.

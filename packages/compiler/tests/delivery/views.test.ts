@@ -1,14 +1,13 @@
 /**
- * Server views print one page with numbers and without (`wiki5/design.md`, "Correctness: how drift
- * is ruled out", gate 2). Every compiler case renders its server build (`routedEnvironment:
+ * Server views print one page with numbers and without (`wiki/compiler/server-html.md`, "How drift is
+ * ruled out"). Every compiler case renders its server build (`routedEnvironment:
  * 'server'`) twice, with markers and without, and the plain HTML must be the marked HTML without its
  * comments: numbers and region markers are comments a browser adopting the page reads, and nothing
  * else may differ. The delivered cases check that a browser adopts the marked HTML
  * (`harness/compilers.ts`). A third render, marked, mounts every stateless row its build prints
  * from its values (`PrintedProgram`), and must print the same. A fourth writes the page as text
- * (`wiki5/text.md`), from a build that holds no other program (`wholePages`), and must print the same
- * too. Until 2026-12-12 this gate compared with the browser's build rendered
- * on the string document, which went with slice 7 (`wiki5/plan.md`).
+ * (`wiki/compiler/server-html.md`), from a build that holds no other program (`wholePages`), and must print the same
+ * too.
  *
  * It takes minutes, so it runs with the cases on GitHub Actions (`compiler.yml`). `CASES=core,refs`
  * runs some case files only.
@@ -121,7 +120,7 @@ collected.forEach(({ file, name, testCase }, index) => {
     jest.useFakeTimers();
     try {
       const { marked, plain, mounted, text } = await serverHtml(`${run}/${index}`, testCase);
-      // A page written as text is the same page (`core/emit/text.ts`, `wiki5/text.md`).
+      // A page written as text is the same page (`core/emit/text.ts`, `wiki/compiler/server-html.md`).
       // It leaves out what a browser makes itself and shortens its numbers, which are the same ones.
       const expected = name === WRITES_WHILE_RENDERING ? marked.replace('0:0:0:0', '1:0:0:0') : marked;
       expect(wholeNumbers(text)).toBe(wholeNumbers(expected));

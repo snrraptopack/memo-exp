@@ -1,5 +1,5 @@
 /**
- * Component calls as values (wiki/compiler/output.md, "Phase 6 design").
+ * Component calls as values (wiki/compiler/output.md, "Components").
  *
  * `<Label text={name} />` compiles to `createComponentValue(Label, props, key)`.
  * The value slot that shows it mounts the component with a props cell; writing

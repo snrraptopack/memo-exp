@@ -143,7 +143,7 @@ describe('framework API planning', () => {
     expect(shadowed.plan.effects.calls).toEqual([]);
   });
 
-  it('plans direct source APIs now supported by Phase 8', () => {
+  it('plans direct source APIs', () => {
     const { component } = inspect(`
       import { $read } from '@auwla/data';
 

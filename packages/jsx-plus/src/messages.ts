@@ -2,7 +2,7 @@
  * Every `.auwla` markup error, in the compiler's shape (`Explanation`): what is wrong, naming the
  * author's code; why it isn't allowed; how to fix it, with a short before and after when the fix is
  * code; and the code, a heading in the errors reference. The reader that finds a mistake gives its
- * place. Codes and ranges are in `wiki2/spec/diagnostics.md`; the wording is not pinned there.
+ * place. Codes and ranges are in `wiki/language/spec/diagnostics.md`; the wording is not pinned there.
  */
 import { compilerBug, type Explanation } from '@auwla/compiler/analysis';
 

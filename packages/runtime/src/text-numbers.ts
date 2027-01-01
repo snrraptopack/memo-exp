@@ -1,5 +1,5 @@
 /**
- * How a page written as text numbers what its program creates (`wiki5/text.md`, "The numbers in the
+ * How a page written as text numbers what its program creates (`wiki/compiler/server-html.md`, "The numbers in the
  * HTML"). The browser numbers its creations from the page's root, `3b0:2v:4b0:0`, and takes the
  * server's node of that number (`adoption.ts`). Written so, a deep page is mostly numbers.
  *

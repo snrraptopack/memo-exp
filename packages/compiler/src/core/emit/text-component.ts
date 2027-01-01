@@ -1,5 +1,5 @@
 /**
- * A component's text program (`wiki5/text.md`): a block at the start of its server function, which
+ * A component's text program (`wiki/compiler/server-html.md`): a block at the start of its server function, which
  * the runtime calls with a text view in place of an id (`runtime/src/text-view.ts`).
  *
  *     export function Card(_id, _parent, _props, _namespace, _setupOnly) {

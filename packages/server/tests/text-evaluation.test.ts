@@ -1,5 +1,5 @@
 /**
- * When a page written as text evaluates what again (`wiki5/text.md`, "What is evaluated again").
+ * When a page written as text evaluates what again (`wiki/compiler/server-html.md`, "What is evaluated again").
  * A view evaluates its sites together, so each case here is one where doing so shows: a call that
  * writes state, data that comes at another time, a component that crashed.
  *

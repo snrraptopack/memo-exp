@@ -1,5 +1,5 @@
 /**
- * Server functions (`docs/12-server-functions.md`, `wiki/compiler/server.md`): what a module under
+ * Server functions (`docs/server-functions.md`, `wiki/compiler/server.md`): what a module under
  * `server/functions/` exports, and the client facade that calls it over HTTP.
  *
  * Each export is `define.function({ get|post|put|patch|delete: async (context, ...args) => … })`.
@@ -35,7 +35,7 @@ export interface ServerFunctionDefinition {
   readonly schemaInput: boolean;
   readonly live?: true;
   readonly generator?: true;
-  /** The handler returns markup: a server-owned region (`docs/server-components-design.md`). */
+  /** The handler returns markup: a server-owned region (`docs/server-components.md`). */
   readonly page?: true;
   readonly parameters: readonly ServerFunctionParameter[];
 }

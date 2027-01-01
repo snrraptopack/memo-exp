@@ -1,6 +1,6 @@
 /**
  * The HTML of a page with each number written whole and nothing a browser makes itself, so that a page
- * written as text and the same page as views compare equal (`wiki5/text.md`, "The numbers in the
+ * written as text and the same page as views compare equal (`wiki/compiler/server-html.md`, "The numbers in the
  * HTML"). It reads the numbers from the string, apart from what the browser does with the parsed nodes
  * (`runtime/src/adoption.ts`, `wholeNumber`).
  */

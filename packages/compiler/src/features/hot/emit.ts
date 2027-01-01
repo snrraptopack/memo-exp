@@ -18,7 +18,7 @@ export interface HotModule {
   readonly definesComponents: boolean;
   /** The module accepts its own update (`boundary.ts`). */
   readonly accepts: boolean;
-  /** Each keyed component's line in its file, for the devtools (`wiki4/`). */
+  /** Each keyed component's line in its file, for the devtools (`wiki/devtools.md`). */
   readonly sources?: readonly { readonly key: string; readonly line: number }[];
 }
 

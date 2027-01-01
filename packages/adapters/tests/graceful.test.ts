@@ -1,5 +1,5 @@
 /**
- * Stopping a built server cleanly (FINALIZE P1): `createServerDrain` counts running requests until
+ * Stopping a built server cleanly: `createServerDrain` counts running requests until
  * their bodies end, ends live streams so browsers reconnect, refuses new requests while draining,
  * and gives up after the timeout.
  */
@@ -134,7 +134,7 @@ describe('createServerDrain', () => {
     });
   });
 
-  // FINALIZE P4: `@auwla/server`'s `after()` keeps its work in this set on Bun and Node.
+  // `@auwla/server`'s `after()` keeps its work in this set on Bun and Node.
   it('waits for work after the response, and work it starts, within the timeout', async () => {
     const key = Symbol.for('auwla.after-work');
     const running = new Set<Promise<void>>();

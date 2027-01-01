@@ -16,7 +16,7 @@ seven.
 It fails if the compiler leaves a module out, or a view does not read its own state module:
 a fast compiler that links wrongly proves nothing.
 
-The old compiler was deleted with Phase 10's exit (`wiki/compiler/plan.md`); the run below is
+The old compiler was deleted with Phase 10's exit (`wiki/compiler/README.md`); the run below is
 the last that compared the two.
 
 `bench/package-compilation` asks the question next to this one: what a native package costs

@@ -1,6 +1,6 @@
 /**
  * element-record.ts — what an element of a server view holds that its template does not
- * (`wiki5/design.md`, item 5).
+ * (`wiki/compiler/server-html.md`).
  *
  * A template's element with a dynamic site gets a record (`view.ts`, `e(k)`), which the browser's
  * own setters write: `setAttributeValue`, `setClassAttribute`, `patchDomProps`, `setFormAction`.

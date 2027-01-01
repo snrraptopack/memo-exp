@@ -28,7 +28,7 @@ place.
 | `optimize/row-lists.ts` | Marks a site whose whole value is a proven mapping call returning one keyed-first element, after any plain `const` names (`optimize.md`, "Row lists") |
 | `core/emit/row-list.ts` | Emits that site's key function and row factory, where its callback is evaluated |
 | `packages/runtime/src/row-list.ts` | Reconciles compiled rows from the array with the general path's identity and order; LIS moves, bulk clear, slot fallback |
-| `packages/runtime/src/list-window.ts` | Lets a renderer have only some rows of a long list made; both list paths ask it, and without one every row is made (`wiki7/long-lists.md`) |
+| `packages/runtime/src/list-window.ts` | Lets a renderer have only some rows of a long list made; both list paths ask it, and without one every row is made (`wiki/native/long-lists.md`) |
 | `packages/runtime/src/cond.ts` | Existing anchored branch lifecycle; an optional insertion point preserves surrounding sibling order |
 
 Ternary branches and `&&`, `||`, `??` with ordinary left operands are built.
@@ -150,7 +150,7 @@ scope, and a folded tail that never updated.
   runtime checks and the sparse/overridden-method comparisons retain the expected
   behavior for both compiler strategies.
 - **The general rule:** any child expression whose value is an array is a list.
-  [JSX+ conditional loops](../../wiki2/spec/semantics.md) pass the selected row
+  [JSX+ conditional loops](../language/spec/semantics.md) pass the selected row
   directly so its key participates in the same matching as a TSX ternary.
   When what it reads changes, it is evaluated again and its rows are reconciled: by
   `key` when rows have one, otherwise by position. That covers:
@@ -285,7 +285,7 @@ server either.
   enclosing region has removed its nodes (`removeUnlessEnclosed`), or after they have left when
   they stay to leave. A branch holding a list of a thousand rows was cleared row by row while still
   on the page, then removed again as a whole; the application benchmark's `navigate` costs 11 to
-  19 % less without that (`wiki3/measurements.md`). By the time the list clears, it is usually out
+  19 % less without that (`wiki/compiler/handlers.md`). By the time the list clears, it is usually out
   of the page and clears its parent in one call, which measures the same as not clearing it at
   all. That call is made only when, at that moment, the parent holds exactly the rows being
   removed and the anchor last: a cleanup can have moved a row out or put a node the list does not

@@ -1,5 +1,5 @@
 /**
- * A built app served below a path, behind a proxy that sends only that path to it (FINALIZE P6).
+ * A built app served below a path, behind a proxy that sends only that path to it.
  * Before 2026-11-27 the pages and files were below `/app/`, but the browser called `/_fn/…`,
  * `/_aw/live` and `/_aw/routed` at the root, which such a proxy sends elsewhere.
  */

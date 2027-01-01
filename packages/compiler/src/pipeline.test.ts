@@ -1,4 +1,4 @@
-/** Phase 1 exit check (wiki/compiler/plan.md): modules without JSX compile and run unchanged. */
+/** Modules without JSX compile and run unchanged. */
 import { describe, expect, it } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

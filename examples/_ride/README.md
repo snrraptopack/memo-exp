@@ -3,8 +3,8 @@
 An app for an e-bike: slide to unlock it, see the day's kilometers, choose how much the motor helps, find it on a map. It is written
 as a web page, with [native.config.ts](native.config.ts) beside it for the desktop and Android.
 
-It leans on [event modifiers](../../docs-next/event-modifiers.md) and on
-[`bind`](../../docs-next/event-modifiers.md#combining-with-bind), which keeps a field and a value the same:
+It leans on [event modifiers](../../docs/event-modifiers.md) and on
+[`bind`](../../docs/event-modifiers.md#combining-with-bind), which keeps a field and a value the same:
 
 | What it does | How | File |
 | --- | --- | --- |
@@ -30,4 +30,4 @@ auwla desktop    # in a window of its own
 auwla android    # on the phone
 ```
 
-The glass behind the tab bar is blurred in a browser and on a phone, and [clear on the desktop](../../verse/writing/styling.md#blur-what-is-behind).
+The glass behind the tab bar is blurred in a browser and on a phone, and [clear on the desktop](../../docs/native/ui-and-styling.md).

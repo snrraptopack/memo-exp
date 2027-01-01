@@ -4,8 +4,7 @@
  *
  *   parse → resolve → graph → plan → optimize → emit
  *
- * Phase 3 adds template planning and DOM emission. Modules without JSX retain
- * their authored behavior; the plan replaces only component functions.
+ * A module without JSX keeps its authored behavior; the plan replaces only component functions.
  */
 import type { Node } from 'yuku';
 import { findAll } from './core/syntax';

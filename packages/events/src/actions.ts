@@ -9,7 +9,7 @@ import { liveModifier, type Live } from './chain';
 import type { EmitOptions, EventHandler, EventModifier, GenericEventModifier, ModifierContext } from './types';
 
 /**
- * Always log via `console.log` in both development and production (DX-53).
+ * Always log via `console.log` in both development and production.
  * With no arguments, logs the event itself.
  */
 export function log(...args: readonly unknown[]): GenericEventModifier {

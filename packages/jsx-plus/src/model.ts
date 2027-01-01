@@ -46,8 +46,8 @@ export interface ForView {
 }
 
 /**
- * `const label = item.title.trim()` written among a `for` or `if` block's children (FINALIZE D22,
- * spec revision 11). It is only in a block's children, never an element's.
+ * `const label = item.title.trim()` written among a `for` or `if` block's children.
+ * It is only in a block's children, never an element's.
  */
 export interface DeclarationView {
   readonly kind: 'declaration';

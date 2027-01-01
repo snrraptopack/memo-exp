@@ -25,7 +25,7 @@ Running it found two things, both fixed:
 ## Pages written as text
 
 In a server build each component has a second program, which writes its HTML while it runs
-(`wiki5/text.md` has the design and what it covers). `core/emit/text-component.ts` prints the component's
+(`wiki/compiler/server-html.md` has the design and what it covers). `core/emit/text-component.ts` prints the component's
 setup with the ordinary emitters and joins the two in one function; `core/emit/text.ts` prints its markup,
 the flat programs of markup that keeps nothing, and the calls a view keeps.
 `core/emit/flat-component.ts` decides which components are printed without an instance. When the server's
@@ -37,7 +37,7 @@ renders every case both ways.
 ## What it does
 
 An application with a server has two programs: the client entry's and the server entry's
-(`docs/09-ssr.md`). Server functions live in `server/functions/` (`docs/12-server-functions.md`);
+(`docs/server-rendering.md`). Server functions live in `server/functions/` (`docs/server-functions.md`);
 client code calls them through `#server-functions`, which a client build turns into facades that
 call each endpoint over HTTP, while the server build routes each endpoint to its handler.
 
@@ -156,7 +156,7 @@ What to keep true when changing this path:
 - **The context's `url` and `requestId` are its class's getters** (`RequestContext`, `http-router.ts`,
   2026-12-25). An object with getters of its own took 770 ns to make on Node, more than the rest of a
   request, and 93 on Bun; this takes 63 and 26. So `{ ...context }` has neither of the two
-  (`docs-next/reference/server.md` says so). What they read is under a symbol and not in a private field, which a
+  (`docs/reference/server.md` says so). What they read is under a symbol and not in a private field, which a
   `Proxy` of the context can't read: a WebSocket's room is looked for through one. Test: `context.test.ts`.
 - **A request's headers are read only where they can matter**, as reading them makes them on Bun. An
   upgrade or a live read is only asked for at `/_fn/…` or `/_aw/live`, so other addresses are answered
@@ -294,7 +294,7 @@ for `content-length` makes all of a request's headers. A file in a form reaches 
 
 ## Time and size limits
 
-`FINALIZE.md` P3. What a built server refuses, by default, on each host:
+`wiki/open-work.md` P3. What a built server refuses, by default, on each host:
 
 | Limit | Default | Where |
 | --- | --- | --- |
@@ -318,7 +318,7 @@ sends on it (a 502). Tests: `packages/server/tests/request-timeout.test.ts`,
 `compiler/src/server/delivery.test.ts` (431 by default, the entry's `maxHeaderSize` and
 `keepAliveTimeout`).
 
-**Typed `error()` bodies** (`FINALIZE.md` N2, 2026-11-28). `error<TData>(data, init)` returns
+**Typed `error()` bodies** (`wiki/open-work.md` N2, 2026-11-28). `error<TData>(data, init)` returns
 `ErrorResponse<TData>`, the body's type held in the type-only marker. For a function a form can submit
 to, the barrel adds `ServerFunctionErrors<__awErrorData<…>>` (`@auwla/data`), the union of the
 function's `error()` bodies through `Jsonified`; `$forms` infers it as `TError`, so a submit error is
@@ -328,7 +328,7 @@ two in the page's form state. A function with no `error()` gives `data?: never`;
 `unknown`. Tests: `packages/server/tests/form-errors.types.ts` (types), `form-error-data.test.ts`
 (`packages/data`), `native-form-errors.test.ts`, and `compiler/src/server/functions.test.ts`.
 
-**What JSON can't carry** (`FINALIZE.md` D6). Results: the barrel types a result as `Jsonified<T>`
+**What JSON can't carry** (`wiki/open-work.md` D6). Results: the barrel types a result as `Jsonified<T>`
 (a `Date` is a `string` in the browser), and in development a result JSON would send without part of
 it (a `Map`, a `Set`, a file, a function, a class whose getters hold the data) fails, naming the
 function and the place (`jsonLoss`, `packages/data`; `assertNothingLost`, `packages/server`).
@@ -406,7 +406,7 @@ for, and a `#server/` import is an error asking for the folder. Server functions
   resolves into the server folder. The entry's `@auwla/server` import resolves to a
   generated module (`./.auwla/server-application.ts`) that re-exports the package, with
   `serve()` installing the routes and the delivery module through `integrateApplication`.
-  Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki5/design.md`):
+  Its templates are server views (`core/emit/template.ts`, `emitViewNodes`; `wiki/compiler/server-html.md`):
   `cloneView` where the browser's build has `cloneTemplate`, a text site written into its hole
   (`_view.t(k, text)`, `viewSlot`, `viewFuse`), an element with sites given a record the browser's
   setters write (`_view.e(k)`), and every region a record in its placeholder's hole, never nodes
@@ -588,7 +588,7 @@ stays traditional. Built the same day. In a server build (`routedEnvironment: 's
   Until the module's top level finishes, `_moduleState()` answers with the process record: the
   module is still evaluating.
 
-The old compiler did this with per-request cells for literal initializers only (`docs/09-ssr.md`,
+The old compiler did this with per-request cells for literal initializers only (`docs/server-rendering.md`,
 `moduleStateCells`); here any initializer re-runs per render.
 
 - **A setup that waits** (`let n = await load()`). A component cannot stop to wait, so such a
@@ -617,7 +617,7 @@ unwritten bindings, top-level-only writes, server-only modules and the browser's
 
 ### Backend code
 
-Server-only code is compiled as plain code (DX-30, `wiki2/decisions.md`: backend code is not
+Server-only code is compiled as plain code (DX-30, `wiki/language/README.md`: backend code is not
 reactive). The application declares it to the server project through the `serverOnly` option
 (`options.ts`): the server folder, the server entry, and the generated routes registry and
 `serve()` wrapper. Not the facades: components call them, in both builds. That code runs once per
@@ -1003,7 +1003,7 @@ timed-out socket cannot affect its replacement.
 `packages/data/tests/socket.test.ts` also covers calls during backoff. Each
 build frame restarts its count per endpoint on a new `pass`, so repeated calls
 retain independent connections and a changed argument cancels the old retry.
-The [authoring guide](../../docs/12-server-functions.md#websocket-rooms) shows the API.
+The [authoring guide](../../docs/server-functions.md#websocket-rooms) shows the API.
 
 ## Server pages
 
@@ -1015,7 +1015,7 @@ with no binding and no code in the client, the interactive page bound, a later p
 site updating it in place with its local state and nodes, and another page replacing it.
 
 A server function can return markup: `return page(<ExpeditionBoard notes={notes} />)`
-(`docs/server-components-design.md`). The server renders it; the browser gets HTML, plus a program
+(`docs/server-components.md`). The server renders it; the browser gets HTML, plus a program
 only if the markup can change by itself (a click handler, a ref, an effect). Authoring is the old
 compiler's. The runtime pieces it uses were already there (`createPageSource` in `packages/data`, the
 page transports, `registerPageBinder`), and the facade already called `createPageSource`
@@ -1160,7 +1160,7 @@ renders the Markdown, and the interactive page gets the result and none of the l
 
 The fuller answer, an interactive page shipping only its live parts with its other expressions left
 to the server, is option (b) below, which needs delivery's step 3 (`delivery.md`). It waits with
-that step, which measured small on Triaxis (`FINALIZE.md`, D34).
+that step, which measured small on Triaxis (`wiki/open-work.md`, D34).
 
 **What an interactive page ships** (decided: (a)). The compiler's adoption is a client render that reuses
 the server's nodes (`delivery.md`, "Adopting existing nodes"), so a page's browser program is its
@@ -1177,7 +1177,7 @@ whole compiled component, and its inputs are every path that component reads, te
 
 ## A render that fails
 
-`FINALIZE.md` N1 (2026-11-28). With the default `delivery: 'stream'` the head used to go out after
+`wiki/open-work.md` N1 (2026-11-28). With the default `delivery: 'stream'` the head used to go out after
 route preparation, before the render, so a component that threw left an empty page with status
 200, which a crawler indexes. In `resolve` mode (the default) the page waits for all its data
 anyway, so `renderPage` (`application-handler.ts`) now waits for `ready` before answering: a

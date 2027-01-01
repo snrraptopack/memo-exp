@@ -199,7 +199,7 @@ describe('namespace', () => {
       }
       expect(message).toStartWith('auwla: ');
       expect(message).toContain('inside a `namespace`');
-      expect(message).toEndWith('[AW-T004] docs-next/reference/errors.md#aw-t004');
+      expect(message).toEndWith('[AW-T004] docs/reference/errors.md#aw-t004');
     }
   });
 });

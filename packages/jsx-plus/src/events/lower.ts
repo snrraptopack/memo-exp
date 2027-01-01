@@ -1,5 +1,5 @@
 /**
- * `@event` and modifier lowering (`wiki2/spec/events.md`, DX-53).
+ * `@event` and modifier lowering (`wiki/language/spec/events.md`).
  *
  * Lowering chooses the smallest target that preserves exact left-to-right
  * modifier order, event typing, and lifecycle cleanup:

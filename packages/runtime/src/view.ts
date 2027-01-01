@@ -1,5 +1,5 @@
 /**
- * Server views (`wiki5/design.md`): a template's record in a server program, which writes its HTML
+ * Server views (`wiki/compiler/server-html.md`): a template's record in a server program, which writes its HTML
  * as text instead of building nodes. Nothing on a server receives a node (effects and refs are
  * disabled there), so a template only has to print what a browser render of it would hold.
  *

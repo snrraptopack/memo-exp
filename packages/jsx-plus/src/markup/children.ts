@@ -48,7 +48,7 @@ export function readChildren(
 }
 
 /**
- * JPX1015: why a statement can't be a child, and the way out (FINALIZE D22, spec revision 11). A
+ * JPX1015: why a statement can't be a child, and the way out (spec revision 11). A
  * `const` may be declared in a `for` or `if` block; anything else that is a statement is refused.
  */
 function childStatementMessage(node: Node, inBlock: boolean): Explanation {

@@ -9,7 +9,7 @@ export type ErrorResponse<TData = unknown> = Response & {
 
 /**
  * Return an expected HTTP failure. Use `return error(...)` in handlers. Its body reaches the browser
- * typed: a form shows it in `form.errors`, as `data` (`#server-functions`, FINALIZE N2).
+ * typed: a form shows it in `form.errors`, as `data` (`#server-functions`).
  */
 export function error<TData>(data: TData, init: ResponseInit & { status: number }): ErrorResponse<TData> {
   const status = init?.status;

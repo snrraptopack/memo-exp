@@ -143,7 +143,7 @@ function isRedirect(value: unknown): value is RouteRedirect {
 /**
  * What a `$routed` returned, as an outcome: a redirect, an error response (`error()` from
  * `@auwla/server`, or any `Response` that isn't 2xx), or the page's data. Until 2026-11-27 an
- * error response was taken as the data, so the page answered 200 with nothing in it (FINALIZE D7).
+ * error response was taken as the data, so the page answered 200 with nothing in it.
  */
 async function outcomeOf(
   value: unknown,

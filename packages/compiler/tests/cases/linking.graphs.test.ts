@@ -1,5 +1,5 @@
 /**
- * Phase 9: the shapes of a module graph that a package can take, beyond one import of one
+ * The shapes of a module graph that a package can take, beyond one import of one
  * name. Dynamic imports, star exports that meet code outside the graph, and cycles
  * (linking.md, "Cases to test").
  */

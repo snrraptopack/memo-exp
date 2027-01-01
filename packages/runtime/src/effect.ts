@@ -87,8 +87,7 @@ export function registerEffect(
   if (has(id)) unregisterSubtree(id);
 
   // Server rendering records the entity so structural ownership stays
-  // complete, but never executes the callback. 'defer' will replay it after
-  // hydration adoption (Phase 3); until then it behaves as disabled.
+  // complete, but never executes the callback. 'defer' behaves as disabled.
   const effects = getActiveEnvironment().effects;
   const execute = effects === 'run';
 

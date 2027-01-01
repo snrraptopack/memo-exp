@@ -1,5 +1,5 @@
 /**
- * Objects foreign code can touch (`runtime/src/foreign.ts`,`makeTouchable`, `checkTouchable`):
+ * Objects foreign code can touch (`runtime/src/foreign.ts`, `makeTouchable`, `checkTouchable`):
  * what crosses between the program and foreign code is kept, and compared at each boundary of the
  * app's own code. Boundaries here are the real ones a callback has (`enterCallback`,
  * `leaveCallback`).

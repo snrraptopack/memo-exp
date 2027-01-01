@@ -1,6 +1,6 @@
 # auwla-app
 
-A full-stack [Auwla](https://github.com/amiheretheophilus/auwla) app whose server runs on Node.
+A full-stack [Auwla](https://github.com/snrraptopack/memo-exp) app whose server runs on Node.
 
 | Command | What it does |
 | --- | --- |

@@ -1,6 +1,6 @@
 /**
  * Live reads against one app run as two instances behind a load balancer that alternates requests,
- * with nothing to keep a browser on one (FINALIZE L7, L8). The instances share a bus. A session
+ * with nothing to keep a browser on one. The instances share a bus. A session
  * control that reaches the instance without the session moves the reads to streams of their own,
  * once, and every change reaches every read, wherever it was made.
  */

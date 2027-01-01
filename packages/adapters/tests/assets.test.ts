@@ -52,7 +52,7 @@ describe.each([['bun', bunAssets], ['node', nodeAssets]] as const)('%s productio
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
 
-  // FINALIZE P2: validation, ranges, precompressed copies and the types a site serves.
+  // Validation, ranges, precompressed copies and the types a site serves.
   it('answers 304 to a copy the browser has, by ETag', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'auwla-assets-'));
     try {

@@ -887,8 +887,8 @@ it('compiles only leaf components as rows', () => {
   expect(compile(source('function Item(props) { return <li onClick={() => { props.row.id++; }}>{props.row.id}</li>; }'), true)).toContain('_Item_row(');
 });
 
-// `.auwla`'s `const` in a `for` block lowers to `(row) => { const total = …; return <li …>; }`
-// (FINALIZE D22). The row declares its names when made and works them out again before its
+// `.auwla`'s `const` in a `for` block lowers to `(row) => { const total = …; return <li …>; }`.
+// The row declares its names when made and works them out again before its
 // sites on every update, so it shows what the general path shows, with the same row nodes.
 describe('a row that declares a const', () => {
   const declared = (row: string) => `${steps}

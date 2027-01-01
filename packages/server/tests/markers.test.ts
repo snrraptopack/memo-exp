@@ -1,6 +1,6 @@
 import '../../../test-support/dom';
 /**
- * SSR marker serialization — Phase 2 groundwork.
+ * SSR marker serialization.
  *
  * The serializer's comment policy is the contract hydration adoption builds
  * on: runtime region anchors (conditional `when:`, list `list:`) are

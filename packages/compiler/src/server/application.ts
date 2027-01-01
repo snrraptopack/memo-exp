@@ -64,7 +64,7 @@ export interface ServerOptions {
    * reaches it. Without one, nothing is server-only, and a `#server/` import is an error.
    */
   readonly folder?: string;
-  /** Where server functions are (`docs/12-server-functions.md`). Default: `functions` in `folder`. */
+  /** Where server functions are (`docs/server-functions.md`). Default: `functions` in `folder`. */
   readonly functions?: string;
   /**
    * The module the server build imports for the page's document and its assets: a default export

@@ -108,7 +108,7 @@ export const cases: StressCase[] = [
     steps: [['a', 'yes'], ['a', 'no']],
   },
   {
-    // By design a const alias is derived: `old` follows state.user (docs/02-state.md).
+    // By design a const alias is derived: `old` follows state.user (docs/state-and-derived.md).
     name: 'replace nested object then write through a live alias',
     app: `export function App(){const state={user:{name:'ann'}};const old=state.user;
       return <main><output id="out">{state.user.name}</output>

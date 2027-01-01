@@ -603,7 +603,7 @@ function emitComponent(
   const trackKeys = new Map<import('../graph').BindingNode, string>();
   // One function per binding gives its version: a read in a row runs once per row, so an inline
   // `() => version` there was a closure made per row per pass, and the runtime's same-reader check
-  // (`trackRead`, `existing.read === version`) never matched it (step 4b, `wiki3/plan.md`).
+  // (`trackRead`, `existing.read === version`) never matched it (`wiki/compiler/handlers.md`).
   const trackVersions = new Map<import('../graph').BindingNode, string>();
   const versionOf = (binding: import('../graph').BindingNode): string => {
     let reader = trackVersions.get(binding);

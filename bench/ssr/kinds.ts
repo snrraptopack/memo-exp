@@ -1,5 +1,5 @@
 /**
- * Kinds of pages, each rendered as views and as text (`wiki5/text.md`): one small application per
+ * Kinds of pages, each rendered as views and as text (`wiki/compiler/server-html.md`): one small application per
  * kind of work an app does, so a gain on one page is not taken for a gain on all.
  *
  *   bun run bench:ssr:kinds            # each kind both ways, in turns
@@ -9,7 +9,7 @@
  * The gate is that both give the same HTML. Each page is encoded to bytes, as a server writing it
  * does. A process renders one kind one way. Both ways in one process would run code the engine
  * compiled for both, and one kind rendered for seconds after another can leave V8 allocating every
- * page in its old space, where collecting costs as much as rendering (`wiki5/text.md`, "Memory").
+ * page in its old space, where collecting costs as much as rendering (`wiki/compiler/server-html.md`, "Memory").
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -162,7 +162,7 @@ function measure(way: Way, index: number): Measured {
   return JSON.parse(readFileSync(join(outDir, 'measured.json'), 'utf8')) as Measured;
 }
 
-/** The same page: text writes its numbers shorter and leaves out what a browser makes itself (`wiki5/text.md`). */
+/** The same page: text writes its numbers shorter and leaves out what a browser makes itself (`wiki/compiler/server-html.md`). */
 function sameHtml(name: string, views: string, text: string): void {
   if (views === text) return;
   let at = 0;

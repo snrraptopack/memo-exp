@@ -2,7 +2,7 @@
  * What an app pays for a native package. The compiler compiles the package's source in the
  * app's graph (`wiki/compiler/linking.md`, "Native packages"). The old compiler's linked source
  * and semantic artifact, which that choice replaced, went with the old compiler; git history up
- * to Phase 10's exit has the runs that compared them.
+ * to its deletion has the runs that compared them.
  */
 import { compileModules } from '@auwla/compiler';
 

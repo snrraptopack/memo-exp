@@ -5,7 +5,7 @@
 Run `bun run --cwd packages/runtime build` and `bun bench/ui-bench/check.ts`
 from the root. Set `PUPPETEER_EXECUTABLE_PATH` if Chromium is outside the
 listed locations. The check records DOM operations, focus, listener behavior
-and tree visits. It takes no timing samples. See [the results](../wiki6/status.md).
+and tree visits. It takes no timing samples.
 
 ## A server under load, and hostile input
 
@@ -48,8 +48,8 @@ The same command runs on a GitHub runner, started by hand
 (`.github/workflows/bench.yml`; its inputs mirror the options above):
 
 ```sh
-gh workflow run bench.yml --repo amiheretheophilus/auwla --ref compiler-rewrite -f mode=full -f only=all
-gh run download <id> --repo amiheretheophilus/auwla -n bench-results
+gh workflow run bench.yml --ref main -f mode=full -f only=all
+gh run download <id> -n bench-results
 ```
 
 A shared runner is noisier than the VM: compare columns within one run, not
@@ -58,8 +58,8 @@ numbers across runs. The run's summary page shows the results table.
 The builds use this checkout's compiler (`packages/compiler`). A snapshot compiler,
 selected with `BENCH_COMPILER=<entry>` (`load-compiler.ts`), writes beside it instead of over
 it: `dom/compiled-*.custom.ts`, `dom/state-placement-results.custom.md` and
-`octane/auwla/dist.custom/`. The old compiler was deleted with Phase 10's exit; a
-baseline commit that has it, such as `d6e678b`, brings it along through `--before-ref`.
+`octane/auwla/dist.custom/`. A baseline commit brings its own
+compiler along through `--before-ref`.
 
 `bun run bench:size:html` builds stable authored fixtures through the production
 Vite HTML pipeline and reports HTML, all emitted JavaScript and separately

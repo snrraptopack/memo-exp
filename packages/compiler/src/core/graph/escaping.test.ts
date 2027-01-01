@@ -1,4 +1,4 @@
-/** Escaping functions and the reactive reads they report (`output.md`, "Phase 3 design", rule 5). */
+/** Escaping functions and the reactive reads they report (`output.md`, "Reads through unknown callers"). */
 import { describe, expect, it } from 'bun:test';
 import { inspect } from './test-helpers';
 

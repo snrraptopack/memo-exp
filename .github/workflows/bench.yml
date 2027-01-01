@@ -1,7 +1,7 @@
 # The benchmarks (`bench/README.md`), run by hand on a GitHub runner:
 #
-#   gh workflow run bench.yml --ref compiler-rewrite -f mode=full
-#   gh run download <id> --repo amiheretheophilus/auwla -n bench-results
+#   gh workflow run bench.yml --ref main -f mode=full
+#   gh run download <id> --repo snrraptopack/memo-exp -n bench-results
 #
 # A shared runner is noisier than the benchmark VM. Compare columns within one
 # run (auwla against vanilla JS, Octane's frameworks, or `before_ref`

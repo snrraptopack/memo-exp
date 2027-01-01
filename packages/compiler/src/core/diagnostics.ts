@@ -14,11 +14,11 @@
  *     Not like this: const run = $effect;
  *     Like this:     $effect(() => { … });
  *
- *   [AW-E001] docs-next/reference/errors.md#aw-e001
+ *   [AW-E001] docs/reference/errors.md#aw-e001
  */
 
 /** Where the errors reference lives; each code is a heading there. */
-export const ERRORS_REFERENCE = 'docs-next/reference/errors.md';
+export const ERRORS_REFERENCE = 'docs/reference/errors.md';
 
 /** What a message says, in plain words, each part naming the author's code rather than the compiler's. */
 export interface Explanation {
@@ -186,7 +186,7 @@ function formatMessage(
 
 /**
  * `Not like this:` and `Like this:`, each on its own line, a code of several lines indented under
- * its label: the same pair the errors reference's examples use (`docs-next/reference/errors.md`).
+ * its label: the same pair the errors reference's examples use (`docs/reference/errors.md`).
  */
 function exampleLines(example: { readonly before: string; readonly after: string }): string[] {
   return [labelled('Not like this', example.before), labelled('Like this', example.after)];

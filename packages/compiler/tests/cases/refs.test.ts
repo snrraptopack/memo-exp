@@ -262,7 +262,7 @@ behaves('DOM edits through a ref do not rebind it or rerun an effect reading its
   check(container) { expect(container.querySelector('p')?.textContent).toBe('1'); },
 });
 
-// The contract for outside DOM changes (docs-next/refs.md, "What a library may change"): an
+// The contract for outside DOM changes (docs/refs.md, "What a library may change"): an
 // element with no children in the JSX is a library's to fill, and Auwla leaves its children alone.
 behaves('refs: a library fills an empty element, and updates around it leave its content', {
   source: `

@@ -1,65 +1,40 @@
-# Memoized News
+# Examples
 
-This is the real Vite application used to exercise auwla outside
-compiler test fixtures.
+Apps written with Auwla, to read and to try. Install and build the workspace once, from the repository root:
 
 ```bash
-bun run example:dev
-bun run example:build
-bun run example:preview
+bun install
+bun run build
 ```
 
-Restart the Vite dev process after changing compiler or Vite-plugin source.
-Vite keeps build plugins in memory, so HMR can update authored TSX while an
-already-running process still uses the previous compiler implementation.
+## Web apps
 
-`vite.config.ts` compiles the selected example's connected module graph.
-Every example directory carries its own `index.html` + `main.ts` and serves
-at its own URL (e.g. `/hacker-news/`); the root `/` is a link list. Pick the
-graph for tooling with `AUWLA_EXAMPLE=<file>` (default `workspace/main.ts`).
-The Hacker News client is backed by the live Algolia Hacker News API.
+| App | What it shows | Run it |
+| --- | --- | --- |
+| [`hacker-news`](hacker-news) | a reader for Hacker News: routes, loading, errors, a list that grows as you scroll | `bun run example:dev`, then `/hacker-news/` |
+| [`todo`](todo) | the smallest useful app | `bun run example:dev`, then `/todo/` |
+| [`common-ground`](common-ground/README.md) | a studio of several pages in `.auwla`, with scoped styles | `bun run example:common-ground` |
+| [`fullstack`](fullstack/README.md) | one server with API routes, server functions and rendered pages | `bun run example:fullstack` |
+| [`server-pages`](server-pages/README.md) | parts of a page that only the server renders | `bun run example:server-pages` |
+| [`conduit`](conduit) | a blog with accounts, comments and tags | `bun run example:conduit` |
+| [`fieldnotes`](fieldnotes/README.md) | a journal that uses most of what the server has | `bun run example:fieldnotes` |
+| [`octopulse`](octopulse) | a dashboard with a package and scripts of its own | `bun run --cwd examples/octopulse dev` |
+| [`stress-lab`](stress-lab) | programs that try to break Auwla, with their tests | `bun test examples/stress-lab` |
 
-The [Common Ground](common-ground/README.md) example is a complete collaboration
-studio written in `.auwla`, with a distinctive blue/yellow UI inspired by Talent
-Connect Ghana. It showcases real routes (a URL per page, lazy page chunks),
-component-scoped styles with class conditions and responsive values, slots, module
-and component state, derived crew metrics and local browser storage. It routes from
-`/`, so it runs on its own server: `bun run example:common-ground`.
+## Apps for the browser, the desktop and phones
 
-It demonstrates:
-
-- compiler-owned `route` and `route-to` JSX directives;
-- compiler-owned `if`, `else-if`, and `else` branches for loading, error, and
-  success states without JSX ternaries;
-- nested route regions, parameterized story routes, and a `/*` catch-all;
-- real `@auwla/data` loading, retry, error, and cleanup behavior;
-- keyed story pages that are appended as scrolling approaches the document end;
-- retained page results and per-page skeleton states;
-- responsive, deliberately familiar Hacker News presentation.
-
-The experimental `tsrx-todo` application exercises direct TSRX AST lowering
-through the normal shared Vite adapter. Run it with `bun run example:tsrx` and
-visit `/tsrx-todo/`.
-
-The `suspension-lab` application mixes linked `.tsx` and `.tsrx` route modules
-in one graph. It uses staggered in-app Fetch-compatible endpoints to contrast
-site-local colorless fallback, atomic component suspension, source failure,
-and targeted retry.
-
-The Kanban, class-todo, CMS, incident, cart, dashboard, music, todo, and wizard
-applications remain available as additional authored graphs under their
-respective folders.
-
-## Web apps that are native apps too
-
-These apps are written with HTML tags for the browser, and run on the desktop and on Android from the same files
-([the guide](../verse/README.md)). In the folder of one, `node ../../packages/vite/dist/cli.js desktop` opens it in a
-window, `android` puts it on a phone, and `dev` serves it to a browser.
+These are written with HTML tags, and the same files run as native apps
+([the guide](../docs/native/README.md)). In the folder of one, `node ../../packages/vite/dist/cli.js desktop`
+opens it in a window, `android` puts it on a phone, and `dev` serves it to a browser.
 
 | App | What it is | Its server |
 | --- | --- | --- |
 | [`_dabi`](_dabi) | cards to swipe, a list to put in order, a board to drag things on | none |
 | [`_kasa`](_kasa/README.md) | chats, groups, stories and games | its own, on Cloudflare |
 | [`_plaza`](_plaza/README.md) | a canvas that people draw on together | its own, on Cloudflare |
-| [`_device`](_device/README.md) | a row for each thing a page can ask a phone for, to try them on one | none |
-| [`_ride`](_ride/README.md) | an app for an e-bike, with a knob to slide, a map and a drawing that moves | none |
+| [`_device`](_device/README.md) | a row for each thing a page can ask a phone for | none |
+| [`_ride`](_ride/README.md) | an app for an e-bike, with a knob to slide and a map | none |
+| [`banter`](banter/README.md) | a small live chat | its own, on Cloudflare |
+| [`dusk`](dusk/README.md) | a private journal that locks | none |
+| [`parts`](parts/README.md) | the parts of a phone app, each in a file of its own | none |
+| [`pocket`](pocket/README.md) | every phone feature, each behind a button | none |

@@ -322,7 +322,7 @@ const cases: DataCase[] = [
         app: list(''),
         steps: [[v1, 'a'], ['click:edit1', 'local'], ['click:refresh', 'local'], [v2, 'b']],
       },
-      // A written `let` copy is local state set once (docs/05-data.md, "Editing a copy").
+      // A written `let` copy is local state set once (docs/data.md).
       {
         // A local derives until it is first written, then holds what was written
         // (`wiki/decisions.md`, 2026-10-20), so an untouched copy follows the new version.

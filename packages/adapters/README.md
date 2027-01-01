@@ -1,19 +1,14 @@
-# Adapters
+# @auwla/adapters
 
-This project does not support legacy APIs. All packages and consumers must use the current APIs. Do not add compatibility shims, deprecated aliases, or fallback paths for superseded APIs.
+Connects the server of an [Auwla](https://auwla.dev) app to where it runs.
 
-Native host boundaries and production asset readers for Auwla.
+| Import | For |
+| --- | --- |
+| `@auwla/adapters/bun` | Bun |
+| `@auwla/adapters/node` | Node |
+| `@auwla/adapters/cloudflare` | Cloudflare Workers |
 
-| Import | Purpose |
-|---|---|
-| `@auwla/adapters/bun` | Bun application handler and filesystem asset delivery |
-| `@auwla/adapters/node` | Node HTTP conversion and filesystem asset delivery |
-| `@auwla/adapters/cloudflare` | Worker asset binding delivery |
+**You don't use this yourself.** `auwla build` puts the right one in the built server, from the `runtime` you choose in
+`vite.config.ts`.
 
-Applications normally default-export `serve()` or another backend's `fetch`
-handler and use the fullstack launcher/build. The generated integration selects
-these host helpers and installs frontend delivery automatically; applications
-do not need to wire an asset reader or static middleware themselves.
-
-See the [SSR setup guide](../../docs/09-ssr.md) and
-[Vite integration](../vite/README.md) for Bun, Node, and Cloudflare setup.
+- [Deploying](https://auwla.dev/docs/deploying)

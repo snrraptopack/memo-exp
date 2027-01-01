@@ -21,12 +21,12 @@ bun run start
 
 ## The docs
 
-The `/docs` pages are the Markdown files in `../docs-next/`. Edit them there.
+The `/docs` pages are the Markdown files in `../docs/`. Edit them there.
 `scripts/prebuild-docs.ts` turns them into HTML when the website is built, with the
 code colored by Auwla's own editor grammar. Server functions supply the sidebar and
 the pages, and `$routed` keeps them in the browser's route state.
 
-- The lists under "Docs" in `docs-next/README.md` are the sidebar and the reading order.
+- The lists under "Docs" in `docs/README.md` are the sidebar and the reading order.
 - The build stops with a message when a link to another `.md` file leads to no page.
 
 ## The homepage

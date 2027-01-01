@@ -1,5 +1,5 @@
 /**
- * Gate 1's test (FINALIZE G1.2): Auwla as someone outside this repository gets it. Every package
+ * Gate 1's test: Auwla as someone outside this repository gets it. Every package
  * the starter needs is packed (`bun pm pack`, which writes real versions for `workspace:*`) into a
  * folder outside the repository. `auwla-create` runs from its own tarball, as `npx auwla-create`
  * runs it, and the project installs from the tarballs: with npm for a Node server, with Bun for a

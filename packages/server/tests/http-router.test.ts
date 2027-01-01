@@ -345,7 +345,7 @@ describe('server HTTP router', () => {
     })).toThrow("reserved server-function namespace '/_fn/*'");
   });
 
-  it('answers a call to a server function it no longer has with a marked 404, never the page (FINALIZE I6)', async () => {
+  it('answers a call to a server function it no longer has with a marked 404, never the page', async () => {
     const pages: string[] = [];
     const router = createServerRouter({
       routes: createServerFunctionRoutes([{ id: 'notes/list', method: 'GET', path: '/_fn/notes/list', parameters: [], handler: () => [] }]),

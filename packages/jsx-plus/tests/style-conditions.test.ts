@@ -8,7 +8,7 @@ import { toModuleFunction } from '../../compiler/src/core/parse/module-function'
 import * as runtime from '../../runtime/src/index';
 import { auwlaSource, normalize } from '../src';
 import { createCssSession } from '../src/styles/tooling';
-import fixtures from '../../../wiki2/spec/style-conditions.cases.json';
+import fixtures from './spec/style-conditions.cases.json';
 
 const canonical = (source: string) => generate(parse(source));
 for (const fixture of fixtures.cases) {

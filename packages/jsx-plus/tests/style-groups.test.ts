@@ -10,7 +10,7 @@ import * as runtime from '../../runtime/src/index';
 import { auwlaSource, normalize } from '../src';
 import { parseStylesheet } from '../src/styles/syntax';
 import { createCssSession } from '../src/styles/tooling';
-import fixtures from '../../../wiki2/spec/style-groups.cases.json';
+import fixtures from './spec/style-groups.cases.json';
 
 function canonical(source: string): string {
   return generate(parseStylesheet(source));

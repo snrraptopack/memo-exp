@@ -24,5 +24,5 @@ It starts empty. **Settings → Fill it with made-up days** gives it ten weeks t
 | Pages kept on the device | [journal.ts](./src/journal.ts), in `localStorage` |
 | Dates in the person's language | `toLocaleDateString` |
 
-The guides are in [verse/](../../verse/README.md): [locking an app](../../verse/features/unlock.md) and
-[the dark look](../../verse/features/dark-mode.md).
+The guides are in [the native docs](../../docs/native/README.md), such as
+[locking an app](../../docs/native/device-apis.md#biometric--pin-unlock-auwlauniversalunlock).

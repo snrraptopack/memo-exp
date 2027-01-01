@@ -1,5 +1,5 @@
 /**
- * How long a request may take to be answered: `serve({ requestTimeout })` (FINALIZE P3).
+ * How long a request may take to be answered: `serve({ requestTimeout })`.
  *
  * A handler that waits on something that never answers (a database gone away, a call with no
  * timeout of its own) would hold the browser and its connection for as long as the host keeps it

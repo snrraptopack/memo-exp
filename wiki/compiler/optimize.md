@@ -72,7 +72,7 @@ interface Optimization {
 | `route-regions.ts` (built) | A component's route region is one value slot, not a three-branch conditional (`routes.md`, "Files") |
 | `text-fusion.ts` (built) | Adjacent static text and read-only `{expression}` children share one text node, and expand into one slot per part if a part turns out to be an object at runtime |
 | `closed-lists.ts` (built) | Proves nothing but compiled code can reach a list's items, then skips rows that kept their item, stores without an alias lookup, and writes row text directly ("Closed lists" below) |
-| `owned-objects.ts` (built) | A store directly into an object only its own name reaches (`store.state = next`: a plain literal, never reassigned, exported, passed, stored or called as a method) walks no other root before its alias lookup (`ownedTarget`); `wiki3/decisions.md`, 2026-12-05. Tests: `owned-objects.test.ts`, `tests/cases/handlers.owned-objects.test.ts` |
+| `owned-objects.ts` (built) | A store directly into an object only its own name reaches (`store.state = next`: a plain literal, never reassigned, exported, passed, stored or called as a method) walks no other root before its alias lookup (`ownedTarget`); `wiki/compiler/handlers.md`, 2026-12-05. Tests: `owned-objects.test.ts`, `tests/cases/handlers.owned-objects.test.ts` |
 | `handler-reads.ts` (built) | Reads in an event handler are the plain variable: no computation is running there, so `trackRead` has nothing to tell. Nested functions that may be stored stay tracked |
 | `keyed-map.ts` | keyed `.map` over state reuses rows |
 | `array-ops.ts` | `push`, `splice`, `sort` update only the rows they touch |
@@ -274,7 +274,7 @@ it reads can change and it reads only `STABLE_GLOBALS` (`pureOwnFunction`,
 Observation asks a narrower question: can this call edit an object? So it also accepts
 writes to plain names (`nameWrites`): `items.forEach((i) => { total += i.price; })`
 stores a number, edits no object, and that write reports itself. Since 2026-12-05
-(`wiki3/plan.md`, step 1) `row.n = 2`, `[row.n] = [2]` and `delete row.n` in an inline
+(`wiki/compiler/handlers.md`, step 1) `row.n = 2`, `[row.n] = [2]` and `delete row.n` in an inline
 callback report themselves too, through the barriers, and a call it cannot judge is observed
 inside the callback; the method call is then plain (`callbacksAccountedFor`). Row reuse and
 "does this call build its value?" keep the strict question, because skipping or
@@ -461,7 +461,7 @@ the method name. The callback must:
 
 `Array.from(items, row)` gets the same treatment (`optimize/mapping-calls.ts`,
 `rowReuse.form: 'from'`), because JSX+ lowers a direct `for...of` loop in
-markup to it (`../../wiki2/syntax.md`, "Direct loops"). Only the intrinsic: `Array`
+markup to it (`../../wiki/language/syntax.md`, "Direct loops"). Only the intrinsic: `Array`
 neither declared nor assigned in the module, no module-defined `from`, exactly two
 arguments, no spread or optional call. The emitter writes
 `fromRows(items, cache, callback)`. `iteratedItems` reads an array whose iterator is
@@ -522,7 +522,7 @@ Component state and props read inside a callback are already emitted as tracked
 reads (`ComponentPlan.trackedReads`, `trackRead(readVersion, …)`, with one
 `const _readVersion = () => version` per binding, so a read in a row makes no
 closure per row per pass and the runtime's same-reader check matches; step 4b,
-`wiki3/plan.md`). Row reuse accepts exactly those reads. `keyed-comparisons.ts`
+`wiki/compiler/handlers.md`). Row reuse accepts exactly those reads. `keyed-comparisons.ts`
 also keys `x === e` at such a read: the emitter in `core/emit/dom.ts` writes
 `trackEquals(x, e, () => x, readVersion, key)`. A selection then rebuilds only
 the rows whose comparison flips. The site still re-runs on the version change
@@ -633,7 +633,7 @@ plain name or a plain destructuring of it (`{ item, active: on }`), no setup
 apart from local listener declarations, no local state, derivations, writes,
 edits, takeovers or refs, and one
 element root. A call the method facts lowered to a plain read is not an edit
-(`String(props.item.id)`, `props.tags.join('+')`; since 2026-12-05, `wiki3/decisions.md`), but
+(`String(props.item.id)`, `props.tags.join('+')`; since 2026-12-05, `wiki/compiler/handlers.md`), but
 a mapping call that renders rows is: a leaf has no list of its own. Its instance does nothing
 but show its props, so
 `RowComponents` (`core/emit/row-list.ts`) compiles its template once more at

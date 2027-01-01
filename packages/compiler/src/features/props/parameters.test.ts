@@ -22,7 +22,7 @@ describe('a component used as a tag takes one props object', () => {
       '  Not like this: function Row(item, sfx)',
       '  Like this:     function Row({ item, sfx })',
       '',
-      '[AW-C002] docs-next/reference/errors.md#aw-c002',
+      '[AW-C002] docs/reference/errors.md#aw-c002',
     ].join('\n'));
   });
 
@@ -60,7 +60,7 @@ describe('a component does not show its whole props object as text', () => {
       '  Not like this: function Count(value)',
       '  Like this:     function Count({ value })',
       '',
-      '[AW-C003] docs-next/reference/errors.md#aw-c003',
+      '[AW-C003] docs/reference/errors.md#aw-c003',
     ].join('\n'));
   });
 

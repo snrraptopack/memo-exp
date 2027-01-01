@@ -1,4 +1,4 @@
-/** The compiler (developed as compiler-next until 2026-11-18). See `wiki/compiler/README.md`. */
+/** The compiler. See `wiki/compiler/README.md`. */
 export { compile, compileModules, compileModulesDetailed, type CompiledModules } from './pipeline';
 export type { CompileModulesOptions, CompileOptions } from './options';
 export type { InitialDelivery, InitialRender } from './features/delivery';

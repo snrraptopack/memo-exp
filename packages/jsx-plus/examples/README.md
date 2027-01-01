@@ -84,7 +84,7 @@ conditional `loading` class. Its real entry mounts with `mount('app', App)`; the
 run a copy of it (`tests/fixtures/apps/styling`) in both compiler modes. The preview gives the HTML
 entry to Bun for stylesheet delivery; the same folder also builds with Vite.
 Local scope and class conditions have their own examples below; aliases remain later. See
-[styling/README.md](styling/README.md) and the [CSS-1 spec](../../../wiki2/spec/styles.md).
+[styling/README.md](styling/README.md) and the [CSS-1 spec](../../../wiki/language/spec/styles.md).
 
 ## Full-property class conditions
 
@@ -95,7 +95,7 @@ ordinary classes; the emitted CSS decides which values apply. Tests run a copy o
 entry (`tests/fixtures/apps/class-conditions`) and apply its emitted stylesheet in both modes. The explicit global profile
 also covers selector lists, pseudo-elements, native grouping rules and authored
 nesting; numeric responsive thresholds have a separate example below, and aliases are later work. See the
-[CSS-2a contract](../../../wiki2/spec/style-conditions.md).
+[CSS-2a contract](../../../wiki/language/spec/style-conditions.md).
 
 ## Component and file scopes
 
@@ -105,7 +105,7 @@ shared file rules, named/transitive cross-file `@use(path, id)`, direct loop row
 and independent class toggles. A separate imported component and an unstyled
 nested component exercise ownership boundaries with the same class names.
 The emitted selectors use zero-specificity static markers; CSS-3a adds no
-styling runtime. See [the contract](../../../wiki2/spec/style-scopes.md).
+styling runtime. See [the contract](../../../wiki/language/spec/style-scopes.md).
 
 ## Numeric responsive CSS
 
@@ -262,7 +262,7 @@ makes the status buttons from an ordinary array, each with its own `option` for
 its handler. Inside the `else` branch, `for (const task of visible) { <li key={task.id}> ... }`
 writes each row with its toggle/remove handlers. A loop accepts any iterable
 and becomes `Array.from(visible, (task) => <li ...>)`; see
-[direct loops](../../../wiki2/syntax.md#direct-loops). Both loops become
+[direct loops](../../../wiki/language/syntax.md#direct-loops). Both loops become
 compiled keyed row lists when optimizing (`_rowList.from(...)` in the served
 bundle), so a row keeps its DOM node while it stays visible. The page has
 real labels, keyboard-native buttons and live summary text. The footer uses a native backtick template with

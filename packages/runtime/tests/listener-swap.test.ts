@@ -1,5 +1,5 @@
 /**
- * `setListener` replaces a site's handler in place (`wiki3/decisions.md`): a parent passing
+ * `setListener` replaces a site's handler in place (`wiki/compiler/handlers.md`): a parent passing
  * a new arrow on every update must not remove and add the native listener each time.
  */
 import { expect, it } from 'bun:test';

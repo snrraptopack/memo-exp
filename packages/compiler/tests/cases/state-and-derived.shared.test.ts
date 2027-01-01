@@ -1,4 +1,4 @@
-/** Phase 3 shared owners without requiring JSX component calls. */
+/** Shared owners without requiring JSX component calls. */
 import { expect } from 'bun:test';
 import { behaves } from '../harness/run';
 

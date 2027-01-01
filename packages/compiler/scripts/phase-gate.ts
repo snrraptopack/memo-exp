@@ -1,5 +1,5 @@
 /**
- * The rule of `wiki/compiler/plan.md`, "How progress is measured": every case
+ * The rule of `wiki/compiler/README.md`, "How progress is measured": every case
  * that fails on the compiler must fail with a "from Phase N" error naming the
  * phase that builds it. A failure without one is a bug.
  *

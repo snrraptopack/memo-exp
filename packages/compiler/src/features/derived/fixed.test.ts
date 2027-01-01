@@ -1,6 +1,6 @@
 /**
  * Declarations that can never change run once, with no computation and no branch running them
- * again (`fixed.ts`, FINALIZE P10). Anything that could reach a read that changes keeps both.
+ * again (`fixed.ts`). Anything that could reach a read that changes keeps both.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';

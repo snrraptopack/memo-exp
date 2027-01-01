@@ -6,7 +6,7 @@
  * closed it. Now the panel opens with what fits in it, and the others follow while the person looks (`flow.ts`).
  *
  * In one go, and not a few at a time: Lynx lays out the whole page again for each step, so many steps take longer than
- * the list does (`wiki7/lynx.md`).
+ * the list does (`wiki/native/lynx.md`).
  *
  * The nodes of the page are all there from the start. Only their Lynx elements are not in the page yet, so whoever
  * scrolls or measures has the rest put in first (`placeRest`).

@@ -215,13 +215,13 @@ function report(component: string, check: StaleCheck, held: unknown, fresh: unkn
     '',
     `Why: Nothing it reads${inputs} reported a change, so it didn't update. Something edited that data where `
       + 'the compiler couldn\'t see it: in a file it doesn\'t compile, inside a library, or through a value it can\'t follow.',
-    // Editing in place is how Auwla code changes data (`docs-next/best-practices.md`): the example
+    // Editing in place is how Auwla code changes data (`docs/best-practices.md`): the example
     // moves the edit into compiled code, it doesn't trade `push` for a copy.
     'Fix: Make the edit in compiled code, such as the component itself, where the compiler sees it.',
     '  Not like this: addRow(rows, row); // a library function that pushes into `rows`',
     '  Like this:     rows.push(row);',
     '',
-    '[AW-W005] docs-next/reference/errors.md#aw-w005',
+    '[AW-W005] docs/reference/errors.md#aw-w005',
   ];
   try {
     console.warn(lines.join('\n'), { holds: held, computedAgain: fresh });

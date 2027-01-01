@@ -292,7 +292,7 @@ export function componentSource(key: string, line: number): void {
 /** The record whose output each root node was: a node an older record held points at it still. */
 const owners = new WeakMap<Node, ComponentRecord>();
 
-/** What the devtools show of a mounted component (`packages/devtools`, `wiki4/design.md`). */
+/** What the devtools show of a mounted component (`packages/devtools`, `wiki/devtools.md`). */
 export interface InspectedComponent {
   readonly id: EntityId;
   readonly parent: EntityId | null;

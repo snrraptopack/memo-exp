@@ -1,6 +1,6 @@
 // Tells of itself whether Lynx works an app's styles out as a browser does, on whatever it runs: press Check, and each line
 // says "right" or what is wrong. The desktop's check presses it too (`tests/smoke/styles-probe.ts`). On a phone, build
-// this folder and look. It is for a new Lynx, and for another of its settings: `wiki7/lynx-style-engines.md`.
+// this folder and look. It is for a new Lynx, and for another of its settings: `wiki/native/style-engines.md`.
 
 interface Line {
   readonly name: string;

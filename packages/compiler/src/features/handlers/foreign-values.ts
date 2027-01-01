@@ -7,7 +7,7 @@
  * made can run it again with no call: a getter, a setter, `valueOf` or `toString`, an iterator.
  * That code may change state in its closures, or program data it was handed earlier.
  *
- * The runtime finds what foreign code changed (`runtime/src/mutation.ts`, `checkTouchable`): it
+ * The runtime finds what foreign code changed (`runtime/src/foreign.ts`, `checkTouchable`): it
  * keeps every object that crosses between the program and foreign code, with what each reaches,
  * and compares them at each boundary of the app's own code. No authored expression is rewritten
  * for this, so no site has to be found: a getter run anywhere is seen at the next boundary. The
@@ -673,7 +673,7 @@ export function handsToForeign(module: Module, operation: Node): boolean {
  * Whether a call that may run foreign code (`handsToForeign`) names some: its callee, or what it is
  * called on, holds what foreign code made. The runtime is told so. A callee nobody can trace
  * (`props.onPick(item)`) is most often the program's own function, and there the runtime decides,
- * by whether the function came from foreign code (`runtime/src/mutation.ts`, `runsForeignCode`).
+ * by whether the function came from foreign code (`runtime/src/foreign.ts`, `runsForeignCode`).
  */
 export function namesForeignCallee(module: Module, operation: Node): boolean {
   if (is.TaggedTemplateExpression(operation)) return mayBeForeign(module, operation.tag);

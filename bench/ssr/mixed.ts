@@ -1,5 +1,5 @@
 /**
- * Pages of six shapes under load, in turn on every connection (`wiki5/text.md`, "Under load"): what a
+ * Pages of six shapes under load, in turn on every connection (`wiki/compiler/server-html.md`, "Under load"): what a
  * server that renders one page over and over does not show. Each kind of work a second look at a page
  * can repeat is among them: a slow request beside a list, requests that follow one another, one edited
  * row, keys that repeat, cards with state.

@@ -1,5 +1,5 @@
 /**
- * The Notes demo (`demo/src/App.auwla`) as a regression case for "What this part reads": its form
+ * A small notes page as a regression case for "What this part reads": its form
  * and button are built by the runtime from props, its input is stored markup. Otherwise as
  * `end-to-end.test.ts`: the devtools over a real compiled app: the app and the devtools both compiled by the Auwla
  * compiler, the app as a development build (`hot`), sharing one runtime as a page served by
@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { compileModules } from '../../compiler/src';
 
-/** The Notes demo's markup (`demo/src/App.auwla`), with a local list in place of its server. */
+/** The notes page's markup, with a local list in place of its server. */
 const NOTES = `
 export function Notes() {
   let notes = [{ id: 1, text: 'First note' }];
@@ -87,7 +87,7 @@ function rows(panel: Element, title: string): string[] {
 }
 
 it('shows what each part of the Notes demo reads and listens to', async () => {
-  // A review of slice 4: the demo's input sits in a form, which a component reading a data source
+  // The demo's input sits in a form, which a component reading a data source
   // has the runtime build from props; the input noted nothing, the form one note of its markup.
   document.body.innerHTML = '<main id="notes"></main>';
   await import(join(out, 'app/notes-main.ts'));

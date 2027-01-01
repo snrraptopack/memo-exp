@@ -41,7 +41,7 @@ function AnalysisPage() {
   window, gives the application a head target (`setHeadTarget`): after each change the winners go
   to it as plain data (`HeadTag`: key, tag, attributes, text), and an empty list once no block is
   left, so the renderer can go back to its own default. The Lynx experiment shows the title as the
-  window's title (`wiki7/lynx.md`). A renderer that keeps a page mounted behind another takes that
+  window's title (`wiki/native/lynx.md`). A renderer that keeps a page mounted behind another takes that
   page's blocks out while it waits, and brings them back with it (`setHeadAside`).
 - **Server** (`server/src/page-head.ts`, `session.ts`'s `pageHead`): after the first render the
   session reads the winners (`serverPageHead`), and the handler writes them before `</head>`, in
@@ -81,7 +81,7 @@ shortcut, disabled) at the same times as the tags, and an empty list once none i
   `selectHeadMenuItem(id)`, inside the application's runtime: it fires `select` on the item's
   element, which runs the compiled `onSelect`. A disabled item, or an id no menu shows any
   longer, runs nothing and returns false.
-- The Lynx desktop host shows them in the window's menu bar (`wiki7/lynx.md`).
+- The Lynx desktop host shows them in the window's menu bar (`wiki/native/lynx.md`).
 
 ## Limits
 

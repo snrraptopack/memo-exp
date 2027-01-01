@@ -1,6 +1,6 @@
 /**
  * Where values cross between the program and foreign code, so the runtime registers the values
- * themselves (`runtime/src/mutation.ts`, `touchedByForeign`), not the names that led to them: a
+ * themselves (`runtime/src/foreign.ts`, `touchedByForeign`), not the names that led to them: a
  * call's argument can be any expression (`remember(current())`), and only its value says what
  * foreign code now holds. Each wrapper gives back its argument unchanged, and stands only where a
  * value is passed or received: never around a name, an assignment target, a callee, the operand

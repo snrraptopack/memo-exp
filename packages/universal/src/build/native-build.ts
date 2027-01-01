@@ -1000,7 +1000,7 @@ export interface LynxPageOptions {
 
 /**
  * The Lynx whose ways the page expects (`TEMPLATE_CSS_OPTIONS`): the first that takes `!important`, and lays out all that is used
- * here as it should. From 4.1 on, `flex: 1` and grid placements are read another way: see `wiki7/lynx-style-engines.md` first.
+ * here as it should. From 4.1 on, `flex: 1` and grid placements are read another way: see `wiki/native/style-engines.md` first.
  */
 const ENGINE_VERSION = '3.9';
 
@@ -1041,7 +1041,7 @@ const TEMPLATE_CSS_OPTIONS = {
  * https://github.com/lynx-family/lynx/blob/develop/core/template_bundle/template_codec/binary_decoder/lynx_config.yml
  *
  * **Not `enableNewStylingPipeline`**, Lynx's newer way of working styles out. On a phone it ends animations that are under
- * way. Read `wiki7/lynx-style-engines.md` before you turn it on: it has what broke, and all that has to be checked first.
+ * way. Read `wiki/native/style-engines.md` before you turn it on: it has what broke, and all that has to be checked first.
  */
 const PAGE_CONFIG = {
   enableEventHandleRefactor: true,

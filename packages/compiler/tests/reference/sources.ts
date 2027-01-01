@@ -1,7 +1,7 @@
 /**
  * Sources for the test reference: `$fetch`, `$read`, `$track` and `Group`.
  *
- * Test-only. It is written from `docs/05-data.md` and `docs/06-group.md`, and
+ * Test-only. It is written from `docs/data.md`, and
  * shares no code with the compiler or the production data runtime, so the two
  * cannot agree on a mistake by sharing it.
  *
@@ -86,7 +86,7 @@ export class Source {
    * It took the place of a source that had loaded, in the same binding (a new
    * request after an input change, or a reassignment). Sites keep showing what
    * they showed while it loads: "an input change is a refresh, not a new initial
-   * load" (`docs/05-data.md`).
+   * load" (`docs/data.md`).
    */
   replacesLoaded = false;
 
@@ -138,7 +138,7 @@ export class Source {
 
   /**
    * "An input change is a refresh, not a new initial load. `refreshing` is
-   * `true` and `pending` stays `false`" (`docs/05-data.md`): a source that took
+   * `true` and `pending` stays `false`" (`docs/data.md`): a source that took
    * a loaded one's place counts as refreshing while it loads.
    */
   get pending(): boolean {

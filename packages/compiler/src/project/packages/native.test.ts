@@ -208,7 +208,7 @@ describe('reading .lib.config.ts', () => {
     ].join('\n'));
     expect(() => readLibraryConfig(`export default { source: true };`, 'c.ts')).toThrow('auwla: The package config has no `entry` (c.ts)');
     expect(() => readLibraryConfig(`export const config = {};`, 'c.ts')).toThrow('auwla: The package config has no default export (c.ts)');
-    expect(() => readLibraryConfig(`export default { entry: './a.ts', source: 'yes' };`, 'c.ts')).toThrow('[AW-K001] docs-next/reference/errors.md#aw-k001');
+    expect(() => readLibraryConfig(`export default { entry: './a.ts', source: 'yes' };`, 'c.ts')).toThrow('[AW-K001] docs/reference/errors.md#aw-k001');
   });
 });
 

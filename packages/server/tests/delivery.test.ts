@@ -94,7 +94,7 @@ describe('SSR delivery', () => {
     }
   });
 
-  // FINALIZE N1: `resolve` mode waits for all data anyway, so it answers once the render is done,
+  // `resolve` mode waits for all data anyway, so it answers once the render is done,
   // and a render that fails can still answer 500.
   it('answers in resolve mode once the render is done', async () => {
     const harness = createApp();

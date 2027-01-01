@@ -1,5 +1,5 @@
 /**
- * The build report (`wiki/compiler/project.md`, "Build report"; FINALIZE P9 and P11).
+ * The build report (`wiki/compiler/project.md`, "Build report").
  *
  * After a browser build, the report says:
  *

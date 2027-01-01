@@ -1,10 +1,10 @@
-# Gate 1's test (FINALIZE G1.2) on each system: the full-stack starter created and installed from
+# Gate 1's test on each system: the full-stack starter created and installed from
 # packed tarballs in a folder outside the repository, with npm and with Bun, checked, built, and
 # used in a browser for over a minute (`packages/create-auwla/e2e/packed.test.ts`). Started by
 # hand, like the compiler workflow; it never runs on push.
 #
 #   gh workflow run packed.yml --ref compiler-rewrite
-#   gh run watch <id> --repo amiheretheophilus/auwla --exit-status
+#   gh run watch <id> --repo snrraptopack/memo-exp --exit-status
 name: packed
 
 on:

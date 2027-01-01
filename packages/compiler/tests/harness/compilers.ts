@@ -176,7 +176,7 @@ const deliveredCompiler: Compiler = {
       container.append(App('App', null));
     } else {
       container.innerHTML = html;
-      // The browser takes every node the server made (`wiki5/design.md`, gate 1): a mismatch means
+      // The browser takes every node the server made (`wiki/compiler/server-html.md`): a mismatch means
       // the two programs disagree, though the page still ends right. Two pages cannot fit, and
       // rebuilding there is right: one whose tree HTML cannot hold (a `<p>` a component put in a
       // `<p>`), which the parser rearranges, so it writes back other HTML; and one with an SVG
