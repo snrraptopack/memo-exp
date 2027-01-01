@@ -163,6 +163,9 @@ function:
 | A library's function | Only noted: see below |
 | Anything else | The data it was handed is compared before and after |
 
+What is done is about the call the program makes. Another feature may have written something around it, such as the
+guard of a request; the call is then watched inside of that, never the guard (`wrappedCall`, `mutations.ts`).
+
 The last one costs as much as the data is large, so it must stay rare. Three more calls never need it: a method of
 a `ref` that can only hold an element, a method of a `$track` handle, and a step of a derived value that can edit
 nothing.

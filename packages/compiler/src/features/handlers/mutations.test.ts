@@ -56,6 +56,31 @@ it("observes nothing around a call of a package's value, here or through an impo
   expect(app).toMatch(/observeAliases\(\[plain\]\)\.finish\(plain\.add/);
 });
 
+// A value that may be a request's is read through the data layer. That is around the call, and no part of it. Passing the
+// data layer's module on as a value also kept all of it in an app's first download: sockets, live data and streams.
+it.each([
+  ['a value', 'const first = parts.at(0).box(); total = first.inner().size;', 'first', 'inner'],
+  ['a chain', 'const board = navigator.clipboard; board.writeText(text).then(() => { total = 1; });', 'board', 'writeText'],
+  ['a pattern', 'for (const part of parts) { const { top } = part.getBoundingClientRect(); total += top; }', 'part', 'getBoundingClientRect'],
+  ['a declaration', '', 'lib', 'parts'],
+])('hands over the call the program makes, not the read around it: %s', (_, body, receiver, method) => {
+  const output = compileModules({
+    './App.tsx': `import { $fetch } from '@auwla/data';
+      import { lib } from 'lib';
+      export function App() {
+        let total = 0;
+        let text = 'a';
+        const parts = lib.parts();
+        const user = $fetch('/me');
+        return <main><p>{total}{text}{user.name}</p><button onClick={() => { ${body} }}>go</button></main>;
+      }`,
+    './main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; mount('root', App);`,
+  });
+  const app = output['./App.tsx']!;
+  expect(app).toContain(`_MD.methodOf(_data.readSourceValue(${receiver}), "${method}"`);
+  expect(app).not.toMatch(/(?:methodOf|calleeOf)\(_(?:data|MD)[,)]/);
+});
+
 it('hands a call the names nobody has a clock for as they are, unless one becomes something else', () => {
   const output = compileModules({
     './draw.ts': `export function draw(board, items) {

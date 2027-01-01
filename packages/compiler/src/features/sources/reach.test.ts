@@ -807,7 +807,10 @@ describe('readiness reach', () => {
           });
         }`);
       expect(output['./helper.ts']!).not.toContain('_data');
-      expect(output['./App.tsx']!).toMatch(/whenSourceInputs\(\(\) => \[.*?\], \(\) => shown\(_data\.readSourceValue\(messages\)/);
+      // What watches the call for edits is inside the guard, around the call alone.
+      expect(output['./App.tsx']!).toMatch(
+        /whenSourceInputs\(\(\) => \[.*?\], \(\) => _MD\.observeCompiled\(.*?\)\.finish\(shown\(_data\.readSourceValue\(messages\)/,
+      );
     });
 
     it('is the data behind a condition too', () => {

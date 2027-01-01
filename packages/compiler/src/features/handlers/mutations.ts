@@ -6,7 +6,7 @@ import type { BindingNode } from '../../core/graph';
 import type { MutationPlan } from '../../core/plan/model';
 import type { ComponentBitmask, Names } from '../../core/emit/names';
 import { pastDeleteTests, testedDelete } from '../../core/emit/chains';
-import { copy } from '../../core/emit/copy';
+import { copy, originOf } from '../../core/emit/copy';
 import { expression, numberLiteral, statement, stringLiteral } from '../../core/emit/quote';
 import { foreignNamesIn, handedNames, handsToForeign, holdsForeignValue, onlyCalled } from './foreign-values';
 import { observedCrossing } from './foreign-crossings';
@@ -40,7 +40,29 @@ interface MutationEmitOptions {
  * - `told`: the runtime is told of the call and of all it hands (`callHanded`, `calledOptional`): nothing is left to do.
  * - `named`: what the call names is handed around it (`aroundHanded`), so a later plan goes around that.
  */
-const handedCalls = new WeakMap<Node, 'told' | 'named'>();
+const handedCalls = new WeakMap<Node, { readonly call: Node; readonly state: 'told' | 'named' }>();
+
+/**
+ * The copy of `call` that another feature has put something around, as `readSourceValue(list.at(0))` is around a call whose
+ * value may be a request's: what a plan does is about the call, never about that. Null when nothing is around it.
+ */
+function wrappedCall(call: Node, replacements: ReadonlyMap<Node, Node>): { readonly wrapper: Node; readonly call: Node } | null {
+  const wrapper = replacements.get(call);
+  if (wrapper === undefined) return null;
+  const callee = (call as Node & { callee?: Node }).callee;
+  const isCall = (node: Node): boolean => {
+    const origin = originOf(node);
+    // What replaced the call counts as it too, once copied. Only the call itself still calls what it called.
+    return origin === call && originOf((node as typeof call & { callee: Node }).callee) === callee
+      || handedCalls.get(origin)?.call === call;
+  };
+  if ((is.CallExpression(wrapper) || is.NewExpression(wrapper)) && isCall(wrapper)) return null;
+  const copies = findAll(wrapper, ['CallExpression', 'NewExpression']).filter(isCall);
+  // What replaced a call may hold a copy of the call itself. More than one that is not in another: no telling which.
+  const inside = new Set(copies.flatMap((node) => findAll(node, ['CallExpression', 'NewExpression']).filter((inner) => inner !== node)));
+  const outermost = copies.filter((node) => !inside.has(node));
+  return outermost.length === 1 ? { wrapper, call: outermost[0]! } : null;
+}
 
 export function emitMutations(
   plans: readonly MutationPlan[],
@@ -184,18 +206,18 @@ export function emitMutations(
   // once, as the stretch of code that made the call ends, so nothing is observed around the call (`callHanded`).
   const crossed = (module: Module, operation: Node): { readonly call: Node; readonly back: boolean } | null => {
     const replacement = replacements.get(operation);
-    const earlier = replacement === undefined ? undefined : handedCalls.get(replacement);
+    const earlier = replacement === undefined ? undefined : handedCalls.get(originOf(replacement))?.state;
     if (earlier === 'told') return null;
     const copied = copy(operation, replacements);
     if (earlier === 'named') return { call: copied, back: false };
     const crossing = observedCrossing(module, operation, copied, runtime);
     if (!crossing.handed) return crossing;
-    handedCalls.set(crossing.call, 'told');
+    handedCalls.set(crossing.call, { call: operation, state: 'told' });
     replacements.set(operation, crossing.call);
     return null;
   };
 
-  for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
+  const emitPlan = (plan: MutationPlan): void => {
     if (editsTargets(plan)) {
       for (const target of plan.targets) untrackRoot(target.member, target.binding, replacements, runtime);
     }
@@ -211,7 +233,7 @@ export function emitMutations(
       const operation = copy(testedDelete(plan.operation), replacements);
       if (plan.closed.kind !== 'edit') {
         replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$notify($$operation)', { notify, operation })));
-        continue;
+        return;
       }
       // `rows[i].label = x`: the item is held first, where the store would evaluate it, so the
       // edit can name it: `(_item = rows[i], _edited_rows(_item, _item.label = x))`.
@@ -220,7 +242,7 @@ export function emitMutations(
         replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('$$notify($$all, $$operation)', {
           notify, all: editedItems(plan.closed.binding, names), operation,
         })));
-        continue;
+        return;
       }
       const held = names.fresh('_item');
       declarations.push(statement('var $$held;', { held }));
@@ -229,20 +251,20 @@ export function emitMutations(
       replacements.set(plan.operation, pastDeleteTests(plan.operation, expression('($$held = $$item, $$notify($$held, $$operation))', {
         held, item, notify, operation,
       })));
-      continue;
+      return;
     }
     if (plan.kind === 'call' && plan.method !== undefined) {
       const notify = plan.closed === undefined ? notifierOf : () => closedNotifierOf(plan.closed!);
       emitKnownCall(plan, replacements, declarations, notify, names, runtime);
-      continue;
+      return;
     }
     if (plan.chained === true) {
       const file = plan.targets[0]!.binding.binding.file;
       const hands = handsToForeign(file, plan.operation);
       const crossing = hands ? crossed(file, plan.operation) : null;
-      if (hands && crossing === null) continue;
+      if (hands && crossing === null) return;
       const call = crossing === null ? copy(plan.operation, replacements) : crossing.call;
-      if (!is.CallExpression(call)) continue;
+      if (!is.CallExpression(call)) return;
       const callee = call.callee;
       const held = names.fresh('_receiver');
       let receiver: Node;
@@ -255,7 +277,7 @@ export function emitMutations(
         receiver = callee.arguments[0]!;
         callee.arguments[0] = b.Identifier({ name: held });
       } else {
-        continue;
+        return;
       }
 
       // An `await` in the arguments cannot move into a function, so the receiver waits in a
@@ -283,13 +305,13 @@ export function emitMutations(
         });
       }
       const replacement = crossing?.back === true ? expression('$$runtime.fromForeign($$around)', { runtime, around }) : around;
-      if (hands) handedCalls.set(replacement, 'named');
+      if (hands) handedCalls.set(replacement, { call: plan.operation, state: 'named' });
       replacements.set(plan.operation, replacement);
-      continue;
+      return;
     }
     const module = plan.targets[0]?.binding.binding.file;
     const crossing = plan.kind === 'call' && plan.compiled !== true && module !== undefined ? crossed(module, plan.operation) : undefined;
-    if (crossing === null) continue;
+    if (crossing === null) return;
     if (crossing !== undefined && handsToForeign(module!, plan.operation)) {
       // The runtime cannot make this call, nor see what it hands: all that it names is handed around it.
       const named = new Set(plan.targets.map((target) => target.binding.binding));
@@ -307,9 +329,9 @@ export function emitMutations(
       });
       const around = expression('$$handing.finish($$call)', { handing, call: crossing.call });
       const replacement = crossing.back ? expression('$$runtime.fromForeign($$around)', { runtime, around }) : around;
-      handedCalls.set(replacement, 'named');
+      handedCalls.set(replacement, { call: plan.operation, state: 'named' });
       replacements.set(plan.operation, replacement);
-      continue;
+      return;
     }
     const notifications: Expression[] = [];
     const reads: Expression[] = [];
@@ -380,7 +402,7 @@ export function emitMutations(
         .flatMap(({ binding }) => valuesOf(binding, options));
       if (told.length === 0 && given.length === 0) {
         replacements.set(plan.operation, operation);
-        continue;
+        return;
       }
       const observe = expression(`$$runtime.observeCompiled($$reads, $$notifications${given.length > 0 ? ', $$given' : ''})`, {
         runtime,
@@ -389,7 +411,7 @@ export function emitMutations(
         ...(given.length > 0 && { given: b.ArrayExpression({ elements: given }) }),
       });
       replacements.set(plan.operation, expression('$$observe.finish($$operation)', { observe, operation }));
-      continue;
+      return;
     }
     if (plan.kind === 'call') {
       // Nobody keeps a clock for these names, and each stays the same value until the call ends. So the values do,
@@ -414,6 +436,17 @@ export function emitMutations(
         ? expression('$$runtime.fromForeign($$observed)', { runtime, observed })
         : observed);
     }
+  };
+
+  for (const plan of [...plans].sort((a, b) => (a.operation.end - a.operation.start) - (b.operation.end - b.operation.start))) {
+    const wrapped = plan.kind === 'call' ? wrappedCall(plan.operation, replacements) : null;
+    if (wrapped === null) {
+      emitPlan(plan);
+      continue;
+    }
+    replacements.set(plan.operation, wrapped.call);
+    emitPlan(plan);
+    replacements.set(plan.operation, copy(wrapped.wrapper, new Map([[wrapped.call, replacements.get(plan.operation)!]])));
   }
   return { replacements, declarations, notifiers: notifiers as ReadonlyMap<BindingNode, string> };
 }
