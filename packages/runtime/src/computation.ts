@@ -694,6 +694,13 @@ class Computation implements Frame {
     // dependency already there covers a keyed one: nothing to add.
     for (const [key, dependency] of this.dependencies) {
       const existing = current.dependencies?.get(key);
+      // The rows of a list all read the same states, and one record of each is enough for the list (`trackRead`).
+      if (existing !== undefined && existing.read === dependency.read && existing.keyed === undefined
+        && existing.held === undefined && dependency.keyed === undefined && dependency.held === undefined) {
+        existing.seen = dependency.read();
+        noteReadAfterEdit(current, key);
+        continue;
+      }
       if (dependency.held !== undefined && existing !== undefined) continue;
       if (dependency.keyed !== undefined && existing !== undefined && existing.keyed === undefined && existing.held === undefined) continue;
       depend(current, key, { ...dependency, seen: dependency.read() });

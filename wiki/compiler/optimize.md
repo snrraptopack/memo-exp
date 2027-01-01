@@ -574,7 +574,10 @@ each row exists once in the output. A receiver that is not an array has its own
 `map`, which supplies the items.
 
 A list with pure rows (`method.reusable`) also gets `reuseRow`: a row is skipped when its item, the
-mutation clock and the reads tracked while it was evaluated are as they were. That is sound where the
+mutation clock and the reads tracked while it was evaluated are as they were. The reads are compared
+first, a number each, and the item is gone through only when they are as they were. Until 2027-01-01 it
+was the other way round: a click that changed the selected row walked the 1,000 items of the
+application benchmark and then ran every row anyway (0.84 ms of 2.5). That is sound where the
 rows' reads are tracked, as in the component itself. The copy of a small component (`RowComponents`)
 reads its props as plain parameters, so there a list whose rows read one is emitted without `reuseRow`
 (`#mutationsOf`, 2026-12-30). Before, `function Row({ n })` with `kinds.map((kind) => <li>{n}</li>)`

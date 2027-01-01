@@ -172,7 +172,7 @@ export function mutatedSince(value: unknown, time: number, fields?: Fields): boo
   if (firstLook?.(value) === true) return true;
   if (time === clock) return false;
   return fields === undefined
-    ? editedBelow(value, time, new Set(), false)
+    ? editedBelow(value, time, null, false)
     : editedInFields(value, time, fields, new Set());
 }
 
@@ -197,12 +197,12 @@ function editedInFields(value: unknown, time: number, fields: Fields, seen: Set<
 /** An unreadable subtree rules out advancing a cached row's timestamp. */
 export function rowNeedsEvaluation(value: unknown, time: number): boolean {
   if (!isObject(value)) return false;
-  return firstLook?.(value) === true || time !== clock && editedBelow(value, time, new Set(), true);
+  return firstLook?.(value) === true || time !== clock && editedBelow(value, time, null, true);
 }
 
 /** `mutatedSince` for a caller that only passes `value` on, and shows nothing by it. */
 export function editedSince(value: unknown, time: number): boolean {
-  return time !== clock && isObject(value) && editedBelow(value, time, new Set(), false);
+  return time !== clock && isObject(value) && editedBelow(value, time, null, false);
 }
 
 /** Passed to `rowList.map`/`from` for pure non-closed row reuse so `row-list.ts` never statically imports `mutation.ts`. */
@@ -211,7 +211,11 @@ export const reuseRow = Object.freeze({
   needs: rowNeedsEvaluation,
 });
 
-function editedBelow(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
+/**
+ * `seen`: the objects gone through already, or null for the first. It is made with the first object that `value` holds: a
+ * row's item is most often text and numbers alone, and a list asks this of each of its rows.
+ */
+function editedBelow(value: object, time: number, seen: Set<object> | null, uncertain: boolean): boolean {
   try {
     return editedWithin(value, time, seen, uncertain);
   } catch {
@@ -251,12 +255,13 @@ export function askReaders(
   isOfLibrary = ofLibrary;
 }
 
-function editedWithin(value: object, time: number, seen: Set<object>, uncertain: boolean): boolean {
-  if (seen.has(value)) return false;
-  seen.add(value);
+function editedWithin(value: object, time: number, seen: Set<object> | null, uncertain: boolean): boolean {
+  if (seen?.has(value) === true) return false;
+  seen?.add(value);
   if ((editedAt.get(value) ?? 0) > time) return true;
   if (endsWalk(value)) return false;
-  const below = (item: unknown) => isObject(item) && beyond?.(value, item) !== true && editedBelow(item, time, seen, uncertain);
+  const below = (item: unknown) => isObject(item) && beyond?.(value, item) !== true
+    && editedBelow(item, time, seen ??= new Set([value]), uncertain);
   if (value instanceof Map) {
     let found = false;
     Map.prototype.forEach.call(value, (item: unknown, key: unknown) => {

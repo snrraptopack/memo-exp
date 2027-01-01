@@ -1232,6 +1232,62 @@ it('fast-paths immutable same-key replacements, pure removals, pure insertions, 
   expect([...parent.querySelectorAll('li')]).toEqual([]);
 });
 
+it('goes through no item when a state that the rows read has changed, and through each when none has', () => {
+  const parent = document.createElement('ul');
+  const anchor = document.createTextNode('');
+  parent.append(anchor);
+  let selected = 1;
+  let version = 0;
+  const readVersion = () => version;
+  let time = 0;
+  const walked: unknown[] = [];
+  const updated: unknown[] = [];
+  const reuse = { time: () => time, needs: (item: unknown) => { walked.push((item as Item).key); return false; } };
+  const list = createRowList(anchor, owner, (item) => (item as Item).key, (item) => {
+    const node = document.createElement('li');
+    const show = (row: Item) => { node.className = trackRead(readVersion, selected) === row.key ? 'on' : ''; };
+    show(item as Item);
+    return { node, update(next) { updated.push((next as Item).key); show(next as Item); } };
+  });
+  const site = createComputation();
+  const map = (rows: Item[]) => {
+    site.begin();
+    list.map(rows, reuse);
+    site.end();
+  };
+  const classes = () => [...parent.querySelectorAll('li')].map((node) => node.className);
+  const rows: Item[] = [1, 2, 3].map((key) => ({ key, label: String(key) }));
+  map(rows);
+
+  // The rows all run again, so what their items say decides nothing.
+  selected = 2;
+  version++;
+  time++;
+  expect(site.changed()).toBe(true);
+  map([...rows]);
+  expect(classes()).toEqual(['', 'on', '']);
+  expect(updated).toEqual([1, 2, 3]);
+  expect(walked).toEqual([]);
+
+  // The list follows what its rows read, which is one record for all of them.
+  expect(site.dependencies?.size).toBe(1);
+  expect(site.changed()).toBe(false);
+
+  // An edit elsewhere: the items tell that no row has to run.
+  updated.length = 0;
+  time++;
+  map([...rows]);
+  expect(walked).toEqual([1, 2, 3]);
+  expect(updated).toEqual([]);
+
+  // Rows that did not run keep the list following what they read.
+  selected = 3;
+  version++;
+  expect(site.changed()).toBe(true);
+  map([...rows]);
+  expect(classes()).toEqual(['', '', 'on']);
+});
+
 it('fast-paths pure non-closed (reuseRow) prefix/suffix append, removal, and routed refresh', () => {
   const { reuseRow, mutationTarget } = require('../src/mutation') as typeof import('../src/mutation');
   const parent = document.createElement('ul');

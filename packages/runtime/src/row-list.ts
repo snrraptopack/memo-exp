@@ -597,7 +597,9 @@ export function createRowList(
   function reuseClean(row: Row, item: unknown, reuse: ReuseRow): boolean {
     const now = reuse.time();
     if (row.time === now && row.comp === null) return true;
-    if (reuse.needs(item, row.time) || row.comp?.changed() || now !== reuse.time()) return false;
+    // What the row read is compared first: that is a number or two, and `needs` goes through the whole item. Rows that
+    // all read one state (`item.id === selected`) all run again when it changes, whatever their items say.
+    if (row.comp?.changed() || reuse.needs(item, row.time) || now !== reuse.time()) return false;
     row.time = now;
     row.comp?.share();
     return true;
