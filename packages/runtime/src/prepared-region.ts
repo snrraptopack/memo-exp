@@ -3,6 +3,8 @@ import { getActiveApplicationRuntime, getActiveEnvironment, runWithApplicationRu
 import { createRenderPreparation, type RenderPreparation } from './preparation';
 import type { CondEntry } from './cond';
 import { HydrationMismatchError } from './hydration-error';
+import { rootNodes } from './jsx-dom';
+import { placeNodes } from './place-nodes';
 import { noteRenderReadiness } from './render-readiness';
 import { toPresentationError } from './presentation-error';
 import { installedServerViews } from './view-bridge';
@@ -54,16 +56,14 @@ function domRange(parent: Node | undefined, id: string): PreparedRange {
       else into.appendChild(node);
     }
   };
-  const show = (nodes: readonly Node[]) => {
-    for (const node of nodes) end.parentNode!.insertBefore(node, end);
-  };
+  const show = (nodes: readonly Node[]) => placeNodes(end.parentNode!, nodes, end);
   return [
-    () => Array.from(holder.childNodes),
+    () => rootNodes(holder),
     show,
     takeOut,
     () => { takeOut(); open.remove(); end.remove(); },
     () => { detached = getActiveEnvironment().document.createDocumentFragment(); },
-    (nodes) => { for (const node of nodes) detached.appendChild(node); },
+    (nodes) => placeNodes(detached, nodes, null),
     () => { takeOut(); show([detached]); },
     () => takeOut(detached),
     () => detached.replaceChildren(),

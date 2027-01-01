@@ -1,4 +1,4 @@
-import { createContentHolder, createIndexedValueSlot, createRenderValue, getActiveEnvironment } from '@auwla/runtime';
+import { createContentHolder, createIndexedValueSlot, createRenderValue, getActiveEnvironment, rootNodes } from '@auwla/runtime';
 import { enableScrollRestoration } from './plugins';
 import { scrollScopes, type ScrollPolicy } from './scroll-policy';
 
@@ -48,7 +48,7 @@ const range: Parameters<typeof createRenderValue>[0] = {
     }
 
     return {
-      nodes: Array.from(fragment.childNodes),
+      nodes: rootNodes(fragment),
       update(next: readonly unknown[]) {
         scope.policy = next[0] as ScrollPolicy;
         slot.write(next[1]);

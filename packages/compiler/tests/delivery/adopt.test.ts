@@ -789,3 +789,207 @@ it('leaves content between a header and a footer where it is: a component, a bra
   host.querySelector<HTMLElement>('#close')!.click();
   expect(host.querySelector('.site')!.textContent).toBe('topmanyTitle 6endfirstbclast+x');
 });
+
+/** Adopts `App`, and gives the elements that were taken out of the page or moved in it. */
+function adoptWatched(App: unknown): { host: HTMLElement; errors: unknown[]; moved: string[]; same: () => boolean } {
+  const moved: string[] = [];
+  const { removeChild, insertBefore, appendChild } = Node.prototype;
+  const note = (node: Node) => {
+    if (node.nodeType === 1 && node.isConnected) moved.push((node as Element).localName);
+  };
+  let before: Element[] = [];
+  try {
+    const result = adopt(App, (parsed) => {
+      before = [...parsed.querySelectorAll('*')];
+      Node.prototype.removeChild = function (child) { note(child); return removeChild.call(this, child) as never; };
+      Node.prototype.insertBefore = function (child, next) { note(child); return insertBefore.call(this, child, next) as never; };
+      Node.prototype.appendChild = function (child) { note(child); return appendChild.call(this, child) as never; };
+    });
+    return {
+      ...result,
+      moved,
+      same: () => {
+        const after = [...result.host.querySelectorAll('*')];
+        return after.length === before.length && after.every((node, index) => node === before[index]);
+      },
+    };
+  } finally {
+    Object.assign(Node.prototype, { removeChild, insertBefore, appendChild });
+  }
+}
+
+// What these programs show goes through a fragment before it has a place. The server's elements were taken out of the
+// page for that and put back, so a browser counted the text it had shown already as shown once more, later.
+it('leaves the page where it is when its programs build in fragments', async () => {
+  const { App } = await load('fragments-in-place', `
+    import { Group } from '@auwla/data';
+    import { ScrollRestoration } from '@auwla/router';
+    import { Transition } from '@auwla/runtime/transition';
+    function Guard({ open }) {
+      if (open) return <h1>open</h1>;
+      return <h2>closed</h2>;
+    }
+    function Pair({ n }) { return <><b>{n}</b>{n > 2 ? <i>big</i> : <u>small</u>}<s>end</s></>; }
+    function Rows({ rows }) { return rows.map((row) => <li key={row}>{row}</li>); }
+    function Around({ children }) { return <>{children}</>; }
+    export function App() {
+      let n = 1;
+      let open = true;
+      let rows = ['a', 'b'];
+      return <Group pending={<p>wait</p>} error={() => <p>failed</p>}>
+        <ScrollRestoration>
+          <Transition name="page">
+            <Guard open={open} />
+            <Around><Pair n={n} /></Around>
+            <ul><Rows rows={rows} /></ul>
+          </Transition>
+        </ScrollRestoration>
+        <button id="more" onClick={() => { n++; rows = [...rows, 'x' + n]; }}>+</button>
+        <button id="turn" onClick={() => { open = !open; rows = rows.toReversed(); }}>t</button>
+      </Group>;
+    }
+  `);
+  const { host, errors, moved, same } = adoptWatched(App);
+  expect(errors).toEqual([]);
+  expect(moved).toEqual([]);
+  expect(same()).toBe(true);
+  expect(host.textContent).toBe('open1smallendab+t');
+
+  // Every part is live, and goes where it belongs.
+  host.querySelector<HTMLElement>('#more')!.click();
+  host.querySelector<HTMLElement>('#more')!.click();
+  expect(host.textContent).toBe('open3bigendabx2x3+t');
+  host.querySelector<HTMLElement>('#turn')!.click();
+  expect(host.textContent).toBe('closed3bigendx3x2ba+t');
+
+  // Nothing of the take-over is left behind.
+  mounted!.unmount();
+  mounted = undefined;
+  expect(host.childNodes.length).toBe(0);
+});
+
+it('leaves a page with several roots where it is', async () => {
+  const { App } = await load('roots-in-place', `
+    function Title({ text }) { return <h1>{text}</h1>; }
+    export function App() {
+      let n = 1;
+      return <>{n > 1 ? <em>more</em> : null}<Title text={'n' + n} /><p>{n}</p>{n < 3 ? <i>few</i> : <b>many</b>}<button onClick={() => n++}>+</button></>;
+    }
+  `);
+  const { host, errors, moved, same } = adoptWatched(App);
+  expect(errors).toEqual([]);
+  expect(moved).toEqual([]);
+  expect(same()).toBe(true);
+  expect(host.textContent).toBe('n11few+');
+  host.querySelector('button')!.click();
+  host.querySelector('button')!.click();
+  expect(host.textContent).toBe('moren33many+');
+  mounted!.unmount();
+  mounted = undefined;
+  expect(host.childNodes.length).toBe(0);
+});
+
+it('takes away what the server made for content that fails in the browser', async () => {
+  const { App } = await load('fails-in-browser', `
+    import { $fetch, Group } from '@auwla/data';
+    function Inner({ text }) { return <em>{text}</em>; }
+    function Item() {
+      const item = $fetch('/api/item');
+      return <section><b>before</b><Inner text={item.label} /></section>;
+    }
+    export function App() {
+      return <main><h1>top</h1><Group suspend error={() => <p>failed</p>}><Item /></Group><footer>end</footer></main>;
+    }
+  `);
+  const result = await render(serverOf(App), { mode: 'resolve', fetch: answering({ label: 'one' }), markers: true });
+  const host = document.createElement('div');
+  host.id = 'root';
+  host.innerHTML = result.html;
+  document.body.append(host);
+  expect(host.textContent).toBe('topbeforeoneend');
+  // Its data is not in the page, and the browser's own request is refused.
+  const own = globalThis.fetch;
+  globalThis.fetch = (() => Promise.resolve(new Response('no', { status: 500 }))) as unknown as typeof globalThis.fetch;
+  try {
+    setScheduler((run) => run());
+    mounted = mount('root', App as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    globalThis.fetch = own;
+  }
+  expect(host.textContent).toBe('topfailedend');
+});
+
+it('takes away what it had begun of content that throws in the browser', async () => {
+  const { App } = await load('throws-in-browser', `
+    import { $fetch, Group } from '@auwla/data';
+    function Inner({ text }) {
+      if (globalThis.__throwing) throw new Error('no');
+      return <em>{text}</em>;
+    }
+    function Item() {
+      const item = $fetch('/api/item');
+      return <section><b>before</b><Inner text={item.label} /></section>;
+    }
+    export function App() {
+      return <main><h1>top</h1><Group suspend error={() => <p>failed</p>}><Item /></Group><footer>end</footer></main>;
+    }
+  `);
+  const result = await render(serverOf(App), { mode: 'resolve', fetch: answering({ label: 'one' }), markers: true });
+  const host = document.createElement('div');
+  host.id = 'root';
+  host.innerHTML = result.html;
+  document.body.append(host);
+  const script = document.createElement('div');
+  script.innerHTML = result.scriptTag;
+  document.body.append(script.firstElementChild!);
+  expect(host.textContent).toBe('topbeforeoneend');
+  (globalThis as Record<string, unknown>).__throwing = true;
+  try {
+    setScheduler((run) => run());
+    mounted = mount('root', App as never);
+  } finally {
+    delete (globalThis as Record<string, unknown>).__throwing;
+  }
+  expect(host.textContent).toBe('topfailedend');
+});
+
+/** A `fetch` that answers every request with `value`. */
+function answering(value: unknown): typeof globalThis.fetch {
+  return (() => Promise.resolve(new Response(JSON.stringify(value), {
+    headers: { 'content-type': 'application/json' },
+  }))) as unknown as typeof globalThis.fetch;
+}
+
+it('takes content off the page that waits in the browser, and shows it when it is ready', async () => {
+  const { App } = await load('waits-in-browser', `
+    import { $fetch, Group } from '@auwla/data';
+    function Item() {
+      const item = $fetch('/api/item');
+      return <section><i>of </i><b>{item.label}</b></section>;
+    }
+    export function App() {
+      return <main><h1>top</h1><Group suspend pending={<p>wait</p>}><Item /></Group><footer>end</footer></main>;
+    }
+  `);
+  const answer = answering({ label: 'one' });
+  const result = await render(serverOf(App), { mode: 'resolve', fetch: answer, markers: true });
+  // Its data is not in the page, so the browser asks for it again.
+  const host = document.createElement('div');
+  host.id = 'root';
+  host.innerHTML = result.html;
+  document.body.append(host);
+  expect(host.textContent).toBe('topof oneend');
+  const own = globalThis.fetch;
+  globalThis.fetch = answer;
+  try {
+    setScheduler((run) => run());
+    mounted = mount('root', App as never);
+    expect(host.textContent).toBe('topwaitend');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(host.textContent).toBe('topof oneend');
+    expect(host.querySelectorAll('section').length).toBe(1);
+  } finally {
+    globalThis.fetch = own;
+  }
+});

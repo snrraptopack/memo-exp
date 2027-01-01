@@ -5,9 +5,13 @@
 import { afterEach, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import {
-  createApplicationRuntime, has, registerEntity, runWithApplicationRuntime,
+  createApplicationRuntime, has, registerEntity, runWithApplicationRuntime, runWithRenderEnvironment,
   setScheduler, unregisterSubtree, type ApplicationRuntime,
 } from '../src/kernel';
+import { adoptRoot } from '../src/adoption';
+import type { DocumentLike } from '../src/environment';
+import { cloneTemplate, createTemplateCache } from '../src/markup';
+import { placeNodes } from '../src/place-nodes';
 import { cleanup } from '../src/cleanup';
 import { createCompiledValue, defineComponent, type PropsCell } from '../src/components';
 import { createValueSlot } from '../src/render-value';
@@ -76,6 +80,34 @@ function parent(child: Function, title = 'parent') {
   }
   return { Parent, state };
 }
+
+// The records were made by taking the fragment's nodes, and its caller then found none: the page lost them.
+it('leaves the nodes of a component with several roots to its caller while a server\'s page is taken over', () => application(() => {
+  const around = createTemplateCache([['main', 0, null]]);
+  const roots = createTemplateCache([['h1', 0, 'Home'], ['a', 0, 'Drafts']]);
+  const Home = (id: string, parentId: string | null) => {
+    registerEntity({ id, parent: parentId, render() {} });
+    return cloneTemplate(roots);
+  };
+  defineComponent(Home, freshKey('Home'));
+
+  const host = document.createElement('div');
+  host.innerHTML = '<!--aw:r:App--><!--[0--><main><!--[1v.0--><h1>Home</h1><!--[1v.1--><a>Drafts</a></main><!--/aw-->';
+  const made = [...host.querySelectorAll('*')];
+  runWithRenderEnvironment({ document: document as unknown as DocumentLike }, () => {
+    adoptRoot(host.firstChild!, host.lastChild!, () => {
+      const main = cloneTemplate(around) as Element;
+      const entity = { id: 'app', parent: null, render() {} };
+      registerEntity(entity);
+      createValueSlot(main.firstChild as Comment, { id: 'app', entity, batch: null }).write(createCompiledValue(Home, {}));
+      placeNodes(host, [main], null);
+    }, undefined, true);
+  });
+
+  expect(host.textContent).toBe('HomeDrafts');
+  expect([...host.querySelectorAll('*')].every((node, index) => node === made[index])).toBe(true);
+  expect(componentAt(made[2]!)?.nodes.map((node) => made.indexOf(node as Element))).toEqual([1, 2]);
+}));
 
 it('mounts each live instance of a component defined again, keeping its props and its parent', () => application(() => {
   const key = freshKey('Label');

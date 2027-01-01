@@ -24,6 +24,8 @@ import {
   setServerLeftovers,
   type ServerLeftovers,
 } from './adoption-bridge';
+import { createInPlace } from './in-place';
+import { setInPlace } from './place-nodes';
 import type { TemplateNode } from './markup';
 import type { CreationScope } from './creation-scope';
 import { HydrationMismatchError } from './hydration-error';
@@ -47,6 +49,10 @@ export interface Creations {
   readonly pooled?: ReadonlySet<Node>;
   /** Browser (in-place adoption): save scroll/media state before detaching a pooled subtree. */
   beforeDetach?(node: Node): void;
+  /** Browser (in-place adoption): a server's node is the root of what the program builds now (`in-place.ts`). */
+  claim?(node: Node): void;
+  /** Browser (in-place adoption): a fragment that stands for a template's roots, which stay in the page (`in-place.ts`). */
+  standFor?(nodes: readonly Node[]): Node | null;
   /** Set once a template is cloned: compiler output, whose HTML carries the numbers. */
   cloned: boolean;
 }
@@ -208,7 +214,10 @@ function fitAdoptedRoot(
   namespace: 'html' | 'svg',
 ): node is Node {
   if (node === undefined) return false;
-  if (fitTemplate(node, root, namespace, creations, at)) return true;
+  if (fitTemplate(node, root, namespace, creations, at)) {
+    creations.claim?.(node);
+    return true;
+  }
   if (creations.pooled !== undefined && node.parentNode !== null) {
     node.parentNode.removeChild(node);
   }
@@ -242,6 +251,14 @@ export function adoptTemplate(
     const node = takeTemplateNode(creations, at, root);
     if (!fitAdoptedRoot(creations, node, at, root, namespace)) return null;
     nodes.push(node);
+  }
+  const standing = creations.standFor?.(nodes) ?? null;
+  if (standing !== null) {
+    // Compiled code walks the roots from the fragment's first child, right after this.
+    Object.defineProperty(standing, 'firstChild', { value: nodes[0], configurable: true });
+    linked.push(standing);
+    for (let index = 1; index < nodes.length; index++) linkTo(nodes[index - 1]!, nodes[index]!);
+    return standing;
   }
   const fragment = nodes[0]!.ownerDocument!.createDocumentFragment();
   for (let index = 0; index < nodes.length; index++) {
@@ -324,7 +341,7 @@ function skipPooledNodes(
   return child;
 }
 
-/** Anchors whose `nextSibling` is the template's for now (`linkTo`). */
+/** Anchors whose `nextSibling` is the template's for now (`linkTo`), and fragments that stand for its roots. */
 const linked: Node[] = [];
 
 /**
@@ -338,7 +355,10 @@ function linkTo(previous: Node | null, next: Node): void {
 }
 
 function unlink(): void {
-  for (const node of linked) delete (node as { nextSibling?: unknown }).nextSibling;
+  for (const node of linked as { nextSibling?: unknown; firstChild?: unknown }[]) {
+    delete node.nextSibling;
+    delete node.firstChild;
+  }
   linked.length = 0;
 }
 
@@ -867,6 +887,7 @@ export function adoptRoot<T>(
   /** The first server node a creation took and could not use. */
   let misfit: [string, Node] | null = null;
   const numbers = numbering();
+  const staying = pooled === undefined ? null : createInPlace(pooled, unlink, beforeDetach!);
   const creations: Creations = {
     within: numbers.within,
     next() {
@@ -884,6 +905,8 @@ export function adoptRoot<T>(
     cloned: false,
     pooled,
     beforeDetach,
+    claim: staying?.claim,
+    standFor: staying?.standFor,
     take(id) {
       if (!adopting) return undefined;
       const node = pool.get(id);
@@ -898,17 +921,22 @@ export function adoptRoot<T>(
     },
   };
   let rendered: T;
+  let whole = false;
   let mismatch: HydrationMismatchError | null = null;
   const leftovers: ServerLeftovers = { attributes: new Map(), content: new Map() };
   const previousLeftovers = setServerLeftovers(leftovers);
+  const previousInPlace = setInPlace(staying);
   try {
     rendered = runWithRenderEnvironment(
       { document: numberedDocument(getActiveEnvironment().document, creations), creations },
       render,
     );
+    whole = true;
     mismatch = adoptionMismatch(misfit, pool);
   } finally {
     unlink();
+    staying?.finish(whole);
+    setInPlace(previousInPlace);
     // What the program did not write again is the server's alone.
     for (const [element, attrs] of leftovers.attributes) {
       for (const attr of attrs) element.removeAttribute(attr);

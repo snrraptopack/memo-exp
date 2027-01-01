@@ -6,6 +6,7 @@
  * the same component and key again sends the new props through that cell. A
  * string tag (`<Tag>` holding `'h1'`) is a host element set generically.
  */
+import { rootNodes } from './jsx-dom';
 import { getExtensionStore, unregisterSubtree } from './kernel';
 import { mutationTime, noteReader } from './mutation-clock';
 import { aliasRoot, registerRootFactory, rootFactoryStore } from './mount-core';
@@ -306,12 +307,8 @@ function nodesOf(output: unknown): Node[] {
   if (output === null || output === undefined) {
     return [];
   }
-  const node = output as Node;
   // A fragment empties when inserted; keep its children.
-  if (node.nodeType === 11) {
-    return Array.from(node.childNodes);
-  }
-  return [node];
+  return rootNodes(output as Node);
 }
 
 // The fourth capture tells the receiver whether props identity is hidden.

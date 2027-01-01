@@ -6,6 +6,7 @@
  * children once the slot has written. On a server it is a view of that text holding the slot as a
  * region (`viewContent`), which takes the fragment's and the text's numbers in the same order.
  */
+import { rootNodes } from './jsx-dom';
 import { getActiveEnvironment } from './kernel';
 import { createValueSlot, type RenderOwner, type ValueSlot } from './render-value';
 import { rendersViews } from './view';
@@ -28,5 +29,5 @@ export function createContentHolder(owner: RenderOwner): ContentHolder {
   const fragment = document.createDocumentFragment();
   const anchor = document.createTextNode('');
   fragment.appendChild(anchor);
-  return [createValueSlot(anchor, owner), () => Array.from(fragment.childNodes)];
+  return [createValueSlot(anchor, owner), () => rootNodes(fragment)];
 }

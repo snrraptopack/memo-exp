@@ -4,6 +4,7 @@ import {
   runInApplicationRuntime, unregisterSubtree,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
+import { inPlace, placeNodes } from './place-nodes';
 import type { HydrationMismatchError } from './hydration-error';
 
 /** Authored zero-argument component reference accepted by the browser entry. */
@@ -167,8 +168,8 @@ export function createApplication(host: Element, definition: RootFactoryDefiniti
   try { root = definition.create({ mode: 'create', host }); }
   catch (error) { unregisterSubtree(definition.id); throw error; }
   const nodes = rootNodes(root);
-  if (root.parentNode !== host) {
-    try { host.appendChild(root); }
+  if (inPlace !== null || root.parentNode !== host) {
+    try { placeNodes(host, nodes, null); }
     catch (error) { unregisterSubtree(definition.id); removeNodes(nodes); throw error; }
   }
   return createMountedApplication(host, definition, nodes);

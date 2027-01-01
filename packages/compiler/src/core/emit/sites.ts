@@ -405,7 +405,7 @@ export function emitSites(
           ...(computation !== null ? [statement('$$computation.begin();', { computation })] : []),
           statement('$$leaf = $$call;', { leaf: leafVar, call: mountCall }),
           ...(computation !== null ? [statement('$$computation.end();', { computation })] : []),
-          statement('$$node.replaceWith($$leaf.node);', { node, leaf: leafVar }),
+          statement('$$runtime.placeLeaf($$node, $$leaf.node);', { runtime, node, leaf: leafVar }),
         ];
         if (!updates) {
           pushInitOnly(...leafMountBody);
@@ -450,7 +450,7 @@ export function emitSites(
         mount.push(statement('$$computation.end();', { computation }));
       }
       if (hole === null) {
-        mount.push(statement('$$node.replaceWith($$leaf.node);', { node, leaf: leafVar }));
+        mount.push(statement('$$runtime.placeLeaf($$node, $$leaf.node);', { runtime, node, leaf: leafVar }));
       } else {
         mount.push(statement('$$runtime.viewLeaf($$view, $$k, $$leaf.node);', {
           runtime, view: hole.view, k: numberLiteral(hole.k), leaf: leafVar,

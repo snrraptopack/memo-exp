@@ -18,12 +18,11 @@
  * its parent clears in one call.
  */
 import { createComputation, publishVersion, runningReadsChanged, trackRead } from './computation';
-import { getActiveEnvironment } from './kernel';
 import { buildInScope, reserveCreationScope, type CreationScope } from './creation-scope';
 import { iteratedItems, readListLength } from './list-values';
 import { identityOf, ListPass, type Identity, type ListRow } from './list-index';
 import { placeRows } from './list-order';
-import { placeNodes } from './place-nodes';
+import { inPlace, placeNodes } from './place-nodes';
 import { openListWindow, type RowGap } from './list-window';
 import {
   beginDeferredRemoval, disposeBeforeRemoving, flushDeferredRemovals, leaveInUse,
@@ -1189,8 +1188,8 @@ export function createRowList(
   /** A run of new or moved rows goes in as one fragment, as the old list did. */
   function insertRows(next: readonly Row[], start: number, end: number, before: Node): void {
     const parent = anchor!.parentNode!;
-    // A server made these rows, and they are in the page already.
-    if (before === anchor && next[start]!.entry.node.parentNode === parent && getActiveEnvironment().creations?.pooled !== undefined) {
+    // A server may have made these rows, and they are in the page already.
+    if (inPlace !== null) {
       placeNodes(parent, next.slice(start, end + 1).map((row) => row.entry.node), before);
       return;
     }

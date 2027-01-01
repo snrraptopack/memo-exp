@@ -343,7 +343,7 @@ export class ViewLeaf {
   constructor(readonly node: ServerView) {}
 }
 
-/** Place a compiled leaf component's server view directly into hole `k`, matching `_text.replaceWith(_leaf.node)`. */
+/** Place a compiled leaf component's server view directly into hole `k`, matching a browser's `placeLeaf`. */
 export function viewLeaf(view: ServerView, k: number, node: unknown): void {
   view.v[k] = new ViewLeaf(node as ServerView);
 }

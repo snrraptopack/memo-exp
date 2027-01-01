@@ -1,37 +1,45 @@
-/** Puts what was just made in the page, or leaves it there when a server had already put it in its place. */
-import { getActiveEnvironment } from './kernel';
+/** Puts what was just made in its place, or leaves it there when a server had already put it in the page. */
 
-/** Whether `nodes` follow each other in the page, from `from` to `to`. */
-function followEachOther(nodes: readonly Node[], from: number, to: number): boolean {
-  for (let index = from; index < to; index++) {
-    if (nodes[index]!.nextSibling !== nodes[index + 1]!) return false;
-  }
-  return true;
+/** What a server's page needs while the program takes it over (`in-place.ts`). */
+export interface InPlace {
+  /** `nodes` with each fragment replaced by what it holds or stands for. */
+  expand(nodes: readonly Node[]): readonly Node[];
+  /** What a fragment holds or stands for, for who only looks: it stands for them still. */
+  look(fragment: Node): Node[];
+  /** Brings the anchors to nodes that are in the page already. False when the nodes must be put in place. */
+  place(parent: Node, nodes: readonly Node[], before: Node | null): boolean;
+  /** Hears of a node that is taken out of its place. */
+  beforeLeaving(node: Node): void;
 }
 
-/**
- * Inserts `nodes` before the anchor `before`. While a server's page is taken over they may be there already:
- * right before it, or after it and the anchors beside it, where `adoption.ts` leaves them. Then they stay, since a
- * node that leaves the page is laid out and painted again, and the anchors move past them instead.
- */
-export function placeNodes(parent: Node, nodes: readonly Node[], before: Node): void {
-  const first = nodes[0];
-  if (first === undefined) return;
-  if (first.parentNode === parent && followEachOther(nodes, 0, nodes.length - 1)) {
-    const last = nodes[nodes.length - 1]!;
-    if (last.nextSibling === before) return;
-    const anchors: Node[] = [];
-    let node: Node | null = before;
-    for (; node !== null && node !== first && node.nodeType !== 1; node = node.nextSibling) anchors.push(node);
-    if (node === first) {
-      const after = last.nextSibling;
-      for (const anchor of anchors) parent.insertBefore(anchor, after);
-      return;
-    }
+/** Null unless a server's page is being taken over. */
+export let inPlace: InPlace | null = null;
+
+export function setInPlace(next: InPlace | null): InPlace | null {
+  const previous = inPlace;
+  inPlace = next;
+  return previous;
+}
+
+/** Puts a compiled leaf component's `node` in place of its `anchor` (`compiler/src/core/emit/sites.ts`). */
+export function placeLeaf(anchor: ChildNode, node: Node): void {
+  if (inPlace === null) {
+    anchor.replaceWith(node);
+    return;
+  }
+  placeNodes(anchor.parentNode!, [node], anchor);
+  anchor.remove();
+}
+
+/** Inserts `nodes` before the anchor `before`, or at the end of `parent`. */
+export function placeNodes(parent: Node, nodes: readonly Node[], before: Node | null): void {
+  if (inPlace !== null) {
+    nodes = inPlace.expand(nodes);
+    if (nodes.length === 0 || inPlace.place(parent, nodes, before)) return;
   }
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index]!;
-    if (node.parentNode !== null) getActiveEnvironment().creations?.beforeDetach?.(node);
+    if (inPlace !== null && node.parentNode !== null) inPlace.beforeLeaving(node);
     parent.insertBefore(node, before);
   }
 }

@@ -145,6 +145,7 @@ export {
 } from './setters';
 
 export { rootNodes } from './jsx-dom';
+export { placeLeaf } from './place-nodes';
 export { instanceId } from './instance-id';
 export { HydrationMismatchError } from './hydration-error';
 export { entryRoot, mount, mountOnce } from './mount';

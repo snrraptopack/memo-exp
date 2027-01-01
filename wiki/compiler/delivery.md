@@ -14,7 +14,8 @@ over: its nodes stay.
 | `html-shape.ts` | Whether an HTML parser would make the same tree of the text |
 | `core/parse/module-function.ts` | A module as the body of a function, to run it at once |
 | `runtime/src/adoption.ts` | Lets the first render take the nodes that are there |
-| `runtime/src/place-nodes.ts` | Puts nodes in the page, and leaves those that are in their place |
+| `runtime/src/place-nodes.ts` | Puts nodes in the page |
+| `runtime/src/in-place.ts` | Leaves a server's nodes where they are while the program takes them |
 | `packages/server/src/creation-numbers.ts` | Writes the numbers in the HTML |
 | `packages/server/src/stream-regions.ts` | Which parts of a page to send again as its data arrives |
 | `packages/server/src/submit-guard.ts` | Forms that wait for their script |
@@ -56,7 +57,16 @@ The browser's program makes its nodes in the same order as the server's did. So 
 
 Compiled code walks a template by `firstChild` and `nextSibling`, and content of another number may stand between two of its
 nodes. Until the next node is made, `nextSibling` of a template node passes over such content (`linkTo`, `adoption.ts`).
-What puts nodes in the page (`place-nodes.ts`) leaves those that are already in their place.
+
+**Nodes stay in the page** (`in-place.ts`). What puts nodes in the page (`placeNodes`) leaves those that are already in
+their place, and brings the new anchors to them. Many programs show content in a fragment first, and their caller puts the
+fragment in the page. A server's content doesn't go into it: what the fragment holds comes to the content, and from then on
+the fragment stands for that stretch of the page, which two comments mark. Who asks for its nodes (`rootNodes`) gets that
+stretch, and the comments go; who only looks at them, as hot replacement does, asks `look`. A node that left and came back would be laid out and painted again, and a browser would count
+text that showed long ago as shown only now.
+
+At the end, a stretch nobody asked for leaves the page, as content does that waits for a request the browser makes again. So
+does what a program took and never placed, as when a component throws half way and `error` shows instead.
 
 What an `innerHTML` property wrote is compared as HTML and stays when it is the same (`setInnerHtml`,
 `runtime/src/adoption-bridge.ts`), so an article is not parsed twice. Content that no property asks for goes at the end.
@@ -66,9 +76,9 @@ dropped. There is no other way back. `onHydrateError` hears of it once: `'region
 there are no numbers and everything is made new.
 
 **Nothing the person did is lost.** What they typed, ticked or chose before the program ran is put back and reported as
-`input` or `change`, so that handlers hear it. Focus, scrolling, playing media and running CSS animations are put back too. The
-nodes leave the page for a moment within one task, and the browser paints nothing meanwhile. An iframe inside such a part
-loads again; no script can prevent that.
+`input` or `change`, so that handlers hear it. Focus, scrolling, playing media and running CSS animations are put back where
+a node had to leave the page for a moment, which happens within one task, so the browser paints nothing meanwhile. An iframe
+in such a part loads again; no script can prevent that.
 
 **A form whose handler is not there yet** is sent with `method="dialog"`, with which a submit does nothing. It gets its own
 method back with its handler. A form with an `action` works by itself and is left alone.

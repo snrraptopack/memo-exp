@@ -4,6 +4,7 @@ import { createApplicationRuntime, getActiveEnvironment, runWithApplicationRunti
 import { cloneTemplate, createTemplateCache, type TemplateNode } from '../src/markup';
 import type { DocumentLike } from '../src/environment';
 import { adoptRoot, numberedDocument, serverCreations } from '../src/adoption';
+import { placeNodes } from '../src/place-nodes';
 import { setAttributeValue } from '../src/setters';
 import { patchDomProps } from '../src/dom-props';
 
@@ -276,8 +277,10 @@ it('in-place adoption keeps matching root and trailing list rows connected witho
         // Dynamic text slots kept their server text untouched (not wiped to "").
         expect((row0.firstChild!.firstChild as Text).data).toBe('One');
         expect((row1.firstChild!.firstChild as Text).data).toBe('Two');
-        // Moving only the anchor places both rows before it without detaching them.
-        adoptedMain.insertBefore(anchor, row1.nextSibling);
+        // Only the anchor moves: both rows are in their place already.
+        placeNodes(adoptedMain, [row0, row1], anchor);
+        expect(row1.nextSibling).toBe(anchor);
+        placeNodes(host, [adoptedSite], null);
       }, undefined, true);
     });
 

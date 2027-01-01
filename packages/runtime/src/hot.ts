@@ -15,6 +15,7 @@ import {
   type EntityId,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
+import { inPlace } from './place-nodes';
 import { forgetStates, listenWrites, notesOf, updateHostSiteNotes, type SiteNote } from './site-notes';
 import { installComponentHooks, type ComponentMount } from './components';
 import { mountStore } from './mount-core';
@@ -265,8 +266,14 @@ const definitionKeys = new WeakMap<Function, string>();
 const redefinedKeys = new Set<string>();
 const componentsById = new Map<EntityId, ComponentRecord>();
 
+/** The root nodes of what a component gave. They are its caller's to place: here they are only looked at. */
 function outputNodes(output: unknown): Node[] {
-  return output === null || output === undefined ? [] : rootNodes(output as Node);
+  return output === null || output === undefined ? [] : lookAtNodes(output as Node);
+}
+
+function lookAtNodes(root: Node): Node[] {
+  if (root.nodeType !== 11 /* DOCUMENT_FRAGMENT */) return [root];
+  return inPlace === null ? Array.from(root.childNodes) : inPlace.look(root);
 }
 
 /** @internal Tests: every instance this module holds a record of, and so the nodes of. */
