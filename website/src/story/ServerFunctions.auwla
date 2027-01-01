@@ -48,10 +48,15 @@ export function ServerFunctions({ samples, here }: { samples: HomeSamples; here:
     }
   }
 
+  // A first search to look at, once. From then on the field is the reader's, and may be empty.
+  let started = false;
   $effect(() => {
-    if (here && typed === '' && words === '') {
-      typed = 'live';
-      search('live');
+    if (here && !started) {
+      started = true;
+      if (typed === '') {
+        typed = 'live';
+        search('live');
+      }
     }
   });
 
