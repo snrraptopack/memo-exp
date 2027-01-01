@@ -36,7 +36,8 @@ With a server there are two programs, the browser's and the server's: an *applic
 | `report.ts`, `setup-errors.ts`, `diagnose.ts`, `editor.ts` | The build report; mistakes in setting up; errors for an editor; "open in editor" |
 | `bun.ts`, `cli.ts` | The Bun plugin and the compiler's command line |
 | `start.ts`, `deploy.ts`, `cloudflare.ts`, `vercel.ts` | Running and deploying a build |
-| `features/hot/` | Hot replacement |
+| `features/hot/index.ts`, `boundary.ts`, `emit.ts`, `kept-state.ts` | Hot replacement: which modules accept an edit, what is emitted for it, what state stays |
+| `project/index.ts` | What the package exports of the project |
 
 ## Updates
 
