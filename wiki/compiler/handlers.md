@@ -24,6 +24,8 @@ Finds every place that changes state and makes the UI update after it.
 | `compiled-calls.test.ts` | Which calls use `observeCompiled`, a plain call or a snapshot; listener and ref parameters; known methods with inline callbacks; host constructors |
 | `foreign-values.ts` | Whether code may run foreign code, or a name may hold what it made: packages, code from text, unknown globals, nested values (below, "State foreign code keeps") |
 | `host-globals.ts` | The globals a browser or an engine defines, and the framework's own; any other is foreign |
+| `host-globals.test.ts` | That list against what TypeScript's libraries declare |
+| `given-data.dom.test.ts` | A JSON file's data and a package's, handed to the program's own functions: what shows, and how often it is compared |
 | `foreign-crossings.ts` | Each place a value crosses between the program and foreign code, wrapped so the runtime registers the value itself (below, "State foreign code keeps") |
 | `packages/runtime/tests/foreign-code.test.ts` | The registry of data foreign code can touch: reported when it changed and not otherwise, kept children, two runtimes, promises, late globals, a proxy trap during a check, a stretch that throws |
 | `tests/generator/foreign.test.ts` | Random programs with a foreign library against the reference |
@@ -220,8 +222,8 @@ them to through its own observation. A call of such a function therefore takes n
 after, and only if it moved asks `mutatedSince` of each read. When every read it would notify
 is an alias (the no-op notifier) it is a plain call. A callee qualifies when `ownFunctionOf`
 resolves it, it lives in a module compiled for the browser, it is not `async`, a generator or a
-function returning JSX, does not read `arguments` or call `eval`, and the call is given no
-package value. Before, a plain function's parameter was left to its caller, which snapshotted
+function returning JSX, and does not read `arguments` or call `eval`. A package's value among what
+it is given is passed as the third argument of `observeCompiled`. Before, a plain function's parameter was left to its caller, which snapshotted
 everything the call reached; in the application benchmark that was the whole state, three
 times per interaction. Plain functions' alias plans also get the known-method lowering
 (`optimize/methods.ts`, `loweredOutsideOwners`), so `p.items.filter(f)` stays a plain call. A
@@ -931,8 +933,20 @@ go.
 - **Hidden reads**: as above, "State a package keeps".
 
 None of this applies to a program with no foreign code in any module the page runs
-(`inForeignProgram`; server-only modules do not count), nor to a server build. A call given a foreign value stays a general
-observation: never self-reporting (`compiled-calls.ts`) nor a proven helper (`optimize/helpers.ts`).
+(`inForeignProgram`; server-only modules do not count), nor to a server build. A call of a compiled function that is given a
+foreign value is self-reporting as any other, and tells the runtime of the value (below, "A film at 8 frames a second").
+
+**What is no foreign code**, though nobody compiled it or it looks unknown:
+
+- **A JSON file** (`isDataFile`, `core/resolve/exports.ts`), the program's or a package's. It holds data and can run nothing.
+  The module that imports it follows it as a constant of its own (`importsData`, `features/state/shared-plan.ts`), so an edit
+  of it shows, also one made in another module.
+- **Every global of the platform** (`host-globals.ts`). The list is compared with TypeScript's libraries by
+  `host-globals.test.ts`. A name that is missing makes no page wrong, only slow.
+- **The language's own functions** (`Math.min`, `Object.keys`), also where the program hands out `window`. Only a write of the
+  program's own (`Math.min = …`) puts something else there.
+- **`document` and the global object where a name for them is only read from** (`const page = document`, `onlyReadFrom`), and
+  whatever the framework's own packages do with them (`frameworkModules`): they hand them to no foreign code.
 
 What is out of reach: foreign code that changes data on its own schedule while no app code runs (a
 library's own timer). It shows at the next boundary or, where packages hold more than 32 objects,
@@ -981,6 +995,24 @@ program with no foreign code at all; and the steps that build a derived value (`
 
 Tests: `foreign-code.test.ts` ("many calls in one stretch of the app compare once, at its end", and the ones after it),
 `mutations.test.ts`, and every case with a library in it, against the reference.
+
+### A film at 8 frames a second
+
+The website's homepage draws a film from a JSON file of some 3,000 objects, anew at each frame. Written by hand it needed
+0.5 ms of JavaScript a frame. Compiled, it needed 130 ms (2027-01-01). Four rules were wrong, and none of them had to do with
+films:
+
+| What the compiler or the runtime did | Now |
+| --- | --- |
+| A call of the program's own function was compared before and after with all that it was handed, once a part of that came from foreign code. `lastAt(track, time)`, a look at a dozen entries, read thousands of objects, ten times a frame. | The function reports its own edits. Only a getter of the value could go unseen, so the run is noted, and the stretch's end compares once (`noteGiven`). |
+| A JSON file counted as foreign code. | It is data of the program's own. |
+| A callback that a render runs (`rows.map((row) => …)`) began a stretch and had no end, as if it had thrown. So after each update of such a view all that foreign code can touch was compared. | Only code outside a render and an effect begins one (`enterListener`). |
+| `event.target instanceof Element` in one module, or a `document` handed on by the devtools, made every `document.createElement(…)` of the program a run of foreign code. | See "What is no foreign code" above. |
+
+The third one reaches the furthest: every program with a package and such a view paid it at each update.
+
+Tests: `given-data.dom.test.ts`, `host-globals.test.ts`, `foreign-values.test.ts`, and `foreign-code.test.ts` ("a callback that a
+render runs costs no more afterwards than a boundary without foreign code").
 
 ### Large library objects
 

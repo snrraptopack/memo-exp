@@ -4,6 +4,7 @@ import { is } from 'yuku/utils';
 import { isReactive, type BindingNode, type SemanticGraph } from '../../core/graph';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { importedDefinition, isParameter, namespaceModule, openNamespaces, runnerOf } from '../../core/resolve';
+import { importsData } from '../../core/resolve/exports';
 import { lifecycleKind } from '../../core/resolve/ambient';
 import type { SharedReadPlan } from '../../core/plan/model';
 import { storageOwner } from '../../core/plan/storage';
@@ -105,7 +106,7 @@ export function planSharedReads(
       // A function with data on it, edited after it was set up (`run.calls++` in a handler).
       const editedFunction = is.FunctionDeclaration(parent)
         && (owned || binding.writes.some(({ site }) => site.runner !== binding.owner.runner));
-      if (declarator === null && !is.Class(parent) && !laterParameter && !editedFunction) continue;
+      if (declarator === null && !is.Class(parent) && !laterParameter && !editedFunction && !importsData(binding.binding)) continue;
       if (owner !== null && !is.BlockStatement(owner) && !binding.binding.references.some((reference) => runnerOf(entry.module, reference.node) !== owner)) continue;
       // The same for a block in an ordinary function (`if (…) { const t = data[1]; … }`
       // in a handler): read only by the run that declared it, it is plain

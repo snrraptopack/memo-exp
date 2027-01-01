@@ -130,7 +130,8 @@ primitive joins no mutation roots and writes its text directly
 (`optimize.md`, "Primitive values").
 
 `features/state/shared-plan.ts` plans module bindings and top-level captured
-bindings of factory invocations. `shared-dom.ts` retains native storage and emits
+bindings of factory invocations. An import of a JSON file is one of these in each module that reads
+it, since no compiled module defines its data (`importsData`). `shared-dom.ts` retains native storage and emits
 version readers, owner scopes and shared write commits; `core/emit/shared.ts`
 composes these with memo/takeover and handler emission. Module readers are live
 exports imported directly from the defining compiled module, including through

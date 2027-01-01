@@ -7,6 +7,7 @@
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
 import { aroundHanded, calledOptional, calleeOf, callHanded, constructedProxy, constructHanded, handedArguments, methodOf, mutatedSince, mutationTarget, mutationTime, touchedByForeign, watchForeign, watchMutationRoots, watchShown } from '../src/mutation';
+import { createBuildScope } from '../src/build-scope';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];
@@ -596,6 +597,26 @@ it('a change foreign code makes on its own schedule still shows, soon after the 
   runWithApplicationRuntime(runtime, () => boundary(() => {}));
   for (let turn = 0; turn < 40 && row.notices === before; turn++) await settled(50);
   expect(row.notices).toBeGreaterThan(before);
+});
+
+it('a callback that a render runs costs no more afterwards than a boundary without foreign code', async () => {
+  const { objects, reads } = countedObjects(1000);
+  application(() => boundary(() => handOver(objects)));
+  await settled(1500); // the later slices of the tests above and of this hand-over
+  const runtime = newRuntime();
+  const before = runWithApplicationRuntime(runtime, () => {
+    boundary(() => {});
+    const now = reads();
+    const scope = createBuildScope();
+    const frame = scope.enter();
+    // `rows.map((row) => …)` in a view. It looked like a stretch that threw, after which everything is compared.
+    boundary(() => {});
+    scope.leave(frame);
+    return now;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(reads() - before).toBeLessThanOrEqual(64);
 });
 
 it('the later comparison is spread out: no turn reads more than a small part', async () => {

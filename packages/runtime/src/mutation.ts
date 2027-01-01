@@ -839,6 +839,8 @@ class CompiledCall {
     values = reads.map((read) => read()),
     /** Whether the call was handed anything it could edit (`holdsNoData`). */
     private readonly mayEdit = true,
+    /** What the call was handed that foreign code made (`noteGiven`). */
+    private readonly given?: readonly unknown[],
   ) {
     this.values = values;
     this.since = mutationTime();
@@ -891,6 +893,7 @@ class CompiledCall {
     if (!final) {
       this.since = clock;
     }
+    if (this.given !== undefined) noteGiven(this.given);
   }
 
   /** Whether something `value` reaches was edited since the call began. */
@@ -912,12 +915,33 @@ function closeAbove(stack: CompiledCall[], depth: number): void {
 /**
  * Observe the call of a compiled function: `observeCompiled(reads, notify).finish(call)`.
  * `reads[i]` gives a value the call receives and `notify[i]` tells that value's readers.
+ * `given`: what the call receives that foreign code made.
  */
 export function observeCompiled(
   reads: readonly (() => unknown)[],
   notify: readonly (() => void)[],
+  given?: readonly unknown[],
 ): { finish<T>(result: T): T } {
-  return opened(new CompiledCall(reads, notify, mutationStore()));
+  return opened(new CompiledCall(reads, notify, mutationStore(), undefined, true, given));
+}
+
+/**
+ * A compiled function was given what foreign code made. It reports the edits it makes and the calls it makes, but reading a
+ * field of such a value may have run a getter, which nothing in its code shows. So its run is noted, as a call's is
+ * (`called`), and the stretch's end compares once, whatever the number of these calls. Until 2027-01-01 each of them
+ * compared all that the value reaches, before and after: looking up one entry of a large object, ten times a frame, took
+ * 130 ms of each frame.
+ */
+function noteGiven(given: readonly unknown[]): void {
+  if (tracking()) {
+    // A view that hands a package's value to a helper would wake itself (`noteShownChange`). What changed of the value is
+    // compared as the effect ends.
+    given.forEach(noteCrossed);
+    return;
+  }
+  noteForeignRun();
+  shownMayDiffer = true;
+  askForCheck();
 }
 
 /** Put a call on the stack of those still running. */

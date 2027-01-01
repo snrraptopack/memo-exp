@@ -29,12 +29,16 @@ export function closePages(): void {
 
 /**
  * The page of an app with one entry, `./App.tsx`, so the compiler knows every call of what the other modules export. Its
- * output goes to `tests/out/<folder>/`: each test file has its own.
+ * output goes to `tests/out/<folder>/`: each test file has its own. `uncompiled`: files the compiler is not given, such as
+ * JSON or a package's code, written beside it as they are.
  */
-export async function openPage(folder: string, modules: Record<string, string>): Promise<HTMLElement> {
+export async function openPage(
+  folder: string, modules: Record<string, string>, uncompiled: Record<string, string> = {},
+): Promise<HTMLElement> {
   const id = `${folder}-${sequence++}`;
   const directory = join(import.meta.dirname, '../out', folder, id);
   mkdirSync(directory, { recursive: true });
+  for (const [path, text] of Object.entries(uncompiled)) writeFileSync(join(directory, path), text);
 
   const output = compileModules(modules, { runtimePath: '@auwla/runtime/testing', entries: ['./App.tsx'] });
   const file = (path: string) => path.replace(/\.tsx?$/, '.js');

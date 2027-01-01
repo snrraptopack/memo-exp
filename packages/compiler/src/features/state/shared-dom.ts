@@ -663,5 +663,9 @@ function declaredIdentifiers(declaration: Node) {
   if (is.ClassDeclaration(declaration) && declaration.id !== null) {
     return [declaration.id];
   }
+  // What a JSON file holds (`shared-plan.ts`, `importsData`).
+  if (is.ImportDeclaration(declaration)) {
+    return declaration.specifiers.map((specifier) => specifier.local);
+  }
   return [];
 }

@@ -111,8 +111,10 @@ onEntityRender((entity) => {
 function enterListener(): void {
   scheduleRecovery();
   // App code runs: if it throws before `leaveListener`, the recovery microtask still checks
-  // what foreign code changed (`runtime/src/mutation.ts`, `checkTouchable`).
-  if (listenerDepth === 0) recoveryHooks.foreignBoundary();
+  // what foreign code changed (`runtime/src/mutation.ts`, `checkTouchable`). Not a callback that a render or an effect
+  // runs, as `rows.map((row) => …)`: that ends with no check (`leaveListener`), so each one looked like a throw, and after
+  // every update of such a view all that foreign code can touch was compared.
+  if (listenerDepth === 0 && !isBuilding()) recoveryHooks.foreignBoundary();
   listenerDepth++;
 }
 

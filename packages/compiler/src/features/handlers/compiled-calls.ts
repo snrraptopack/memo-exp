@@ -373,17 +373,17 @@ export function reportsItsEdits(module: Module, fn: Node): boolean {
 }
 
 /**
- * Mark the plans whose call is self-reporting. A call given a value foreign code made stays a
- * general observation: its state may sit in a closure only a hidden read notifies
- * (`foreign-values.ts`). What foreign code changes in data it can touch, during a self-reporting
- * call or anywhere else, the runtime finds at the next boundary (`runtime`, `checkTouchable`).
+ * Mark the plans whose call is self-reporting. One given a value foreign code made is too: the
+ * function reports what it edits and calls, and since reading such a value may run a getter, the
+ * call also tells the runtime of the value (`observeCompiled`'s third argument). What foreign code
+ * changes in data it can touch, during a self-reporting call or anywhere else, the runtime finds
+ * at the next boundary (`runtime`, `checkTouchable`).
  */
 export function markCompiledCalls(plans: readonly MutationPlan[], graph: SemanticGraph): readonly MutationPlan[] {
   let changed = false;
   const marked = plans.map((plan) => {
     if (plan.kind !== 'call' || plan.chained === true || plan.method !== undefined || plan.compiled === true) return plan;
     if (!is.CallExpression(plan.operation)) return plan;
-    if (plan.targets.some((target) => holdsForeignValue(target.binding.binding))) return plan;
 
     const module = plan.targets[0]?.binding.binding.file;
     if (module === undefined || !compiledCallee(graph, module, plan.operation)) return plan;

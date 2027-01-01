@@ -222,6 +222,27 @@ export function outsideSpecifiers(module: Module, name: string, visited = new Ma
     : outsideSpecifiers(star.resolvedFile, name, visited));
 }
 
+/**
+ * A JSON file, also with what a bundler reads behind it (`./film.json?raw` is its text). It holds plain data and no code:
+ * no getter, no closure, no timer. So it is no foreign code (`features/handlers/foreign-values.ts`), and what it gives is
+ * data of the program's own.
+ */
+export function isDataFile(specifier: string): boolean {
+  return /\.json(?:\?|$)/.test(specifier);
+}
+
+/**
+ * Whether the name is an import of what a JSON file holds, straight or through the program's own modules. No compiled
+ * module defines that data, so the module that reads it follows it, as it does a constant of its own.
+ */
+export function importsData(binding: Binding): boolean {
+  const imported = importOf(binding);
+  if (imported === undefined || imported.typeOnly) return false;
+  if (imported.resolvedFile === null) return isDataFile(imported.specifier);
+  const outside = imported.name === null ? [] : outsideSpecifiers(imported.resolvedFile, imported.name);
+  return outside.some(isDataFile);
+}
+
 /** The uncompiled modules `module` forwards from, whatever the name: `export … from 'lib'`. */
 export function forwardedSpecifiers(module: Module): readonly string[] {
   return module.exports.flatMap((entry) => {

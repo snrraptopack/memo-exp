@@ -23,9 +23,9 @@
  * None of this applies to a program with no foreign code anywhere (`inForeignProgram`).
  *
  * A name holding a foreign value is also read by the calls that name it, as a hidden read
- * (`foreignNamesIn`, `mutations.ts`): its state may sit in a closure no snapshot sees. A call given
- * such a value is not self-reporting (`compiled-calls.ts`) nor lowered to a read
- * (`optimize/helpers.ts`), as for main's package values.
+ * (`foreignNamesIn`, `mutations.ts`): its state may sit in a closure no snapshot sees. A call of a
+ * compiled function that is given such a value tells the runtime of it (`compiled-calls.ts`), and
+ * is not lowered to a read (`optimize/helpers.ts`).
  *
  * "Conservatively": a value counts as foreign when its expression names foreign code anywhere,
  * not only at its root (`{ items: [make(counter)] }`), and so does a name given one by any
@@ -36,7 +36,7 @@ import { walk } from 'yuku';
 import { is } from 'yuku/utils';
 import { findAll, isNamespaceImport, type Module, outerParent, unresolvedReferences } from '../../core/syntax';
 import { importedDefinition } from '../../core/resolve';
-import { forwardedSpecifiers, importOf, namespaceExport, namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
+import { forwardedSpecifiers, importOf, isDataFile, namespaceExport,namespaceModule, outsideSpecifiers, valueExport } from '../../core/resolve/exports';
 import { isRouteModuleLoad } from '../../core/resolve/route-loads';
 import { variableDeclaration } from '../../core/graph/inputs';
 import { methodFact } from '../../optimize/method-facts';
@@ -52,6 +52,10 @@ const programRuntimePaths = new WeakMap<Module, string>();
 const CODE_FROM_TEXT = new Set(['Function', 'eval']);
 /** Names for the global object itself: `window.makeBox` is the global `makeBox`. */
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self']);
+/** The language's objects that only hold functions and constants of its own, and nothing of a page's. */
+const LANGUAGE_NAMESPACES = new Set([
+  'Math', 'JSON', 'Reflect', 'Atomics', 'Intl', 'Object', 'Array', 'Number', 'String', 'BigInt', 'Symbol', 'Date', 'Promise',
+]);
 
 /**
  * Whether `binding` may hold a value foreign code made, or data one was stored into:
@@ -99,9 +103,13 @@ function isFrameworkSpecifier(module: Module, specifier: string): boolean {
  * (`@auwla/…` or the configured `runtimePath`). A relative one too: a file the compiler was not
  * given (`./outside.js`) runs uncompiled, and one not yet written turns into compiled code when it
  * is, which recompiles its importer (`project/project.test.ts`).
+ *
+ * Not a JSON file (`isDataFile`): nothing in it can change the page by itself, so nothing of it
+ * needs comparing. Until 2027-01-01 it counted: the homepage's film, drawn from a JSON file of some
+ * thousand objects, got 8 frames a second.
  */
 function foreignSpecifier(module: Module, specifier: string): boolean {
-  return !isFrameworkSpecifier(module, specifier);
+  return !isFrameworkSpecifier(module, specifier) && !isDataFile(specifier);
 }
 
 /** Whether any of the packages a module passes on is foreign code. */
@@ -497,8 +505,30 @@ export function markForeignProgram(
     return sources.imports.length > 0 || sources.globals.length > 0 || sources.codeFromText || sources.unnamed;
   });
   for (const module of modules) foreignPrograms.set(module, any);
-  const facts = hostFactsOf(modules.filter((module) => !apart(module)));
+  const own = frameworkModules(modules);
+  const facts = hostFactsOf(modules.filter((module) => !apart(module) && !own.has(module)));
   for (const module of modules) programHostFacts.set(module, facts);
+}
+
+/**
+ * The modules of the framework's own packages, where they are compiled with the program as the devtools are. What these do
+ * with `document` or `globalThis` says nothing of the program: they hand it to no foreign code. Counted, an import of the
+ * devtools made every `document.createElement(…)` of an app a call of foreign code.
+ */
+function frameworkModules(modules: readonly Module[]): ReadonlySet<Module> {
+  const own = new Set<Module>();
+  for (const module of modules) {
+    for (const entry of module.imports) {
+      if (entry.resolvedFile !== null && isFrameworkSpecifier(module, entry.specifier)) own.add(entry.resolvedFile);
+    }
+  }
+  // A set gives what is added to it meanwhile, too.
+  for (const module of own) {
+    for (const entry of [...module.imports, ...module.exports]) {
+      if (entry.resolvedFile !== null && entry.specifier?.startsWith('.') === true) own.add(entry.resolvedFile);
+    }
+  }
+  return own;
 }
 
 /**
@@ -789,6 +819,9 @@ export function hostSteps(module: Module, expression: Node): string[] | null {
 function hostMember(module: Module, path: readonly string[]): 'host' | 'unknown' | readonly HostWrite[] {
   if (path.length === 1) return 'host';
   const facts = programHostFacts.get(module) ?? hostFactsOf([module]);
+  // `Math.min`: the language's, wherever `window` went. Only a write of the program's own puts something else there. Without
+  // this, one `listen(window)` made each `Math.min(a, b)` a run of foreign code, after which everything is compared.
+  if (path.length === 2 && path[1] !== '*' && LANGUAGE_NAMESPACES.has(path[0]!)) return facts.writes.get(path.join('.')) ?? 'host';
   if (facts.codeFromText || facts.globalObjectEscapes || path.includes('*')) return 'unknown';
   for (let length = 1; length <= path.length; length++) {
     if (facts.escaped.has(path.slice(0, length).join('.'))) return 'unknown';
@@ -891,7 +924,25 @@ function escapes(module: Module, node: Node, parent: Node | null): boolean {
   // A comparison or a test reads it, and keeps nothing.
   if (is.BinaryExpression(parent) || is.IfStatement(parent) || is.ConditionalExpression(parent) && parent.test === node) return false;
   if (is.LogicalExpression(parent) && is.ExpressionStatement(outerParent(module, parent))) return false;
-  return true;
+  return !onlyReadFrom(module, parent);
+}
+
+/** `const page = document`, where the name is used for nothing but to read or call a member of it: `page.querySelector('p')`. */
+function onlyReadFrom(module: Module, parent: Node): boolean {
+  if (!is.VariableDeclarator(parent) || !is.Identifier(parent.id)) return false;
+  const declaration = module.parentOf(parent);
+  if (!is.VariableDeclaration(declaration) || declaration.kind !== 'const' || is.ExportNamedDeclaration(module.parentOf(declaration))) return false;
+  const name = parent.id;
+  const binding = module.bindings.find((candidate) => candidate.declarations[0] === name);
+  return binding !== undefined && binding.references.every((reference) => {
+    if (reference.inTypePosition) return true;
+    const member = outerParent(module, reference.node);
+    if (!is.MemberExpression(member) || unwrapExpression(member.object) !== reference.node || memberName(member) === null) return false;
+    const use = outerParent(module, member);
+    if ((is.CallExpression(use) || is.NewExpression(use)) && unwrapExpression(use.callee) === member) return true;
+    // `page.title`, compared or tested. Anything else may keep the member, write to it, or write below it.
+    return use !== null && (is.BinaryExpression(use) || is.IfStatement(use) || is.ExpressionStatement(use) || is.UnaryExpression(use) && use.operator !== 'delete');
+  });
 }
 
 /** A member's name when the code spells it: `a.b`, `a['b']`. */

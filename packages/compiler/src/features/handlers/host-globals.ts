@@ -45,6 +45,31 @@ const NAMES = new Set([
   'Clipboard', 'ClipboardItem', 'FontFace', 'Lock', 'LockManager', 'Permissions', 'Touch', 'TouchList',
   'DataTransfer', 'DataTransferItem', 'Gamepad', 'VisualViewport', 'CanvasGradient', 'CanvasPattern',
   'TimeRanges', 'ValidityState', 'Window', 'Document',
+  // The rest of what TypeScript's DOM library declares (`host-globals.test.ts` compares the two). Without `Element`, one
+  // `event.target instanceof Element` made a whole program count as one with a third-party script in it.
+  'AbstractRange', 'AnalyserNode', 'Animation', 'AnimationEffect', 'AnimationTimeline', 'AsyncDisposableStack',
+  'BarProp', 'BaseAudioContext', 'BiquadFilterNode', 'CDATASection', 'CSS', 'CanvasCaptureMediaStreamTrack',
+  'CanvasRenderingContext2D', 'CaretPosition', 'ChannelMergerNode', 'ChannelSplitterNode',
+  'ConstantSourceNode', 'ConvolverNode', 'CookieStore', 'CookieStoreManager', 'Credential',
+  'CredentialsContainer', 'CustomElementRegistry', 'CustomStateSet', 'DelayNode', 'DigitalCredential',
+  'DisposableStack', 'DocumentTimeline', 'DocumentType', 'DynamicsCompressorNode', 'Element',
+  'ElementInternals', 'EncodedAudioChunk', 'EncodedVideoChunk', 'Event', 'EventCounts', 'External',
+  'FontFaceSet', 'FragmentDirective', 'GainNode', 'GeolocationCoordinates', 'GeolocationPosition', 'Highlight',
+  'HighlightRegistry', 'IIRFilterNode', 'IdleDeadline', 'ImageBitmapRenderingContext', 'ImageCapture',
+  'ImageDecoder', 'ImageTrack', 'ImageTrackList', 'InputDeviceInfo', 'KeyframeEffect',
+  'LargestContentfulPaint', 'MimeType', 'MimeTypeArray', 'MutationRecord', 'NamedNodeMap', 'Navigation',
+  'NavigatorLogin', 'OfflineAudioContext', 'OffscreenCanvasRenderingContext2D', 'OscillatorNode', 'PannerNode',
+  'Performance', 'PeriodicWave', 'PermissionStatus', 'PictureInPictureWindow', 'Plugin', 'PluginArray',
+  'ProcessingInstruction', 'PublicKeyCredential', 'RadioNodeList', 'RemotePlayback', 'Sanitizer', 'Scheduler',
+  'ScreenOrientation', 'ScriptProcessorNode', 'ScrollTimeline', 'SourceBuffer', 'SourceBufferList',
+  'StaticRange', 'StereoPannerNode', 'StorageManager', 'TaskController', 'TaskSignal', 'TextMetrics',
+  'TransformStreamDefaultController', 'UserActivation', 'VTTCue', 'VTTRegion', 'ViewTimeline',
+  'WGSLLanguageFeatures', 'WakeLock', 'WakeLockSentinel', 'WaveShaperNode', 'Worklet', 'XMLDocument',
+  'XSLTProcessor', 'captureEvents', 'clientInformation', 'cookieStore', 'crossOriginIsolated', 'frameElement',
+  'locationbar', 'menubar', 'moveBy', 'moveTo', 'navigation', 'orientation', 'originAgentCluster',
+  'personalbar', 'releaseEvents', 'resizeBy', 'resizeTo', 'screenLeft', 'screenTop', 'screenX', 'screenY',
+  'scrollbars', 'statusbar', 'toString', 'toolbar', 'webkitURL', 'CloseWatcher', 'DocumentPictureInPicture',
+  'documentPictureInPicture', 'Origin', 'Serial', 'SerialPort', 'RawJSONInstance',
   // Server runtimes, for code the compiler also builds for the server.
   'process', 'Buffer', 'require', 'module', 'exports', '__dirname', '__filename', 'global', 'Bun', 'Deno',
   // The framework's own compiler-owned globals (`src/jsx-types.ts`, `core/resolve/ambient.ts`).
@@ -57,7 +82,10 @@ const NAMES = new Set([
  */
 const FAMILIES = /^(?:HTML|SVG|MathML|CSS|DOM|Web(?:GL|GPU|Kit|Transport|Socket)?|RTC|Media|Audio|Video|Speech|XR|Gamepad|Performance|Payment|Credential|Push|Service|Background|Navigation)[A-Z]\w*$|^[A-Z][A-Za-z]*(?:Event|Error)$|^(?:Big)?(?:Int|Uint|Float)(?:8|16|32|64)(?:Clamped)?Array$/;
 
+/** More groups of the same kind, and the page's own handlers (`onresize`). */
+const GROUPS = /^(?:GPU|IDB|MIDI|FileSystem|TextTrack|StyleSheet|StylePropertyMap|DataTransfer|ReadableStream|WritableStream|ReadableByteStream|Authenticator|XPath|XMLHttpRequest|ResizeObserver|IntersectionObserver|ViewTransition)(?:[A-Z]\w*)?$|^on[a-z]+$/;
+
 /** Whether `name`, unresolved in the program, is a global a browser or an engine defines. */
 export function isHostGlobal(name: string): boolean {
-  return NAMES.has(name) || FAMILIES.test(name);
+  return NAMES.has(name) || FAMILIES.test(name) || GROUPS.test(name);
 }

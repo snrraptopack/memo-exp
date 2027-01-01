@@ -311,8 +311,8 @@ export function emitMutations(
       replacements.set(plan.operation, replacement);
       continue;
     }
-    const notifications = [];
-    const reads = [];
+    const notifications: Expression[] = [];
+    const reads: Expression[] = [];
     // Reads holding foreign code's value, whose state a snapshot may not see (`foreign-values.ts`).
     const packageReads: Expression[] = [];
     for (const { binding, member } of plan.targets) {
@@ -373,13 +373,20 @@ export function emitMutations(
       // reached the data's roots through its barriers, so a call telling only aliases is a
       // plain call. Otherwise the edit clock tells the caller's own readers.
       const operation = copy(plan.operation, replacements);
-      const real = notifications.filter((notify) => !is.Identifier(notify) || notify.name !== importedNotify);
-      if (real.length === 0) {
+      const told = reads.map((read, index) => ({ read, notify: notifications[index]! }))
+        .filter(({ notify }) => !is.Identifier(notify) || notify.name !== importedNotify);
+      // What foreign code made may run its code as the callee reads a field of it, which no barrier reports.
+      const given = plan.targets.filter(({ binding }) => holdsForeignValue(binding.binding))
+        .flatMap(({ binding }) => valuesOf(binding, options));
+      if (told.length === 0 && given.length === 0) {
         replacements.set(plan.operation, operation);
         continue;
       }
-      const observe = expression('$$runtime.observeCompiled($$reads, $$notifications)', {
-        runtime, reads: b.ArrayExpression({ elements: reads }), notifications: b.ArrayExpression({ elements: notifications }),
+      const observe = expression(`$$runtime.observeCompiled($$reads, $$notifications${given.length > 0 ? ', $$given' : ''})`, {
+        runtime,
+        reads: b.ArrayExpression({ elements: told.map(({ read }) => read) }),
+        notifications: b.ArrayExpression({ elements: told.map(({ notify }) => notify) }),
+        ...(given.length > 0 && { given: b.ArrayExpression({ elements: given }) }),
       });
       replacements.set(plan.operation, expression('$$observe.finish($$operation)', { observe, operation }));
       continue;
