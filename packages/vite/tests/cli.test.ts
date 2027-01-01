@@ -253,9 +253,8 @@ describe('consistent CLI launcher', () => {
     }
   }, 90_000);
 
-  it('runs the repository type-generation script without an install-created local CLI shim', async () => {
+  it('generates types from a script of the repository, without an install-created local CLI shim', async () => {
     const manifest = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8'));
-    expect(manifest.scripts.types).toBe('node packages/vite/dist/cli.js types --config examples/fullstack/vite.config.ts');
     for (const script of Object.values(manifest.scripts) as string[]) {
       // The bare command, not a folder or package that ends in it (`packages/create-auwla build`).
       expect(script).not.toMatch(/(?<![\w/-])auwla\s+(?:dev|build|types)\b/);
@@ -263,9 +262,9 @@ describe('consistent CLI launcher', () => {
     const root = await project('browser');
     await mkdir(join(root, 'packages/vite'), { recursive: true });
     await symlink(join(repository, 'packages/vite/dist'), join(root, 'packages/vite/dist'), 'junction');
-    await mkdir(join(root, 'examples/fullstack'), { recursive: true });
-    await writeFile(join(root, 'examples/fullstack/vite.config.ts'), "export { default } from '../../vite.config.mts';");
-    await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: { types: manifest.scripts.types } }));
+    await mkdir(join(root, 'app'), { recursive: true });
+    await writeFile(join(root, 'app/vite.config.ts'), "export { default } from '../vite.config.mts';");
+    await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: { types: 'node packages/vite/dist/cli.js types --config app/vite.config.ts' } }));
     await writeFile(join(root, 'src/App.tsx'), 'export function App() { return <main route="/fresh">Fresh checkout</main>; }');
     expect(existsSync(join(root, 'node_modules/.bin/auwla'))).toBe(false);
     child = spawn('bun', ['run', 'types'], {

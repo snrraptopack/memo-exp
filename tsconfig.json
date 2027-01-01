@@ -17,12 +17,8 @@
 
     // Bundler mode
     "moduleResolution": "bundler",
-    // Generated client facade declarations (written by the Vite adapter's
-    // dev server / build into each example's .auwla/ directory).
     "paths": {
-      "@auwla/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"],
-      "#server/*": ["./examples/fullstack/server/*"],
-      "#server-functions": ["./examples/fullstack/.auwla/server-functions.d.ts"]
+      "@auwla/compiler/jsx": ["./packages/compiler/src/jsx-types.ts"]
     },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
@@ -47,8 +43,6 @@
 
   "include": [
     "packages/*/src",
-    "examples",
-    "examples/fullstack/.auwla/**/*.d.ts",
     "bench/router",
     "globals.d.ts"
   ],
@@ -56,24 +50,6 @@
     "**/dist",
     "**/generated",
     "tests/fixtures/**",
-    "examples/stress-lab/out",
-    "bench/frameworks",
-    // Apps with a tsconfig of their own, checked by it (`bun check -p examples/conduit`): in one
-    // program, one app's `Register` types would apply to the others.
-    "examples/fieldnotes",
-    "examples/server-pages",
-    "examples/conduit",
-    "examples/common-ground",
-    "examples/banter",
-    "examples/dusk",
-    "examples/parts",
-    "examples/pocket",
-    "examples/_dabi",
-    "examples/_kasa",
-    "examples/_plaza",
-    "examples/_device",
-    "examples/_ride",
-    "examples/_storefront",
-    "examples/_stores"
+    "bench/frameworks"
   ]
 }

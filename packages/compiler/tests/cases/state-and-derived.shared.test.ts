@@ -37,7 +37,7 @@ behaves('shared: reexported bindings keep live reads and module derivation', {
   check: show(['1:2', '2:4', '2:99', '3:99']),
 });
 
-// Found by examples/stress-lab ("r3 Object.values(...).forEach increments"): the objects the writer
+// Found by a program ("r3 Object.values(...).forEach increments"): the objects the writer
 // edits are reached through `Object.values`, a call the compiler does not follow.
 behaves('shared: a module function editing objects it reached through Object.values notifies readers', {
   modules: {

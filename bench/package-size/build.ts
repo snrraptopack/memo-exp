@@ -7,7 +7,7 @@ const root = resolve(import.meta.dirname, '../..');
 
 await build({
   configFile: false,
-  root: resolve(root, 'examples/todo'),
+  root: resolve(root, 'bench/package-size/todo'),
   plugins: [auwla({ clientEntry: 'main.ts' })],
   build: {
     emptyOutDir: true,

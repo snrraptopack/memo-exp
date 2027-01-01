@@ -3,7 +3,7 @@
  * and compiles it as the app's own source (`wiki/compiler/linking.md`, "Publishing and installing
  * one"). The dev-server tests alias the package to its source outside the compiler, so they ran it
  * uncompiled, and a vote in a built app threw "Transparent data value was read before it
- * committed" (found in examples/fullstack).
+ * committed".
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';

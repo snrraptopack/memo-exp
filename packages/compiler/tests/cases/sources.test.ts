@@ -1032,7 +1032,7 @@ behaves('a $read of a module promise through an alias refreshes', {
 });
 
 // A promise named by a `const` in the same function is made again from its initializer, as
-// `refresh()` asks (the reference's `boundPromise`). Found by examples/stress-lab ("d read:
+// `refresh()` asks (the reference's `boundPromise`). Found by a program ("d read:
 // separately bound promise, then refresh"): the refresh read the first promise again.
 behaves('a $read of a promise made by a call in the component refreshes by calling it again', {
   modules: { './api.ts': `export function loadUser() { return defer('user'); }` },

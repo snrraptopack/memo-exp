@@ -39,7 +39,7 @@
       }
     },
     {
-      "files": ["evaluation/**", "bench/**", "examples/**", "scratch/**"],
+      "files": ["bench/**", "examples/**"],
       "rules": {
         "no-unused-vars": "warn",
         "no-unassigned-vars": "off",
