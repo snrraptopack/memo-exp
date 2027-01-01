@@ -2,6 +2,7 @@
   "name": "auwla-vscode",
   "displayName": "Auwla",
   "description": "The .auwla language for Auwla apps: highlighting, TypeScript checking, completion and closing tags, and CSS help in style blocks.",
+  "license": "MIT",
   "version": "0.1.0",
   "publisher": "amiheretheophilus",
   "repository": { "type": "git", "url": "https://github.com/snrraptopack/memo-exp", "directory": "packages/editor-vscode" },

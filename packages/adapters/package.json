@@ -2,6 +2,7 @@
   "name": "@auwla/adapters",
   "version": "0.0.1",
   "description": "Connects the server of an Auwla app to Bun, Node or Cloudflare Workers",
+  "license": "MIT",
   "type": "module",
   "sideEffects": [
     "./dist/node-globals.js",

@@ -2,6 +2,7 @@
   "name": "@auwla/events",
   "version": "0.0.1",
   "description": "Event modifiers for Auwla apps: debounce, press outside, hold and more",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [

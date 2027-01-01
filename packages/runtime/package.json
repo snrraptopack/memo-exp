@@ -2,6 +2,7 @@
   "name": "@auwla/runtime",
   "version": "0.0.9",
   "description": "The runtime that compiled Auwla apps run on",
+  "license": "MIT",
   "type": "module",
   "auwla": {
     "runtimeABI": [1]

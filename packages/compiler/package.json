@@ -2,6 +2,7 @@
   "name": "@auwla/compiler",
   "version": "0.0.0",
   "description": "The Auwla compiler: turns plain JavaScript and markup into code that updates the page, for every build tool",
+  "license": "MIT",
   "type": "module",
   "files": [
     "dist",

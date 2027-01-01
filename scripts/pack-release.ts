@@ -25,6 +25,9 @@ type Manifest = Partial<Record<DependencyField, Record<string, string>>> & {
 /** Each package's page on npm links here, which is how people, search engines and language models find the docs. */
 const HOMEPAGE = 'https://auwla.dev';
 
+/** The one license of the repository, which goes in every package. */
+const LICENSE = resolve(import.meta.dir, '..', 'LICENSE');
+
 interface ReleasePackage {
   folder: string;
   directory: string;
@@ -225,6 +228,7 @@ async function pack(
     }
   }
   await writeFile(path, `${JSON.stringify(packed, null, 2)}\n`);
+  await copyFile(LICENSE, join(staging, 'package', 'LICENSE'));
 
   if (item.folder === 'create-auwla') {
     const starterVersions = Object.fromEntries([...versions].filter(([name]) => name.startsWith('@auwla/')));

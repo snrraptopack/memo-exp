@@ -2,6 +2,7 @@
   "name": "@auwla/language-service",
   "version": "0.0.5",
   "description": "Auwla diagnostics and quick fixes in TypeScript editors",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "engines": {

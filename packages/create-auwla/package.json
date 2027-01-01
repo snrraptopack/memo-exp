@@ -2,6 +2,7 @@
   "name": "auwla-create",
   "version": "0.1.0",
   "description": "Create an Auwla app: browser-only, or full-stack on Bun, Node or Cloudflare Workers",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "auwla-create": "./dist/index.js"

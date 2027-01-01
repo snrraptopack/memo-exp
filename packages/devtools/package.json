@@ -2,6 +2,7 @@
   "name": "@auwla/devtools",
   "version": "0.0.1",
   "description": "Devtools for Auwla apps, on the page itself: see what made each part and record what changed it",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [

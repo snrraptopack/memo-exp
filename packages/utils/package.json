@@ -2,6 +2,7 @@
   "name": "@auwla/utils",
   "version": "0.0.1",
   "description": "Optional helpers for Auwla apps",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [

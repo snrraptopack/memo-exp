@@ -2,6 +2,7 @@
   "name": "@auwla/vite",
   "version": "0.0.9",
   "description": "The Auwla command line and Vite plugin: dev, build and deploy",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24.11.0"

@@ -2,6 +2,7 @@
   "name": "@auwla/jsx-plus",
   "version": "0.0.0",
   "description": "The .auwla language: markup with plain JavaScript in it, for the compiler and the editor",
+  "license": "MIT",
   "type": "module",
   "files": [
     "dist",

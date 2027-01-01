@@ -86,3 +86,7 @@ The docs are at **[auwla.dev/docs](https://auwla.dev/docs)**, and here as [Markd
 Questions, bugs and ideas go in [issues](https://github.com/snrraptopack/memo-exp/issues). To work on Auwla itself, see
 [CONTRIBUTING.md](./CONTRIBUTING.md). How it is built is in the [wiki](./wiki/README.md), and apps to look at are in
 [examples](./examples/README.md).
+
+## License
+
+[MIT](./LICENSE). Apps you build with Auwla are yours.

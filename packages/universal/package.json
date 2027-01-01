@@ -2,6 +2,7 @@
   "name": "@auwla/universal",
   "version": "0.0.0",
   "description": "One Auwla app for the browser, a desktop window, Android and the iPhone",
+  "license": "MIT",
   "type": "module",
   "sideEffects": [
     "*.css",

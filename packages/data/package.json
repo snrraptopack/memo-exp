@@ -2,6 +2,7 @@
   "name": "@auwla/data",
   "version": "0.0.5",
   "description": "Requests, live data and server function calls for Auwla apps",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [

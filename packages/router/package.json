@@ -2,6 +2,7 @@
   "name": "@auwla/router",
   "version": "0.0.4",
   "description": "File and component routes, typed links and URL state for Auwla apps",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [
