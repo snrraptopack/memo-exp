@@ -40,6 +40,9 @@ export function Cuts() {
 
   return (
     <div class="cuts-frame">
+      <p class="visually-hidden">
+        "In this film the same app becomes a native one. npx auwla android opens it as an Android app, npx auwla ios as an iPhone app and npx auwla desktop as a desktop app. Then a to-do that is added in the browser shows in all of them at once."
+      </p>
       <div
         class="cuts"
         ref=stage

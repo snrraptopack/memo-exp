@@ -112,19 +112,19 @@ change the data.
 
 ### Prepare for production
 
-Review how the pieces fit together, and what protects the app. Package components
-and helpers when you need to share them across apps.
+Review how the pieces fit together, then protect and deploy the app. Package
+components and helpers when you need to share them across apps.
 
 - [Best practices](./best-practices.md)
 - [Security](./security.md)
-- [Publishing packages](./packages.md)
-
-### Deploy
-
-Build the app and run it: on a server of your own, on several, or on a platform.
-
 - [Deploying](./deploying.md)
 - [Several server instances](./server-instances.md)
+- [Publishing packages](./packages.md)
+
+### Targets
+
+Platform-specific guides for running and deploying Auwla apps.
+
 - [Bun](./targets/bun.md)
 - [Node.js](./targets/node.md)
 - [Cloudflare Workers](./targets/cloudflare.md)

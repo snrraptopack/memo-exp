@@ -72,6 +72,9 @@ export function Film({ onLight }: { onLight: (color: string) => void }) {
 
   return (
     <section class="film" ref=box aria-label="A film: an app is written in an editor and used in a browser">
+      <p class="visually-hidden">
+        "In this film an app is written with Auwla. First a counter: one variable, one component. Then a to-do list. Server functions keep its items on the server, so they are still there after a refresh. Two tabs show different lists until the read is made live. From then on a new item shows in both at once."
+      </p>
       <div class="stage" ref=stage aria-hidden="true" @click=toggle></div>
 
       <div class="controls">

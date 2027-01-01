@@ -8,14 +8,15 @@ import jsonc from '@shikijs/langs/jsonc';
 import shell from '@shikijs/langs/shellscript';
 import typescript from '@shikijs/langs/typescript';
 import darkPlus from '@shikijs/themes/dark-plus';
+import githubDark from '@shikijs/themes/github-dark-default';
+import githubLight from '@shikijs/themes/github-light';
 import GithubSlugger from 'github-slugger';
 import MarkdownIt from 'markdown-it';
 import { readdir, readFile } from 'node:fs/promises';
 import { posix, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import vsctm from 'vscode-textmate';
-import type { CodeSample, RenderedDocument } from '../server/documentation';
-import { PARTS, partOf, type PartId } from '../src/docs/parts';
+import type { CodeSample } from '../server/documentation';
 import { SITE_ORIGIN } from '../src/site';
 import { HOME_SAMPLES, type SampleSource } from './home-samples';
 
@@ -40,17 +41,10 @@ const languageLabels: Record<string, string | undefined> = {
   bash: 'Terminal',
   css: 'CSS',
   html: 'HTML',
-  java: 'Java',
   json: 'JSON',
   jsonc: 'JSONC',
-  kotlin: 'Kotlin',
-  markdown: 'Markdown',
-  powershell: 'PowerShell',
-  sh: 'Terminal',
-  text: '',
   ts: 'TypeScript',
   tsx: 'TSX',
-  xml: 'XML',
 };
 
 type LocalPath = `/${string}`;
@@ -62,7 +56,6 @@ interface DocLink {
 
 interface DocGroup {
   title: string;
-  part: PartId;
   pages: DocLink[];
 }
 
@@ -101,10 +94,17 @@ function createMarkdown() {
 
       const highlighted = options.highlight?.(source, language, '') || escapeHtml(source);
       const label = languageLabels[language] ?? language;
+      const name = title
+        ? `<span class="docs-code-file">${escapeHtml(title)}</span>`
+        : `<span class="docs-code-language">${escapeHtml(label)}</span>`;
+      const tag = title && label ? `<span class="docs-code-tag">${escapeHtml(label)}</span>` : '';
+
       return (
-        `<div class="code-block"><div class="code-bar"><span>${escapeHtml(title || label)}</span>` +
-        '<button class="code-copy" type="button">Copy</button></div>' +
-        `<pre tabindex="0"><code>${highlighted}</code></pre></div>\n`
+        `<div class="docs-code-block" data-language="${escapeHtml(language)}">` +
+        `<div class="docs-code-bar">${name}${tag}` +
+        '<button class="docs-copy-code" type="button" aria-label="Copy code" title="Copy code">' +
+        '<span class="docs-copy-icon" aria-hidden="true"></span></button></div>' +
+        `<pre class="code-tokens"><code>${highlighted}</code></pre></div>\n`
       );
     };
   }
@@ -113,13 +113,13 @@ function createMarkdown() {
     const open = tokens[index - 2];
     const id = open?.attrGet('id');
     const anchor = id && (open!.tag === 'h2' || open!.tag === 'h3')
-      ? `<a class="anchor" href="#${escapeHtml(String(id))}" aria-label="Link to this section"></a>`
+      ? `<a class="docs-anchor" href="#${escapeHtml(String(id))}" aria-label="Link to this section"></a>`
       : '';
     return anchor + renderer.renderToken(tokens, index, options);
   };
 
   markdown.renderer.rules.table_open = (tokens, index, options, _env, renderer) => (
-    '<div class="table" tabindex="0">' + renderer.renderToken(tokens, index, options)
+    '<div class="docs-table" tabindex="0">' + renderer.renderToken(tokens, index, options)
   );
   markdown.renderer.rules.table_close = (tokens, index, options, _env, renderer) => (
     renderer.renderToken(tokens, index, options) + '</div>\n'
@@ -129,9 +129,9 @@ function createMarkdown() {
 }
 
 interface Highlighter {
-  /** A code block of the docs, in the editor colors of the home page's film. */
+  /** A code block of the docs, in the colors of both themes. */
   docs(source: string, language: string): string;
-  /** A piece of code on the home page, line by line, in the same colors. */
+  /** A piece of code on the home page, line by line, in the editor colors of its film. */
   home(sample: SampleSource): CodeSample;
 }
 
@@ -147,15 +147,17 @@ function loadHighlighter(repoRoot: string): Promise<Highlighter> {
     const auwla = { ...grammar, name: 'auwla' } as unknown as LanguageRegistration;
     const syntax = await createHighlighterCore({
       engine: createJavaScriptRegexEngine({ forgiving: true }),
-      themes: [darkPlus],
+      themes: [githubLight, githubDark, darkPlus],
       langs: [auwla, css, html, json, jsonc, shell, typescript],
     });
     const escape = new MarkdownIt().utils.escapeHtml;
 
-    /** Each line of a piece of code, as HTML. */
-    function paint(source: string, lang: string): string[] {
-      const { tokens } = syntax.codeToTokens(source, { lang, theme: darkPlus.name! });
-      return tokens.map((line) => {
+    function home({ file, language, source }: SampleSource): CodeSample {
+      const sourceLines = source.split('\n');
+      const names = sourceLines.map((line) => LINE_NAME.exec(line)?.[1] ?? '');
+      const shown = sourceLines.map((line) => line.replace(LINE_NAME, '')).join('\n');
+      const { tokens } = syntax.codeToTokens(shown, { lang: language, theme: darkPlus.name! });
+      const lines = tokens.map((line, index) => {
         // Neighbors of one color share an element, and the color of plain text comes from the page.
         const runs: { color: string | undefined; text: string }[] = [];
         for (const { content, color } of line) {
@@ -166,22 +168,32 @@ function loadHighlighter(repoRoot: string): Promise<Highlighter> {
             runs.push({ color, text: content });
           }
         }
-        return runs.map(({ color, text }) => (
+        const html = runs.map(({ color, text }) => (
           color === darkPlus.colors!['editor.foreground'] ? escape(text) : `<i style="color:${color}">${escape(text)}</i>`
         )).join('');
+        return { name: names[index]!, html };
       });
-    }
-
-    function home({ file, language, source }: SampleSource): CodeSample {
-      const sourceLines = source.split('\n');
-      const names = sourceLines.map((line) => LINE_NAME.exec(line)?.[1] ?? '');
-      const shown = sourceLines.map((line) => line.replace(LINE_NAME, '')).join('\n');
-      return { file, lines: paint(shown, language).map((html, index) => ({ name: names[index]!, html })) };
+      return { file, lines };
     }
 
     function docs(source: string, language: string): string {
       const lang = languages[language];
-      return lang ? paint(source, lang).join('\n') : '';
+      if (!lang) return '';
+      const lines = syntax.codeToTokensWithThemes(source, {
+        lang,
+        themes: { light: githubLight.name!, dark: githubDark.name! },
+      });
+      return lines.map((line) => (
+        line.map((token) => {
+          const text = escape(token.content);
+          const light = token.variants.light?.color;
+          const dark = token.variants.dark?.color;
+          if (light || dark) {
+            return `<span style="--l:${light ?? 'inherit'};--d:${dark ?? 'inherit'}">${text}</span>`;
+          }
+          return text;
+        }).join('')
+      )).join('\n');
     }
 
     return { docs, home };
@@ -284,49 +296,35 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
   }
 
   const overview = parsed.get('/docs')!;
-  const index: Omit<DocGroup, 'part'>[] = [];
+  const navigation: DocGroup[] = [];
   const seen = new Set(['/docs']);
   let inIndex = false;
-  let group: typeof index[number] | undefined;
+  let group: DocGroup | undefined;
 
-  for (const [place, token] of overview.tokens.entries()) {
+  for (const [index, token] of overview.tokens.entries()) {
     if (token.type === 'heading_open' && token.tag === 'h2') {
       inIndex = token.attrGet('id') === 'docs';
       group = undefined;
     }
     if (!inIndex) continue;
     if (token.type === 'heading_open' && token.tag === 'h3') {
-      group = { title: inlineText(overview.tokens[place + 1]), pages: [] };
-      index.push(group);
+      group = { title: inlineText(overview.tokens[index + 1]), pages: [] };
+      navigation.push(group);
     }
     if (!group || token.type !== 'inline' || token.level < 3) continue;
     for (const child of token.children ?? []) {
       const path = child.attrGet('href');
       if (child.type !== 'link_open' || !isLocalPath(path) || seen.has(path)) continue;
-      if (parsed.has(path)) {
+      const page = parsed.get(path);
+      if (page) {
         seen.add(path);
-        // In a list each item is one link, and its text names the page shortly.
-        group.pages.push({ path, title: inlineText(token) });
+        group.pages.push({ path, title: page.title });
       }
     }
   }
-  index[0]?.pages.unshift({ path: '/docs', title: 'Overview' });
-
-  // The sidebar shows one part at a time, so a group belongs to one part as a whole.
-  const navGroups: DocGroup[] = PARTS.flatMap(({ id }) => (
-    index.filter(({ pages }) => pages.some(({ path }) => partOf(path) === id)).map(({ title, pages }) => {
-      const stray = pages.find(({ path }) => partOf(path) !== id);
-      if (stray) {
-        throw new Error(`docs-next/README.md: "${title}" mixes parts of the docs. ${stray.path} belongs to "${partOf(stray.path)}", see website/src/docs/parts.ts.`);
-      }
-      return { title, part: id, pages };
-    })
-  ));
+  navigation[0]?.pages.unshift({ path: '/docs', title: 'Overview' });
+  const navGroups = navigation.filter((section) => section.pages.length > 0);
   const pages = navGroups.flatMap((section) => section.pages);
-  const left = [...parsed.keys()].find((path) => !pages.some((page) => page.path === path));
-  if (left) {
-    throw new Error(`docs-next/README.md: ${left} is in no list, so no reader would find it.`);
-  }
 
   const searchSections: SearchSection[] = [];
   for (const page of pages) {
@@ -359,22 +357,19 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
   const documentJson: Record<string, string> = {};
   for (const [path, doc] of parsed) {
     const index = pages.findIndex((page) => page.path === path);
-    const options = { ...markdown.options, highlight };
-    // The title and the first paragraph stand on the page's band, the rest below it.
-    const [, title, , opening, lead] = doc.tokens;
-    const hasLead = opening?.type === 'paragraph_open';
+    const section = path.startsWith('/docs/reference/')
+      ? 'Reference'
+      : navGroups.find((g) => g.pages.some((p) => p.path === path))?.title;
 
-    const rendered: RenderedDocument = {
+    const rendered = {
       path,
       title: doc.title,
-      heading: markdown.renderer.renderInline(title!.children!, options, {}),
-      lead: hasLead ? markdown.renderer.renderInline(lead!.children!, options, {}) : '',
       description: pageDescription(doc.tokens),
-      section: navGroups.find((group) => group.pages.some((page) => page.path === path))!.title,
+      section: section ?? 'Documentation',
       source: `docs-next/${doc.file}`,
       minutes: doc.minutes,
       headings: doc.headings,
-      html: markdown.renderer.render(doc.tokens.slice(hasLead ? 6 : 3), options, {}),
+      html: markdown.renderer.render(doc.tokens, { ...markdown.options, highlight }, {}),
       previous: index > 0 ? pages[index - 1] : undefined,
       next: index >= 0 ? pages[index + 1] : undefined,
     };

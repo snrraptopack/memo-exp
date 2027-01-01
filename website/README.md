@@ -26,14 +26,8 @@ The `/docs` pages are the Markdown files in `../docs-next/`. Edit them there.
 code colored by Auwla's own editor grammar. Server functions supply the sidebar and
 the pages, and `$routed` keeps them in the browser's route state.
 
-- The lists under "Docs" in `docs-next/README.md` are the sidebar and the reading
-  order. The text of a link there is the page's name in the sidebar.
-- The docs have four parts, the links in the bar at the top: Learn, Server, Devices
-  and Reference. `src/docs/parts.ts` says which part a page belongs to. All pages of
-  one list must be in the same part.
-- The build stops with a message when a page is in no list, a list mixes parts, or a
-  link to another `.md` file leads to no page.
-- The pages have one color, `--light` in `src/theme.auwla`. Only the homepage changes it.
+- The lists under "Docs" in `docs-next/README.md` are the sidebar and the reading order.
+- The build stops with a message when a link to another `.md` file leads to no page.
 
 ## The homepage
 
