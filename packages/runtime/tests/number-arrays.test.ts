@@ -1,7 +1,8 @@
 /** Arrays of numbers around a library's call: one copy is compared, never a field for each number (`runtime/src/mutation.ts`, `BYTES`). */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { callHanded, calleeOf, watchMutationRoots } from '../src/mutation';
+import { callHanded, calleeOf } from '../src/foreign';
+import { watchMutationRoots } from '../src/mutation';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
 const runtimes: ApplicationRuntime[] = [];

@@ -17,10 +17,6 @@ export const recoveryHooks = {
   checkForeignIfDue: nothing,
   /** Compare what calls of foreign code were handed, for a reader that comes before the next boundary: an effect. */
   checkCrossed: nothing,
-  /** A value foreign code passed in: it becomes something foreign code can touch. */
-  touchedByForeign: nothing as (value: unknown) => void,
-  /** A callback foreign code may call begins, outside any other code of the app. */
-  noteOutsideCaller: nothing,
   resumeMutations: nothing,
   captureMutations: nothingToRestore,
   /** Report what the observed calls changed that a throw left open: those begun since `opened`, and those above the `calls` still running then. */

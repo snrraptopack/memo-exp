@@ -154,14 +154,15 @@ export function batchlessListener<T extends (...args: any[]) => any>(callback: T
  * (`compiler/src/features/handlers/callbacks.ts`). Its body is instrumented rather than
  * wrapped, so the function keeps its identity, name, length and hoisting.
  *
- * One foreign code may call gives something to `given`: its parameters, or `void 0` for none. That
- * code may change later what it passed, and running outside any other code of the app, the function
- * was called by it, or by the page.
+ * One that foreign code may call begins with `enterForeignCallback` (`foreign.ts`).
  */
-export function enterCallback(...given: unknown[]): void {
-  if (listenerDepth === 0 && given.length > 0) recoveryHooks.noteOutsideCaller();
+export function enterCallback(): void {
   enterListener();
-  for (const value of given) recoveryHooks.touchedByForeign(value);
+}
+
+/** Whether a listener or such a callback runs now. */
+export function insideListener(): boolean {
+  return listenerDepth > 0;
 }
 
 /**

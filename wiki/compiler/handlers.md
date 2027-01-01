@@ -36,7 +36,8 @@ Finds every place that changes state and makes the UI update after it.
 | `core/emit/await.ts` | Preserves native await expressions while flushing writes after operand evaluation and scheduling resumed observation recovery |
 | `await.test.ts` | Native immediate-suspension checks, return await, operands/receivers, awaited call arguments and suspended factory ownership |
 | `packages/runtime/src/mutation.ts` | Member target preserving native key conversion, getter/setter receiver and successful-store notification |
-| `packages/runtime/src/library-objects.ts` | Which of a library's objects are compared around a call, and how far ("Large library objects" below). `mutation.ts` sets it up at the first call that is known to be foreign (`useLibrary`), so an app without one leaves the file out |
+| `packages/runtime/src/library-objects.ts` | Which of a library's objects are compared around a call, and how far ("Large library objects" below). `foreign.ts` sets it up at the first call that is known to be foreign (`useLibrary`) |
+| `packages/runtime/src/foreign.ts` | Everything about data that code which is not compiled can touch: the registry, its checks and the calls. It installs itself in `mutation.ts` (`installForeign`) when compiled code names one of its functions. An app that hands nothing to such code leaves it out, 2.7 kB compressed |
 | `packages/runtime/src/mutation-roots.ts` | The roots of components and of shared state, and the index from an object to the roots that hold it. A file of its own, as an app that only assigns its state needs no more of the two |
 | `packages/runtime/src/mutation-clock.ts` | When an object, or a field of it, was last edited: what a component, an effect and a kept row ask (`mutatedSince`, `sameFields`), without the rest of `mutation.ts` |
 | `packages/runtime/tests/mutation.test.ts` | Descriptor snapshots, cyclic/native data, partial-call recovery and key order |
@@ -756,7 +757,7 @@ The second design (81e1aee0) rewrote reads, and a review found three kinds of wr
 of an absent global, a snapshot a second runtime consumed, a child kept after its container let it
 go.
 
-- **The registry** (`runtime/src/mutation.ts`, `makeTouchable`, `checkTouchable`): every object
+- **The registry** (`runtime/src/foreign.ts`, `makeTouchable`, `checkTouchable`): every object
   that crosses between the program and foreign code is kept, weakly, with a shallow snapshot, and so
   is everything it reaches: a child foreign code keeps after its container lets it go is still
   there. At each boundary of the app's own code the registry compares what may have changed (next

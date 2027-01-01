@@ -1,12 +1,13 @@
 /**
- * Objects foreign code can touch (`runtime/src/mutation.ts`, `makeTouchable`, `checkTouchable`):
+ * Objects foreign code can touch (`runtime/src/foreign.ts`,`makeTouchable`, `checkTouchable`):
  * what crosses between the program and foreign code is kept, and compared at each boundary of the
  * app's own code. Boundaries here are the real ones a callback has (`enterCallback`,
  * `leaveCallback`).
  */
 import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
-import { aroundHanded, calledOptional, calleeOf, callHanded, constructedProxy, constructHanded, handedArguments, methodOf, mutatedSince, mutationTarget, mutationTime, touchedByForeign, watchForeign, watchMutationRoots, watchShown } from '../src/mutation';
+import { aroundHanded, calledOptional, calleeOf, callHanded, constructHanded, enterForeignCallback, handedArguments, touchedByForeign, watchForeign } from '../src/foreign';
+import { constructedProxy, methodOf, mutatedSince, mutationTarget, mutationTime, watchMutationRoots, watchShown } from '../src/mutation';
 import { createBuildScope } from '../src/build-scope';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 
@@ -430,7 +431,7 @@ it('a function put in options that a package has already may be called by it fro
     boundary(() => { mutationTarget(options, 'onMove', () => {}).value = () => {}; });
     const before = reads();
     // The package calls it: that code ran, so all that it has is compared.
-    enterCallback(void 0);
+    enterForeignCallback();
     leaveCallback(undefined);
     expect(reads() - before).toBeGreaterThanOrEqual(100);
   });

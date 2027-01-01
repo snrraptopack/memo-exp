@@ -7,7 +7,8 @@ import { afterEach, expect, it } from 'bun:test';
 import { createApplicationRuntime, registerEntity, runWithApplicationRuntime, type ApplicationRuntime } from '../src/kernel';
 import { createComputation, trackRead } from '../src/computation';
 import { createPropsCell } from '../src/components';
-import { callHanded, constructHanded, methodOf, mutatedSince, mutationTarget, mutationTime, watchMutationRoots } from '../src/mutation';
+import { callHanded, constructHanded } from '../src/foreign';
+import { methodOf, mutatedSince, mutationTarget, mutationTime, watchMutationRoots } from '../src/mutation';
 import { registerSharedMutationRoots } from '../src/mutation-roots';
 import { enterCallback, leaveCallback } from '../src/write-batch';
 

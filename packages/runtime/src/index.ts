@@ -97,8 +97,11 @@ export {
 } from './write-batch';
 export { createBuildScope, captureBuildScope, tryBuildScope, currentBuildFrame, isBuilding, isEffectInvocation } from './build-scope';
 export {
-  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, constructedProxy, methodOf, calledRevocable, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, calledOptional, aroundHanded, globalData, watchShown, noteShownChange, editArray,
+  mutationTarget, ownedTarget, mergeFields, hasFields, deleteMutation, receiverMutationTarget, observeMutation, observeAliases, observeCompiled, constructedProxy, methodOf, calledRevocable, globalData, watchShown, noteShownChange, editArray,
 } from './mutation';
+export {
+  watchForeign, touchedByForeign, fromForeign, touchedValues, touchedAfter, calleeOf, callHanded, constructHanded, tagHanded, templateOf, handedArguments, calledOptional, aroundHanded, enterForeignCallback,
+} from './foreign';
 export { watchMutationRoots, checkMutationRoots, watchSharedRoots } from './mutation-roots';
 export { mutatedSince, mutationTime, noteReader, reuseRow, sameFields, type Fields } from './mutation-clock';
 export { editClosedArray } from './closed-array';

@@ -29,7 +29,7 @@ describe('a handed-out callback keeps what other features put in its body', () =
       expect(output.indexOf(name)).toBe(declared + 'const '.length);
     }
     // Foreign code calls it, so the boundary also takes what that code passes (`foreign-values.ts`).
-    expect(output).toContain('enterCallback(state, read)');
+    expect(output).toContain('enterForeignCallback(state, read)');
   });
 
   it('skips redundant callback boundaries for local named intrinsic element handlers while keeping them when passed elsewhere', () => {

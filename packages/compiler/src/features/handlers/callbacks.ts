@@ -23,8 +23,8 @@
  * - also, writing state or not, a handed-out function in which foreign code may run, or which
  *   foreign code may call, unless it only runs inside its caller's stretch (`items.map(fn)`):
  *   what foreign code changed shows when it returns (`foreign-values.ts`). One foreign code may
- *   call passes its parameters to `enterCallback` (`void 0` when it has none, which still says so)
- *   and its return values to `touchedByForeign`, so the runtime keeps what that code gives and gets;
+ *   call begins with `enterForeignCallback`, which takes its parameters, and passes its return values
+ *   to `touchedByForeign`, so the runtime keeps what that code gives and gets;
  * - not a component or a function holding its own state, whose bodies their own emitters build
  *   (`emitShared` rewrites the returns of the latter, and its copies would take this rewrite back),
  *   not an element's `on*` handler (already wrapped) and not a generator. An async function ends
@@ -119,16 +119,14 @@ export function emitCallbackBoundaries(
   for (const { fn, foreign } of boundaries) {
     const body = fn.body;
     if (body === null) continue;
-    // Called by foreign code: `enterCallback(a, b)` takes the parameters (each name a pattern
+    // Called by foreign code: `enterForeignCallback(a, b)` takes the parameters (each name a pattern
     // binds, so what the function keeps of a destructured argument, a getter's result included),
     // and a function with its own `this` and `arguments` takes those too: foreign code chooses
     // both, and may pass more than the parameters name. Each return value goes through
     // `touchedByForeign`.
     const given = foreign ? fn.params.flatMap((param) => patternNames(is.TSParameterProperty(param) ? param.parameter : param)) : [];
     if (foreign && !is.ArrowFunctionExpression(fn)) given.unshift('this', '...arguments');
-    // Something, always: with nothing given the runtime takes it that foreign code never calls it.
-    if (foreign && given.length === 0) given.push('void 0');
-    const enter = expression(`$$runtime.enterCallback(${given.join(', ')})`, { runtime });
+    const enter = expression(`$$runtime.${foreign ? 'enterForeignCallback' : 'enterCallback'}(${given.join(', ')})`, { runtime });
     const returned = (value: Node): Node => foreign ? expression('$$runtime.touchedByForeign($$value)', { runtime, value }) : value;
     if (!is.BlockStatement(body) && !fn.async) {
       // `() => count++`: the body may itself be a planned write, so replace the function.
