@@ -1,9 +1,9 @@
 import {expect, it, vi} from 'bun:test';
 import {Window} from 'happy-dom';
 import {createApplicationRuntime, runWithApplicationRuntime} from '@auwla/runtime';
-import {createCoreDataRuntime, fetchStoreForRuntime} from '../src/runtime-core';
+import {createCoreDataRuntime, fetchRestorationForRuntime, fetchStoreForRuntime} from '../src/runtime-core';
 import {enableDataRestoration, resumeDataHydration, cancelDataHydration} from '../src/restoration';
-import {deliverStreamedDataState} from '../src/stream-restoration';
+import {deliverStreamedDataState, enableStreamingRestoration} from '../src/stream-restoration';
 import {exposeDataRuntime} from '../src/client';
 import {disposeFetchResource} from '../src/resource';
 
@@ -153,6 +153,34 @@ it('asks again for a restored answer with revalidate when no page is being taken
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(source.data).toBe('client');
     expect(source.refreshing).toBe(false);
+  } finally {
+    runtime.clear();
+  }
+});
+
+it('asks again for an answer whose stream is open only when the stream ends', async () => {
+  const server = exposeDataRuntime(createCoreDataRuntime({ fetch: async () => Response.json('server') }));
+  server.$fetch('/restored');
+  await server.settle();
+  const record = server.serializeState().sources[0]!;
+  server.clear();
+
+  const fetcher = vi.fn(async () => Response.json('client'));
+  const runtime = enableStreamingRestoration(createCoreDataRuntime({ fetch: fetcher }));
+  try {
+    runtime.restoreState({
+      formatVersion: 1,
+      sources: [{ ...record, snapshot: { status: 'success', data: 'server', revalidate: true, streamed: true } }],
+    });
+    const source = runtime.$fetch<string>('/restored');
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(source.data).toBe('server');
+    expect(fetcher).not.toHaveBeenCalled();
+
+    fetchRestorationForRuntime(runtime)!.endStream();
+    await runtime.settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(source.data).toBe('client');
   } finally {
     runtime.clear();
   }

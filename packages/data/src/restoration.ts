@@ -110,12 +110,14 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
     // Ordinary seeded entries resume only through an explicit refresh — a restored
     // success must not re-issue its request (RFC §16.6.6) and a restored
     // error retries only through its restored source handle (§16.6.8).
-    // Shell pending entries fetch after adoption. Streamed entries wait for
-    // delivery or the end of parsing; explicit refresh takes ownership. Live
-    // queries open their ongoing subscription after the snapshot is adopted.
+    // Shell pending entries fetch after adoption. Streamed entries, answered or
+    // not, wait for delivery or the end of parsing, which ask again where that
+    // is wanted; explicit refresh takes ownership. Live queries open their
+    // ongoing subscription after the snapshot is adopted.
     const shouldStart = force ||
       (restored === undefined && (entry.snapshot.status === 'idle' || entry.snapshot.status === 'error')) ||
-      (restored !== undefined && ((restored.snapshot.status === 'pending' && !awaitingStream) || (restored.snapshot.status === 'success' && restored.snapshot.revalidate)));
+      (restored !== undefined && !awaitingStream &&
+        (restored.snapshot.status === 'pending' || (restored.snapshot.status === 'success' && restored.snapshot.revalidate)));
     const reconnectLive = !awaitingStream && restored?.snapshot.status === 'success' && descriptor.stream === 'live';
     if (getActiveEnvironment().mode === 'hydrate') {
       this.hydrationBlocked = true;
