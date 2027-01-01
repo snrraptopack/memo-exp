@@ -179,129 +179,38 @@ export function Home() {
 </style>
 
 <style global>
-  @font-face {
-    font-family: "Schibsted Grotesk";
-    font-style: normal;
-    font-weight: 400 800;
-    font-display: swap;
-    src: url("./fonts/schibsted.woff2") format("woff2");
-  }
-
-  @font-face {
-    font-family: "JetBrains Mono";
-    font-style: normal;
-    font-weight: 400 700;
-    font-display: swap;
-    src: url("./fonts/jetbrains.woff2") format("woff2");
-  }
-
-  @property --light {
-    syntax: "<color>";
-    inherits: true;
-    initial-value: #ffd02e;
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-    white-space: nowrap;
-  }
-
-  /* On the home page the whole site is lit, whatever theme the docs are read in. */
-  :root:has(.home) {
-    --side: clamp(18px, 3vw, 44px);
+  /* On the home page the whole site is lit, whatever theme the docs are read in.
+     `main.home` outweighs the rule of a picked theme. */
+  :root:has(main.home) {
     --headline-size: clamp(38px, 4.35vw, 84px);
     --headline-height: calc(clamp(8px, 2vh, 22px) + var(--headline-size) * 1.02);
+    color-scheme: light;
     background: var(--light);
-    transition: --light 1.1s cubic-bezier(.5, 0, .2, 1);
-  }
-
-  :root:has(.home) body {
-    background: none;
   }
 
   .site:has(.home) {
-    --ink: #14151a;
-    color: var(--ink);
-    font: 500 18px/1.5 "Schibsted Grotesk", system-ui, sans-serif;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.5;
     overflow-x: clip;
   }
 
-  .site:has(.home)::before, .site:has(.home) .site-footer::before, .site:has(.home) .site-footer::after {
-    display: none;
+  /* Its own too: the color goes with the page when it fades into the docs. */
+  .home {
+    background: var(--light);
   }
 
   .home a {
     text-underline-offset: 4px;
   }
 
-  .home :focus-visible {
-    outline: 3px solid var(--ink);
-    outline-offset: 3px;
-  }
-
-  .site:has(.home) .site-header {
-    position: relative;
-    border: 0;
-    background: none;
-    backdrop-filter: none;
-  }
-
-  .site:has(.home) .header-inner {
-    width: 100%;
-    padding-inline: var(--side);
-  }
-
-  .site:has(.home) .site-nav a, .site:has(.home) .header-icon {
-    color: var(--ink);
-  }
-
-  .site:has(.home) .site-nav a:hover, .site:has(.home) .header-icon:hover {
-    border-color: transparent;
-    background: rgb(20 21 26 / .1);
-  }
-
-  .site:has(.home) .search-open {
-    border-color: rgb(20 21 26 / .35);
-    background: none;
-    color: var(--ink);
-  }
-
-  .site:has(.home) .search-open kbd {
-    border-color: rgb(20 21 26 / .35);
-    background: none;
-    color: var(--ink);
-  }
-
   .site:has(.home) .theme-toggle {
     display: none;
-  }
-
-  .site:has(.home) .site-footer {
-    border-top: 2px solid var(--ink);
-  }
-
-  .site:has(.home) .footer-inner {
-    width: 100%;
-    padding-inline: var(--side);
-  }
-
-  .site:has(.home) .site-footer :is(p, h2, a) {
-    color: var(--ink);
   }
 
   @media (prefers-reduced-motion: no-preference) {
     html:has(.home) {
       scroll-behavior: smooth;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :root:has(.home) {
-      transition: none;
     }
   }
 

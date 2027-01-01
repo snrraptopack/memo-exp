@@ -1,0 +1,290 @@
+import { redirectRoute } from '@auwla/router';
+import { getDocsPage } from '#server-functions';
+import { DocsLink } from '../DocsLink.auwla';
+import { Icon } from '../Icon.auwla';
+import { PageHead } from '../PageHead.auwla';
+import { OnThisPage } from './OnThisPage.auwla';
+
+const REPOSITORY_FILES = 'https://github.com/snrraptopack/memo-exp/blob/main/';
+
+/** One page of the docs: its title on a lit band, its text below, and what is on it beside that. */
+export function DocPage() {
+  const copyAttempts = new WeakMap<HTMLButtonElement, object>();
+  let copyStatus = '';
+
+  const document = $routed(({ url, routeState }) => {
+    const pathname = url.pathname.replace(/\/$/, '');
+    // The addresses of the files themselves lead to their pages: a link from another file, or from a search.
+    const path = pathname.replace(/\.md$/, '').replace(/\/README$/, '');
+
+    const cached = routeState[path] as ReturnType<typeof getDocsPage> | undefined;
+    const page = cached ?? getDocsPage(path);
+    if (page === null) {
+      return new Response(null, { status: 404 });
+    }
+
+    if (path !== pathname) {
+      return redirectRoute(path + url.search + url.hash, { replace: true });
+    }
+
+    routeState[path] = page;
+    return page;
+  });
+
+  function copyCode(event: MouseEvent) {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
+
+    const button = event.target.closest<HTMLButtonElement>('button.code-copy');
+    const code = button?.closest('.code-block')?.querySelector('pre > code');
+    if (!button || !code) {
+      return;
+    }
+
+    const attempt = {};
+    copyAttempts.set(button, attempt);
+    copyStatus = '';
+
+    const showResult = (state: 'copied' | 'failed', message: string) => {
+      if (copyAttempts.get(button) !== attempt || !button.isConnected) {
+        return;
+      }
+
+      button.dataset.copyState = state;
+      button.textContent = state === 'copied' ? 'Copied' : 'Not copied';
+      copyStatus = message;
+      setTimeout(() => {
+        if (copyAttempts.get(button) === attempt) {
+          delete button.dataset.copyState;
+          button.textContent = 'Copy';
+          copyAttempts.delete(button);
+        }
+      }, 1600);
+    };
+
+    const clipboard = navigator.clipboard;
+    if (!clipboard) {
+      showResult('failed', 'Could not copy code');
+      return;
+    }
+
+    void clipboard.writeText(code.textContent ?? '').then(
+      () => showResult('copied', 'Code copied'),
+      () => showResult('failed', 'Could not copy code'),
+    );
+  }
+
+  return (
+    <div class="doc-page">
+      if ('html' in document) {
+        <PageHead
+          title={document.path === '/docs' ? 'Auwla Docs' : document.title + ' · Auwla Docs'}
+          description={document.description}
+          path={document.path}
+          docs
+        />
+
+        <header class="band">
+          <p class="place">"{document.section} · {document.minutes} min read"</p>
+          <h1 innerHTML={document.heading}></h1>
+          if (document.lead) {
+            <p class="lead" innerHTML={document.lead}></p>
+          }
+        </header>
+
+        <div class="columns">
+          <div class="text">
+            <article class="prose" @click=copyCode innerHTML={document.html}></article>
+            <span class="visually-hidden" role="status">copyStatus</span>
+
+            <p class="edit">
+              <a href={REPOSITORY_FILES + document.source}><Icon name="edit" size={16} /> "Edit this page on GitHub"</a>
+            </p>
+
+            if (document.previous || document.next) {
+              <nav class="doc-turn" aria-label="Guide pages">
+                if (document.previous) {
+                  <DocsLink path={document.previous.path} rel="prev">
+                    <span>"Previous"</span>
+                    <strong>document.previous.title</strong>
+                  </DocsLink>
+                }
+                if (document.next) {
+                  <DocsLink path={document.next.path} rel="next">
+                    <span>"Next"</span>
+                    <strong>document.next.title</strong>
+                  </DocsLink>
+                }
+              </nav>
+            }
+          </div>
+
+          if (document.headings.length > 1) {
+            <OnThisPage headings={document.headings} />
+          }
+        </div>
+      }
+    </div>
+  );
+}
+
+<style>
+  .doc-page {
+    --start: clamp(24px, 4.4vw, 76px);
+    min-width: 0;
+  }
+
+  .band {
+    padding: clamp(30px, 6vh, 64px) var(--side) clamp(30px, 5vh, 52px) var(--start);
+    background: var(--band);
+  }
+
+  .place {
+    margin: 0 0 14px;
+    color: light-dark(rgb(20 21 26 / .78), var(--muted));
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  h1 {
+    max-width: 17em;
+    margin: 0;
+    color: var(--band-ink);
+    font-size: clamp(38px, 4.9vw, 80px);
+    font-weight: 680;
+    line-height: 1;
+    letter-spacing: -.038em;
+    text-wrap: balance;
+  }
+
+  .lead {
+    max-width: 38em;
+    margin: 24px 0 0;
+    font-size: clamp(18px, 1.5vw, 21px);
+    font-weight: 500;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 46rem) minmax(11rem, 14rem);
+    justify-content: space-between;
+    gap: clamp(32px, 5vw, 90px);
+    max-width: 82rem;
+    padding: 32px var(--side) 90px var(--start);
+  }
+
+  .text {
+    min-width: 0;
+  }
+
+  .edit {
+    margin: 56px 0 0;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .edit a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .edit a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  @media (max-width: 1180px) {
+    .columns {
+      grid-template-columns: minmax(0, 46rem);
+    }
+  }
+
+  @media (max-width: 860px) {
+    .doc-page {
+      --start: var(--side);
+    }
+
+    .columns {
+      padding-block: 14px 60px;
+    }
+  }
+</style>
+
+<style global>
+  .doc-page h1 code {
+    font-family: inherit;
+  }
+
+  .doc-page .lead code {
+    font: 500 .88em var(--mono);
+  }
+
+  .doc-page .lead a {
+    text-underline-offset: 4px;
+  }
+
+  /* On to the next page: the band's color once more, at the end of the text. */
+  .doc-turn {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 20px;
+  }
+
+  .doc-turn a {
+    display: grid;
+    align-content: space-between;
+    gap: 26px;
+    padding: 18px 20px 20px;
+    border-radius: var(--radius);
+    background: var(--tint);
+    line-height: 1.15;
+    text-decoration: none;
+  }
+
+  .doc-turn a[rel="next"] {
+    grid-column: 2;
+    background: var(--light);
+    color: #14151a;
+  }
+
+  .doc-turn span {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .doc-turn strong {
+    font-size: clamp(20px, 1.9vw, 26px);
+    font-weight: 680;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+  }
+
+  .doc-turn a:hover strong {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+
+  @media (max-width: 560px) {
+    .doc-turn {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .doc-turn a {
+      gap: 8px;
+    }
+
+    .doc-turn a[rel="next"] {
+      grid-column: 1;
+      grid-row: 1;
+    }
+  }
+</style>

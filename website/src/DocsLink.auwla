@@ -1,6 +1,7 @@
 export interface DocsLinkProps {
   path: string;
-  current?: 'page';
+  /** `page` for the page itself, `true` for the part it is in. */
+  current?: 'page' | 'true';
   rel?: 'prev' | 'next';
   onClick?: () => void;
 }

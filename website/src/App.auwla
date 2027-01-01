@@ -1,7 +1,9 @@
-import { ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
+import { route, ScrollRestoration, type ScrollContext, type ScrollDecision } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
+import '@auwla/runtime/transitions.css';
 import { Home } from './Home.auwla';
-import { Docs } from './Docs.auwla';
+import { Docs } from './docs/Docs.auwla';
+import { PARTS, partOf } from './docs/parts';
 import { DocSearch } from './DocSearch.auwla';
 import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
@@ -9,8 +11,9 @@ import { ThemeToggle } from './ThemeToggle.auwla';
 
 const REPOSITORY = 'https://github.com/snrraptopack/memo-exp';
 
-function page(location: TransitionLocation) {
-  return location.pathname;
+/** The homepage and the docs fade into each other. Between two pages of the docs only the words change. */
+function place({ pathname }: TransitionLocation) {
+  return /^\/docs(\/|$)/.test(pathname) ? '/docs' : pathname;
 }
 
 function previewScroll({ type, url, transition }: ScrollContext): ScrollDecision {
@@ -24,73 +27,80 @@ function previewScroll({ type, url, transition }: ScrollContext): ScrollDecision
 }
 
 export function App() {
+  const path = route.pathname.replace(/\/$/, '');
+  const part = path === '/docs' || path.startsWith('/docs/') ? partOf(path) : undefined;
+
   return (
     <div class="site">
       <a class="skip-link" href="#content">"Skip to content"</a>
 
       <header class="site-header">
-        <div class="header-inner">
-          <a class="wordmark" route-to="/" aria-label="Auwla home">
-            <img src="/auwla-leaf.png" width="34" height="34" alt="" />
-            "auwla"
-          </a>
+        <a class="wordmark" route-to="/" aria-label="Auwla home">
+          <img src="/auwla-leaf.png" width="34" height="34" alt="" />
+          "auwla"
+        </a>
+        if (part) {
+          <nav class="site-nav" aria-label="Parts of the docs">
+            for (const one of PARTS) {
+              <DocsLink key={one.id} path={one.path} current={one.id === part ? 'true' : undefined}>one.name</DocsLink>
+            }
+          </nav>
+        } else {
           <nav class="site-nav" aria-label="Main navigation">
             <a route-to="/docs">"Docs"</a>
-            <DocsLink path="/docs/reference/server">"Reference"</DocsLink>
+            <DocsLink path="/docs/reference/runtime">"Reference"</DocsLink>
           </nav>
-          <div class="header-tools">
-            <DocSearch />
-            <ThemeToggle />
-            <a class="header-icon" href={REPOSITORY} aria-label="Auwla on GitHub" title="Auwla on GitHub">
-              <Icon name="github" size={18} />
-            </a>
-          </div>
+        }
+        <div class="header-tools">
+          <DocSearch />
+          <ThemeToggle />
+          <a class="header-icon" href={REPOSITORY} aria-label="Auwla on GitHub" title="Auwla on GitHub">
+            <Icon name="github" size={18} />
+          </a>
         </div>
       </header>
 
       <ScrollRestoration policy={previewScroll}>
-        <Transition id="content" name="site-page" change={page}>
+        <Transition id="content" name="site-page" look="fade" change={place}>
           <Home route="/" />
           <Docs route="/docs" />
-          <main class="wide missing" route="/*" route-status={404}>
+          <main class="missing" route="/*" route-status={404}>
             <head><title>"Page not found · Auwla"</title></head>
             <h1>"Page not found"</h1>
             <p>"The page you followed doesn't exist, or it moved."</p>
-            <a class="button-link quiet" route-to="/docs">"Browse the docs"</a>
+            <a route-to="/docs">"Go to the docs"</a>
           </main>
         </Transition>
       </ScrollRestoration>
 
-      <footer class="site-footer ruled">
-        <div class="wide footer-inner">
-          <div class="footer-brand">
-            <a class="wordmark" route-to="/">
-              <img src="/auwla-leaf.png" width="28" height="28" alt="" />
-              "auwla"
-            </a>
-            <p>"A reactive compiler for the agentic era."</p>
-          </div>
-          <nav class="footer-links" aria-label="Footer">
-            <div>
-              <h2>"Learn"</h2>
-              <DocsLink path="/docs/getting-started">"Getting started"</DocsLink>
-              <DocsLink path="/docs/state-and-derived">"State and derived values"</DocsLink>
-              <DocsLink path="/docs/how-it-works">"How it works"</DocsLink>
-            </div>
-            <div>
-              <h2>"Server"</h2>
-              <DocsLink path="/docs/server-functions">"Server functions"</DocsLink>
-              <DocsLink path="/docs/server-live">"Live data"</DocsLink>
-              <DocsLink path="/docs/deploying">"Deploying"</DocsLink>
-            </div>
-            <div>
-              <h2>"Project"</h2>
-              <a href={REPOSITORY}>"GitHub"</a>
-              <a href={REPOSITORY + '/issues'}>"Issues"</a>
-              <DocsLink path="/docs/limits">"What's not done yet"</DocsLink>
-            </div>
-          </nav>
+      <footer class="site-footer">
+        <div class="footer-brand">
+          <a class="wordmark" route-to="/">
+            <img src="/auwla-leaf.png" width="28" height="28" alt="" />
+            "auwla"
+          </a>
+          <p>"A reactive compiler for the agentic era."</p>
         </div>
+        <nav class="footer-links" aria-label="Footer">
+          <div>
+            <h2>"Learn"</h2>
+            <DocsLink path="/docs/getting-started">"Getting started"</DocsLink>
+            <DocsLink path="/docs/state-and-derived">"State and derived values"</DocsLink>
+            <DocsLink path="/docs/how-it-works">"How it works"</DocsLink>
+          </div>
+          <div>
+            <h2>"Server"</h2>
+            <DocsLink path="/docs/server-functions">"Server functions"</DocsLink>
+            <DocsLink path="/docs/server-live">"Live data"</DocsLink>
+            <DocsLink path="/docs/deploying">"Deploying"</DocsLink>
+          </div>
+          <div>
+            <h2>"Project"</h2>
+            <a href={REPOSITORY}>"GitHub"</a>
+            <a href={REPOSITORY + '/issues'}>"Issues"</a>
+            <DocsLink path="/docs/limits">"What's not done yet"</DocsLink>
+          </div>
+        </nav>
       </footer>
     </div>
   );
@@ -98,8 +108,15 @@ export function App() {
 
 <style global>
   .site {
-    min-height: 100vh;
     display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  /* The page itself is as tall as what is left of the window, for a short one too. */
+  #content {
+    display: flex;
+    flex: 1;
     flex-direction: column;
   }
 
@@ -107,153 +124,150 @@ export function App() {
     position: sticky;
     z-index: 10;
     top: 0;
-    border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--paper) 82%, transparent);
-    backdrop-filter: blur(12px);
-  }
-
-  .header-inner {
     display: flex;
     align-items: center;
-    gap: 1.75rem;
-    width: var(--page-width);
+    gap: 28px;
     min-height: var(--header-height);
-    margin-inline: auto;
-    padding-inline: 1.25rem;
+    padding-inline: var(--side);
+    background: var(--band);
+    color: var(--band-ink);
   }
 
   .wordmark {
     display: inline-flex;
     align-items: center;
-    gap: .5rem;
-    color: var(--ink);
-    font-size: 1.35rem;
-    font-weight: 820;
+    gap: 8px;
+    font-size: 22px;
+    font-weight: 800;
     letter-spacing: -.06em;
     text-decoration: none;
   }
 
   .site-nav {
     display: flex;
-    align-items: center;
-    gap: .25rem;
+    align-self: stretch;
+    gap: 4px;
   }
 
   .site-nav a {
-    padding: .4rem .7rem;
-    border-radius: var(--radius-sm);
-    color: var(--muted);
-    font-size: .9rem;
-    font-weight: 560;
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding-inline: 12px;
+    font-size: 15px;
+    font-weight: 600;
     text-decoration: none;
   }
 
-  .site-nav a:hover {
-    background: var(--accent-soft);
-    color: var(--ink);
+  .site-nav a::after {
+    position: absolute;
+    inset: auto 12px 14px;
+    height: 2px;
+    background: currentColor;
+    content: '';
+    opacity: 0;
   }
 
-  .site-nav a[aria-current="page"] {
-    color: var(--ink);
+  .site-nav a:hover::after {
+    opacity: .4;
+  }
+
+  .site-nav a[aria-current="true"]::after {
+    opacity: 1;
   }
 
   .header-tools {
     display: flex;
     align-items: center;
-    gap: .35rem;
+    gap: 4px;
     margin-inline-start: auto;
   }
 
   .header-icon {
     display: grid;
     place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border: 1px solid transparent;
+    width: 40px;
+    height: 40px;
     border-radius: var(--radius-sm);
-    color: var(--muted);
   }
 
   .header-icon:hover {
-    border-color: var(--line);
-    background: var(--surface);
-    color: var(--ink);
+    background: color-mix(in srgb, currentColor 12%, transparent);
   }
 
   .site-footer {
-    margin-top: auto;
-  }
-
-  .footer-inner {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2.5rem;
-    padding-block: 3rem 3.5rem;
-  }
-
-  .footer-brand .wordmark {
-    font-size: 1.15rem;
+    gap: 40px;
+    padding: 48px var(--side) 56px;
+    border-top: 2px solid var(--ink);
   }
 
   .footer-brand p {
     max-width: 24ch;
-    margin: .6rem 0 0;
-    color: var(--muted);
-    font-size: .9rem;
+    margin: 10px 0 0;
+    font-size: 15px;
   }
 
   .footer-links {
     display: grid;
     grid-template-columns: repeat(3, minmax(9rem, auto));
-    gap: 2.5rem;
+    gap: 40px;
   }
 
   .footer-links div {
     display: grid;
     align-content: start;
-    gap: .55rem;
+    gap: 9px;
   }
 
   .footer-links h2 {
-    margin: 0 0 .3rem;
-    color: var(--faint);
-    font: 500 .7rem/1.4 var(--mono);
-    letter-spacing: .06em;
-    text-transform: uppercase;
+    margin: 0 0 3px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.4;
   }
 
   .footer-links a {
     width: fit-content;
-    color: var(--muted);
-    font-size: .88rem;
+    font-size: 15px;
+    line-height: 1.4;
     text-decoration: none;
   }
 
   .footer-links a:hover {
-    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 
   .missing {
-    padding-block: 6rem;
+    padding: clamp(50px, 12vh, 130px) var(--side) 90px;
+    font-size: 19px;
   }
 
   .missing h1 {
-    margin: 0 0 1rem;
-    font: 400 clamp(2.4rem, 5vw, 3.6rem)/1.05 var(--serif);
-    letter-spacing: -.02em;
+    margin: 0;
+    font-size: clamp(40px, 6vw, 96px);
+    font-weight: 680;
+    line-height: 1;
+    letter-spacing: -.038em;
   }
 
   .missing p {
-    margin: 0 0 2rem;
-    color: var(--muted);
+    margin: 24px 0 18px;
+  }
+
+  .missing a {
+    font-weight: 650;
+    text-underline-offset: 4px;
   }
 
   .skip-link {
     position: fixed;
     z-index: 11;
-    padding: .65rem 1rem;
-    background: var(--accent);
-    color: var(--accent-ink);
+    padding: 10px 16px;
+    background: var(--ink);
+    color: var(--paper);
     translate: 0 -150%;
   }
 
@@ -261,48 +275,69 @@ export function App() {
     translate: 0;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .site-nav a, .header-icon, .footer-links a {
-      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-    }
-  }
-
-  @media (max-width: 48rem) {
-    .footer-inner {
+  @media (max-width: 760px) {
+    .site-footer {
       grid-template-columns: minmax(0, 1fr);
     }
   }
 
-  @media (max-width: 34rem) {
+  @media (max-width: 620px) {
     :root {
-      --header-height: 5.5rem;
+      --header-height: 3.5rem;
     }
 
-    .header-inner {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: .15rem .75rem;
-      width: calc(100% - 1.5rem);
-      padding: .45rem .4rem .25rem;
+    .site-header {
+      gap: 14px;
     }
 
     .site-nav {
-      grid-column: 1 / -1;
-      grid-row: 2;
+      gap: 14px;
+    }
+
+    .site-nav a {
+      padding-inline: 0;
+    }
+
+    .site-nav a::after {
+      inset: auto 0 12px;
     }
 
     .header-tools {
+      gap: 0;
+      margin-inline-end: -10px;
+    }
+
+    /* The four parts of the docs need a row of their own. */
+    :root:has(.docs) {
+      --header-height: 5.75rem;
+    }
+
+    .site:has(.docs) .site-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 12px;
+      align-content: center;
+    }
+
+    .site:has(.docs) .site-nav {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      gap: 22px;
+      height: 38px;
+    }
+
+    .site:has(.docs) .site-nav a::after {
+      inset: auto 0 4px;
+    }
+
+    .site:has(.docs) .header-tools {
       grid-column: 2;
       grid-row: 1;
     }
 
-    .site-nav a {
-      padding-inline: .5rem;
-    }
-
     .footer-links {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 2rem 1rem;
+      gap: 32px 16px;
     }
   }
 </style>
@@ -316,51 +351,27 @@ export function App() {
     pointer-events: none;
   }
 
-  ::view-transition-group(site-page), ::view-transition-group(docs-article) {
+  /* The bar has a picture of its own, or the pages would fade over it. */
+  .site-header {
+    view-transition-name: site-header;
+  }
+
+  ::view-transition-old(site-header), ::view-transition-new(site-header) {
     animation-duration: 180ms;
-  }
-
-  ::view-transition-old(site-page), ::view-transition-old(docs-article) {
-    animation: page-out 120ms ease both;
-  }
-
-  ::view-transition-new(site-page), ::view-transition-new(docs-article) {
-    animation: page-in 180ms ease-out both;
-  }
-
-  ::view-transition-group(docs-current) {
-    animation-duration: 220ms;
-    animation-timing-function: ease;
-  }
-
-  ::view-transition-old(docs-current), ::view-transition-new(docs-current) {
-    animation-duration: 220ms;
-  }
-
-  @keyframes page-out {
-    to {
-      opacity: 0;
-    }
-  }
-
-  @keyframes page-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
   }
 </style>
 
 <style global>
+  /* A line runs along the bar while the next page loads. */
   .site-header::after {
     position: absolute;
-    inset: auto 0 -1px;
-    block-size: 2px;
-    pointer-events: none;
-    background: var(--accent);
-    opacity: 0;
-    transition: opacity 0s;
+    inset: auto 0 0;
+    height: 2px;
+    background: currentColor;
     content: '';
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0s;
   }
 
   html[data-navigating] .site-header::after {
@@ -370,7 +381,7 @@ export function App() {
 
   @media (prefers-reduced-motion: no-preference) {
     .site-header::after {
-      background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 35% 100% no-repeat;
+      background: linear-gradient(90deg, transparent, currentColor, transparent) 0 0 / 35% 100% no-repeat;
     }
 
     html[data-navigating] .site-header::after {

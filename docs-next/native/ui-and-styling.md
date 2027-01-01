@@ -8,9 +8,68 @@ For core authoring guides, refer to [Styling](../styling.md), [Two-way bindings]
 
 ## Standard HTML works out of the box
 
-You never import `<View>` or `<Text>` wrappers. Semantic HTML — layout containers, typography, lists (with `list-style` and `::marker`), buttons, links, [`<table>`](../../verse/writing/html.md#tables), [`<progress>` and `<meter>`](../../verse/writing/html.md#progress-bars-and-meters), `<details>`/`<summary>`, `<dialog>`, forms, `<img>`, inline `<svg>`, 2D `<canvas>`, and (on phones) `<video>`, `<audio>`, and `<iframe>` — all compile directly to native elements.
+You never import `<View>` or `<Text>` wrappers. Semantic HTML — layout containers, typography, lists (with `list-style` and `::marker`), buttons, links, [`<table>`](#tables), [`<progress>` and `<meter>`](#progress-bars-and-meters), `<details>`/`<summary>`, `<dialog>`, forms, `<img>`, inline `<svg>`, 2D `<canvas>`, and (on phones) `<video>`, `<audio>`, and `<iframe>` — all compile directly to native elements.
 
 A few tags, such as `<embed>` and `<object>`, have no native counterpart yet. If you use one, the build prints the exact file and line.
+
+### Tables
+
+Write a `<table>` as you would for a browser. All rows get the same columns, each as wide as its content needs. `colspan`, `rowspan`, `<col>`, `<caption>`, `border-collapse`, `border-spacing` and `table-layout: fixed` work.
+
+A table is often wider than a phone. Put it in a box that scrolls sideways, and say in the cells what has to stay on one line:
+
+```tsx
+export function Prices() {
+  return (
+    <div class="wide">
+      <table>
+        <tbody>
+          <tr><th>"Room"</th><th>"Monday to Thursday"</th><th>"Friday to Sunday"</th></tr>
+          <tr><td>"Garden"</td><td>"GHS 480 a night"</td><td>"GHS 620 a night"</td></tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+<style>
+  .wide { overflow-x: auto; }
+  .wide th, .wide td { padding: 8px 12px; white-space: nowrap; }
+</style>
+```
+
+### Progress bars and meters
+
+A `<progress>` shows how far something has come. Give it the `value` that is done and the `max` there is to do. Without a `value` nobody knows how far it is, and the bar moves until you give it one:
+
+```tsx
+export function Upload() {
+  let sent: number | undefined;
+  let total = 12;
+
+  return (
+    <section>
+      <label>"Your photos" <progress class="sent" value={sent} max={total} /></label>
+      <button @click={sent = (sent ?? 0) + 1}>"Send one"</button>
+    </section>
+  );
+}
+
+<style>
+  .sent { width: 100%; accent-color: #1098ad; }
+</style>
+```
+
+A `<meter>` shows how much there is of something, such as the space used on a disk: `<meter value={used} low={0.5} high={0.8} optimum={0} />`. The bar is green in the part where `optimum` is, yellow one part further, and red in the third.
+
+For a look of your own, set `appearance: none` and style the parts of the bar. Browsers have two sets of names for them, so a web app writes both, and a native app takes either:
+
+```css
+.sent { appearance: none; height: 12px; border: none; border-radius: 6px; background: #e9ecf4; overflow: hidden; }
+.sent::-webkit-progress-bar { background: #e9ecf4; }
+.sent::-webkit-progress-value { background: #7048e8; }
+.sent::-moz-progress-bar { background: #7048e8; }
+```
 
 ---
 

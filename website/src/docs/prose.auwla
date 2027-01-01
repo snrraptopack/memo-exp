@@ -1,0 +1,256 @@
+<style global>
+  /* The text of a page, as `scripts/prebuild-docs.ts` writes it. */
+  .prose {
+    color: var(--ink-soft);
+    font-size: 17px;
+    line-height: 1.66;
+    overflow-wrap: anywhere;
+  }
+
+  .prose :is(h2, h3, h4) {
+    color: var(--ink);
+    line-height: 1.15;
+    overflow-wrap: normal;
+    text-wrap: balance;
+  }
+
+  .prose h2 {
+    margin: 2.1em 0 .55em;
+    font-size: clamp(27px, 2.5vw, 36px);
+    font-weight: 680;
+    letter-spacing: -.03em;
+  }
+
+  .prose h3 {
+    margin: 2.1em 0 .5em;
+    font-size: 22px;
+    font-weight: 680;
+    letter-spacing: -.02em;
+  }
+
+  .prose h4 {
+    margin: 1.9em 0 .4em;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+  }
+
+  .prose > :first-child {
+    margin-top: 0;
+  }
+
+  .prose p, .prose :is(ul, ol) {
+    margin: 1em 0;
+  }
+
+  .prose :is(ul, ol) {
+    padding-inline-start: 1.25em;
+  }
+
+  .prose li + li {
+    margin-top: .35em;
+  }
+
+  .prose li::marker {
+    color: var(--muted);
+  }
+
+  .prose strong {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .prose a {
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration-color: color-mix(in srgb, var(--ink) 38%, transparent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+  }
+
+  .prose a:hover {
+    background: var(--light);
+    color: #14151a;
+    text-decoration-color: currentColor;
+  }
+
+  .prose .anchor {
+    margin-inline-start: .35em;
+    color: var(--muted);
+    font-weight: 500;
+    text-decoration: none;
+    opacity: 0;
+  }
+
+  .prose .anchor::after {
+    content: '#';
+  }
+
+  .prose :is(h2, h3):hover .anchor, .prose .anchor:focus-visible {
+    opacity: 1;
+  }
+
+  .prose :not(pre) > code {
+    padding: .14em .36em;
+    border-radius: 5px;
+    background: var(--tint);
+    color: var(--ink);
+    font: 500 .86em var(--mono);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  .prose :is(h2, h3, h4) code {
+    padding: 0;
+    background: none;
+    font-size: .92em;
+    font-weight: 650;
+    letter-spacing: -.04em;
+  }
+
+  .prose a > code {
+    color: inherit;
+  }
+
+  .prose blockquote {
+    margin: 1.6em 0;
+    padding: 18px 22px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--light) 24%, var(--paper));
+    color: var(--ink);
+  }
+
+  .prose blockquote > :first-child {
+    margin-top: 0;
+  }
+
+  .prose blockquote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .prose .table {
+    margin: 1.7em 0;
+    overflow-x: auto;
+  }
+
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15.5px;
+    line-height: 1.5;
+    overflow-wrap: normal;
+  }
+
+  .prose table:has(tr > :nth-child(3)) {
+    min-width: 32rem;
+  }
+
+  .prose :is(th, td) {
+    padding: 11px 20px 11px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .prose th {
+    padding-top: 0;
+    border-bottom: 2px solid var(--ink);
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .prose td code {
+    white-space: nowrap;
+  }
+
+  .prose img {
+    max-width: 100%;
+  }
+
+  .prose hr {
+    margin: 2.5rem 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  /* Code stands in the editor of the home page's film, by day and by night. */
+  .code-block {
+    margin: 1.6em 0;
+    border: 1px solid light-dark(#1f1f1f, #383b43);
+    border-radius: var(--radius);
+    background: #1f1f1f;
+    color: #ccc;
+    overflow: hidden;
+  }
+
+  .code-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    padding: 0 6px 0 20px;
+    border-bottom: 1px solid #2b2b2b;
+    background: #181818;
+    font: 500 13px var(--mono);
+  }
+
+  .code-copy {
+    padding: 5px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: #b4b6bb;
+    font: 600 13px "Schibsted Grotesk", system-ui, sans-serif;
+  }
+
+  .code-copy:hover, .code-copy[data-copy-state] {
+    background: #33353a;
+    color: #fff;
+  }
+
+  .code-block :focus-visible {
+    outline-color: #fff;
+    outline-offset: -3px;
+  }
+
+  .code-block pre {
+    margin: 0;
+    padding: 18px 20px 20px;
+    font: 400 14px/1.72 var(--mono);
+    font-variant-ligatures: none;
+    tab-size: 2;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #55575d transparent;
+  }
+
+  .code-block code {
+    font: inherit;
+  }
+
+  .code-block i {
+    font-style: normal;
+  }
+
+  @media (max-width: 860px) {
+    .prose table:not(:has(tr > :nth-child(3))) {
+      table-layout: fixed;
+      overflow-wrap: anywhere;
+    }
+
+    .prose table:not(:has(tr > :nth-child(3))) code {
+      white-space: normal;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .code-block pre {
+      padding-inline: 16px;
+      font-size: 13px;
+    }
+
+    .code-bar {
+      padding-left: 16px;
+    }
+  }
+</style>

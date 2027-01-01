@@ -99,11 +99,11 @@ export function Story({ samples, onLight }: { samples: HomeSamples; onLight: (co
   /* The film's chapters, standing up: one thin line, in the middle of the screen. */
   .rail {
     position: sticky;
-    top: 0;
+    top: var(--header-height);
     display: grid;
     align-content: center;
     align-self: start;
-    height: 100svh;
+    height: calc(100svh - var(--header-height));
   }
 
   .rail a {
@@ -203,16 +203,13 @@ export function Story({ samples, onLight }: { samples: HomeSamples; onLight: (co
 
     .rail {
       z-index: 3;
-      top: 10px;
       display: flex;
       flex-wrap: wrap;
       gap: 0 4px;
       height: auto;
-      margin: 0 -6px;
-      padding: 8px 12px 4px;
-      border-radius: 10px;
+      margin-inline: calc(var(--side) * -1);
+      padding: 4px var(--side);
       background: var(--light);
-      box-shadow: 0 6px 22px rgb(20 21 26 / .24);
     }
 
     .rail::before {
@@ -248,7 +245,7 @@ export function Story({ samples, onLight }: { samples: HomeSamples; onLight: (co
 
     .stop {
       min-height: 0;
-      scroll-margin-top: 70px;
+      scroll-margin-top: 30px;
     }
   }
 </style>

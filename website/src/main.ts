@@ -2,6 +2,7 @@ import { mount } from '@auwla/runtime';
 import { startDevtools } from '@auwla/devtools';
 import { App } from './App.auwla';
 import './theme.auwla';
+import './docs/prose.auwla';
 
 mount('root', App);
 

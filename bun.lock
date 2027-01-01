@@ -301,8 +301,6 @@
         "@auwla/router": "workspace:*",
         "@auwla/runtime": "workspace:*",
         "@auwla/server": "workspace:*",
-        "@fontsource-variable/geist": "5.3.0",
-        "@fontsource-variable/newsreader": "5.3.0",
         "@shikijs/core": "4.6.0",
         "@shikijs/engine-javascript": "4.6.0",
         "@shikijs/langs": "4.6.0",

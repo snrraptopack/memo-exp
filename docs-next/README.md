@@ -1,6 +1,6 @@
 # Auwla
 
-Auwla is a UI framework where you write ordinary JavaScript or TypeScript, and
+Auwla is a reactive compiler. You write ordinary JavaScript or TypeScript, and
 the page updates when the values it reads change.
 
 You can write components in standard `.tsx` or in `.auwla`. We prefer `.auwla`
@@ -27,7 +27,7 @@ export function Counter() {
 `doubled` is computed from `count`, so it updates too. You don't wrap anything in
 `useState` or a signal.
 
-Auwla is a compiler. It reads your code at build time, sees which values depend on
+The compiler reads your code at build time, sees which values depend on
 which, and outputs JavaScript that updates only the parts of the page that changed.
 Components run once. There is no virtual DOM.
 
@@ -112,19 +112,19 @@ change the data.
 
 ### Prepare for production
 
-Review how the pieces fit together, then protect and deploy the app. Package
-components and helpers when you need to share them across apps.
+Review how the pieces fit together, and what protects the app. Package components
+and helpers when you need to share them across apps.
 
 - [Best practices](./best-practices.md)
 - [Security](./security.md)
-- [Deploying](./deploying.md)
-- [Several server instances](./server-instances.md)
 - [Publishing packages](./packages.md)
 
-### Targets
+### Deploy
 
-Platform-specific guides for running and deploying Auwla apps.
+Build the app and run it: on a server of your own, on several, or on a platform.
 
+- [Deploying](./deploying.md)
+- [Several server instances](./server-instances.md)
 - [Bun](./targets/bun.md)
 - [Node.js](./targets/node.md)
 - [Cloudflare Workers](./targets/cloudflare.md)
@@ -133,8 +133,8 @@ Platform-specific guides for running and deploying Auwla apps.
 ### Native (Experimental)
 
 Write as one: compile your standard Auwla web app — HTML tags, CSS, reactivity,
-routing, and server functions — into a native desktop or Android app with a single
-command.
+routing, and server functions — into a native desktop, Android or iPhone app with a
+single command. The iPhone app runs in the simulator so far.
 
 - [Overview and getting started](./native/README.md)
 - [HTML, styling, forms, media and motion](./native/ui-and-styling.md)

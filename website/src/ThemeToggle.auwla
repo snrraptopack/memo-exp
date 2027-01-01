@@ -59,18 +59,15 @@ export function ThemeToggle() {
   .theme-toggle {
     display: grid;
     place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
+    width: 40px;
+    height: 40px;
     padding: 0;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted);
+    background: none;
   }
 
   .theme-toggle:hover {
-    border-color: var(--line);
-    background: var(--surface);
-    color: var(--ink);
+    background: color-mix(in srgb, currentColor 12%, transparent);
   }
 </style>

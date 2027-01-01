@@ -1,6 +1,6 @@
 # Native apps (Experimental)
 
-> **Build as one.** Everything you write for the web in Auwla — your `.auwla` components, HTML tags, CSS, reactivity, `@event` modifiers, `bind`, `<Transition>`, routing, `$fetch`, `$forms`, server functions, and live data — compiles directly into a native desktop or Android app **with a single command**.
+> **Build as one.** Everything you write for the web in Auwla — your `.auwla` components, HTML tags, CSS, reactivity, `@event` modifiers, `bind`, `<Transition>`, routing, `$fetch`, `$forms`, server functions, and live data — compiles directly into a native desktop, Android or iPhone app **with a single command**. The iPhone app is the newest: it runs in the simulator, and can't be published yet.
 
 You do **not** rewrite your interface with `<View>` and `<Text>`, maintain a second mobile codebase, or learn a separate styling engine. There is no WebView either: `@auwla/universal` compiles your standard Auwla web app for [Lynx](https://lynxjs.org), rendering real native views and native text on the device while your web build stays untouched with **zero** native code in its bundle.
 
@@ -13,7 +13,7 @@ You do **not** rewrite your interface with `<View>` and `<Text>`, maintain a sec
                │                           │
       <div>, <p>, <input>        native views, text, fields
                │                           │
-           Browser                 Desktop window / Android
+           Browser               Desktop, Android, iPhone
 ```
 
 ---
@@ -52,7 +52,7 @@ That single flag is all it takes to make your existing web app build natively (`
 
 ---
 
-## One component, three platforms
+## One component, every platform
 
 Write ordinary Auwla markup and CSS — no platform imports, no `if (isNative)` branches:
 
@@ -114,7 +114,7 @@ export function QuickCounter() {
 ```
 
 - **In the browser**, this renders real `<main>`, `<h1>`, `<p>`, and `<button>` elements and updates `document.title`.
-- **On desktop and Android**, the exact same component compiles to native views and native text, updates the desktop window title from `<head>`, and runs Auwla's compiled reactivity with no browser engine involved.
+- **On desktop, Android and iPhone**, the exact same component compiles to native views and native text, updates the desktop window title from `<head>`, and runs Auwla's compiled reactivity with no browser engine involved.
 
 ---
 

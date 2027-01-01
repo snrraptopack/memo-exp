@@ -77,7 +77,7 @@ auwla({
 ```
 
 Sizes are bytes, or a number with `B`, `kB`, `KiB`, `MB` or `MiB`. A build over its
-budget fails with [AW-P007](errors.md#aw-p007).
+budget fails with [AW-P007](./errors.md#aw-p007).
 
 ## Generated files
 

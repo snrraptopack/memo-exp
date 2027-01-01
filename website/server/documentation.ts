@@ -5,6 +5,7 @@ import {
   searchSectionsJson,
 } from 'virtual:auwla-website/docs';
 import type { HomeSampleName } from '../scripts/home-samples';
+import type { PartId } from '../src/docs/parts';
 
 type LocalPath = `/${string}`;
 
@@ -15,6 +16,7 @@ interface DocLink {
 
 interface DocGroup {
   title: string;
+  part: PartId;
   pages: DocLink[];
 }
 
@@ -29,6 +31,9 @@ interface SearchSection {
 export interface RenderedDocument {
   path: string;
   title: string;
+  /** The title as HTML, and the page's first paragraph. Both stand on its band. */
+  heading: string;
+  lead: string;
   description: string;
   section: string;
   source: string;

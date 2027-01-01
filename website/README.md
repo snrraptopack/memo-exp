@@ -19,12 +19,21 @@ bun run start
 
 `bun run start --port 3080` selects a port.
 
-The `/docs` section renders Markdown directly from `../docs-next/`. The overview
-comes from `README.md`, and each guide and reference has its own URL. Edit the
-Markdown there to update the content. The guide index in `docs-next/README.md`
-sets the sidebar and reading order. The server applies Auwla's editor grammar
-to JSX+ examples. Auwla server functions supply the sidebar and pages, and
-`$routed` retains their results in the browser's route state.
+## The docs
+
+The `/docs` pages are the Markdown files in `../docs-next/`. Edit them there.
+`scripts/prebuild-docs.ts` turns them into HTML when the website is built, with the
+code colored by Auwla's own editor grammar. Server functions supply the sidebar and
+the pages, and `$routed` keeps them in the browser's route state.
+
+- The lists under "Docs" in `docs-next/README.md` are the sidebar and the reading
+  order. The text of a link there is the page's name in the sidebar.
+- The docs have four parts, the links in the bar at the top: Learn, Server, Devices
+  and Reference. `src/docs/parts.ts` says which part a page belongs to. All pages of
+  one list must be in the same part.
+- The build stops with a message when a page is in no list, a list mixes parts, or a
+  link to another `.md` file leads to no page.
+- The pages have one color, `--light` in `src/theme.auwla`. Only the homepage changes it.
 
 ## The homepage
 

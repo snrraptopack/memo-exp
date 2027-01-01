@@ -114,19 +114,17 @@ export function DocSearch() {
     align-items: center;
     gap: .5rem;
     min-width: 13rem;
-    height: 2.25rem;
-    padding: 0 .4rem 0 .7rem;
-    border: 1px solid var(--line);
+    height: 2.375rem;
+    padding: 0 .45rem 0 .75rem;
+    border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
     border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--faint);
-    font-size: .875rem;
-    box-shadow: var(--shadow-sm);
+    background: none;
+    font-size: .9375rem;
+    font-weight: 500;
   }
 
   .search-open:hover {
-    border-color: var(--line-strong);
-    color: var(--muted);
+    background: color-mix(in srgb, currentColor 9%, transparent);
   }
 
   .search-open-label {
@@ -138,18 +136,19 @@ export function DocSearch() {
     width: min(calc(100% - 2rem), 40rem);
     max-height: min(78dvh, 38rem);
     margin: min(12dvh, 6.5rem) auto auto;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    border: 0;
+    border-radius: var(--radius);
     padding: 0;
     background: var(--surface);
     color: var(--ink);
+    font-size: 1rem;
+    font-weight: 400;
     overflow: auto;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow);
   }
 
   .docs-search::backdrop {
     background: var(--backdrop);
-    backdrop-filter: blur(3px);
   }
 
   .search-controls {
@@ -160,9 +159,8 @@ export function DocSearch() {
     align-items: center;
     gap: .65rem;
     padding: .5rem .6rem .5rem 1rem;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 2px solid var(--ink);
     background: var(--surface);
-    color: var(--faint);
   }
 
   .search-controls input {
@@ -208,32 +206,32 @@ export function DocSearch() {
   }
 
   .search-results a:hover, .search-results a:focus-visible {
-    background: var(--accent-soft);
+    background: var(--light);
+    color: #14151a;
+    outline: none;
   }
 
-  .search-results a:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+  .search-results a:hover :is(.result-page, .result-snippet), .search-results a:focus-visible :is(.result-page, .result-snippet) {
+    color: inherit;
   }
 
   .result-page {
-    color: var(--accent);
-    font-size: .72rem;
+    color: var(--muted);
+    font-size: .875rem;
     font-weight: 600;
-    letter-spacing: .02em;
   }
 
   .result-heading {
-    color: var(--ink);
-    font-size: .95rem;
-    font-weight: 650;
+    font-size: 1.0625rem;
+    font-weight: 680;
+    letter-spacing: -.01em;
     overflow-wrap: anywhere;
   }
 
   .result-snippet {
     display: -webkit-box;
     color: var(--muted);
-    font-size: .84rem;
+    font-size: .9375rem;
     line-height: 1.45;
     overflow: hidden;
     overflow-wrap: anywhere;
@@ -262,16 +260,15 @@ export function DocSearch() {
     font-weight: 600;
   }
 
-  @media (max-width: 48rem) {
+  /* Beside the parts of the docs, the bar has no room for the words from here on. */
+  @media (max-width: 52rem) {
     .search-open {
       min-width: 0;
-      width: 2.25rem;
+      width: 40px;
+      height: 40px;
       padding: 0;
       justify-content: center;
       border-color: transparent;
-      background: transparent;
-      color: var(--muted);
-      box-shadow: none;
     }
 
     .search-open-label, .search-open kbd {
