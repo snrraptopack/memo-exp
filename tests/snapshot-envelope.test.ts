@@ -182,8 +182,13 @@ describe('source-state snapshot envelope (RFC §16.6)', () => {
     setActiveDataRuntime(target);
     const restored = target.$fetch('/api/items');
     await Promise.resolve();
+    // The answer that came along shows at once, and the request is made again behind it.
     expect(restored.data).toEqual([{ id: 'n1' }]);
-    expect(refreshCount).toBe(before);
+    expect(refreshCount).toBe(before + 1);
+    await waitFor(() => {
+      expect(restored.refreshing).toBe(false);
+    });
+    expect(restored.data).toEqual([]);
   });
 
   it('omits idle entries from the envelope', async () => {
