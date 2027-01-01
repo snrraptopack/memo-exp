@@ -1,7 +1,7 @@
 {
   "name": "@auwla/language-service",
   "version": "0.0.5",
-  "description": "TypeScript language-service diagnostics and code fixes for auwla",
+  "description": "Auwla diagnostics and quick fixes in TypeScript editors",
   "type": "module",
   "sideEffects": false,
   "engines": {

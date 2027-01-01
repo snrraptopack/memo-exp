@@ -1,7 +1,7 @@
 {
   "name": "@auwla/data",
   "version": "0.0.5",
-  "description": "Browser-first fetch resources and callable actions for auwla",
+  "description": "Requests, live data and server function calls for Auwla apps",
   "type": "module",
   "sideEffects": false,
   "files": [

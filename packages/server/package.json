@@ -1,7 +1,7 @@
 {
   "name": "@auwla/server",
   "version": "0.0.3",
-  "description": "Server rendering reference for auwla (LinkeDOM tier)",
+  "description": "Server functions, server-rendered pages, live queries and push for Auwla apps",
   "type": "module",
   "sideEffects": false,
   "files": [

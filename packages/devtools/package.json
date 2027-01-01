@@ -1,7 +1,7 @@
 {
   "name": "@auwla/devtools",
   "version": "0.0.1",
-  "description": "Browser devtools for auwla applications, in development: inspect, record and trace changes",
+  "description": "Devtools for Auwla apps, on the page itself: see what made each part and record what changed it",
   "type": "module",
   "sideEffects": false,
   "files": [

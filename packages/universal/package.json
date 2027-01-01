@@ -1,7 +1,7 @@
 {
   "name": "@auwla/universal",
   "version": "0.0.0",
-  "description": "One Auwla app for the browser, a desktop window and a phone, through Lynx",
+  "description": "One Auwla app for the browser, a desktop window, Android and the iPhone",
   "type": "module",
   "sideEffects": [
     "*.css",

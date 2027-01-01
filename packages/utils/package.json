@@ -1,7 +1,7 @@
 {
   "name": "@auwla/utils",
   "version": "0.0.1",
-  "description": "Optional utilities for auwla applications",
+  "description": "Optional helpers for Auwla apps",
   "type": "module",
   "sideEffects": false,
   "files": [

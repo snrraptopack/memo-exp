@@ -1,7 +1,7 @@
 {
   "name": "@auwla/vite",
   "version": "0.0.9",
-  "description": "Vite 8 adapter for connected auwla module graphs",
+  "description": "The Auwla command line and Vite plugin: dev, build and deploy",
   "type": "module",
   "engines": {
     "node": ">=24.11.0"

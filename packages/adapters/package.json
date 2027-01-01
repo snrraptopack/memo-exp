@@ -1,7 +1,7 @@
 {
   "name": "@auwla/adapters",
   "version": "0.0.1",
-  "description": "Web-standard and Node runtime adapters for auwla fullstack handlers",
+  "description": "Connects the server of an Auwla app to Bun, Node or Cloudflare Workers",
   "type": "module",
   "sideEffects": [
     "./dist/node-globals.js",

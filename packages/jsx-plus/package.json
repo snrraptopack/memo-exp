@@ -1,7 +1,7 @@
 {
   "name": "@auwla/jsx-plus",
   "version": "0.0.0",
-  "description": "The .auwla language for auwla: markup with components, read by the compiler and the editor",
+  "description": "The .auwla language: markup with plain JavaScript in it, for the compiler and the editor",
   "type": "module",
   "files": [
     "dist",

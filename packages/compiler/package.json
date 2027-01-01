@@ -1,7 +1,7 @@
 {
   "name": "@auwla/compiler",
   "version": "0.0.0",
-  "description": "The auwla compiler: components, server functions and pages, for every build tool",
+  "description": "The Auwla compiler: turns plain JavaScript and markup into code that updates the page, for every build tool",
   "type": "module",
   "files": [
     "dist",

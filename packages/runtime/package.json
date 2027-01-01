@@ -1,7 +1,7 @@
 {
   "name": "@auwla/runtime",
   "version": "0.0.9",
-  "description": "Dependency-free runtime for auwla's compiler-analyzed DOM updates",
+  "description": "The runtime that compiled Auwla apps run on",
   "type": "module",
   "auwla": {
     "runtimeABI": [1]
