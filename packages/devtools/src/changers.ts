@@ -4,6 +4,7 @@
  * with each listener, the state its code writes (`SiteNote.writes`). Read from the notes only: no
  * code of the app runs to find them.
  */
+import { markHandle } from '@auwla/runtime';
 import { siteRelations } from '@auwla/runtime/hot';
 import type { ServerEvent } from './server';
 import { settings } from './settings';
@@ -31,10 +32,17 @@ export interface ServerRead {
   readonly live: readonly string[];
 }
 
-/** Controls and server reads for a selection. `frame` refreshes both from the same notes. */
-export function selectionFor(element: Element | null, _frame: number, traffic: readonly ServerEvent[] = []) {
+export interface Selection {
+  readonly changers: readonly Changer[];
+  readonly serverReads: readonly ServerRead[];
+}
+
+const NOTHING: Selection = markHandle({ changers: [], serverReads: [] });
+
+/** Controls and server reads for a selection. Looks at the whole page: ask when it updated, not when it was scrolled. */
+export function selectionFor(element: Element | null, traffic: readonly ServerEvent[] = []): Selection {
   if (element === null) {
-    return { changers: [], serverReads: [] };
+    return NOTHING;
   }
 
   const { inspector, document } = settings;
@@ -71,7 +79,7 @@ export function selectionFor(element: Element | null, _frame: number, traffic: r
     if (same !== undefined) continue;
     changers.push({ element: control, event: note.name, label: named(control), changes, doable: DOABLE.has(note.name) });
   }
-  return { changers, serverReads };
+  return markHandle({ changers: changers.map(markHandle), serverReads });
 }
 
 /** The keys each read got live updates for, as seen so far. */

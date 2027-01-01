@@ -85,12 +85,12 @@ it('takes `document.createElement` for the browser\'s where the page only reads 
   // A name for it, used to read from it.
   expect(emitted(`${unknown} const page = document; export const first = () => page.querySelector('p');`, call)).not.toMatch(foreign);
   // The framework's own packages hand it to nobody.
-  const devtools = { './tools.ts': `const started = new WeakMap(); export const start = () => { const page = globalThis; page.tools = 1; return started.get(document); };` };
+  const tools = { './tools.ts': `const started = new WeakMap(); export const start = () => { const page = globalThis; page.tools = 1; return started.get(document); };` };
   const withTools = Object.values(compileModules({
-    './App.tsx': `${unknown} import { start } from '@auwla/devtools'; start();
+    './App.tsx': `${unknown} import { start } from '@auwla/utils'; start();
       export function App() { const rows = [{ id: 1 }]; return <button onClick={() => { ${call} }}>{rows[0].id}</button>; }`,
-    ...devtools,
-  }, { entries: ['./App.tsx'], resolveImport: (specifier) => specifier === '@auwla/devtools' ? './tools.ts' : undefined })).join('\n');
+    ...tools,
+  }, { entries: ['./App.tsx'], resolveImport: (specifier) => specifier === '@auwla/utils' ? './tools.ts' : undefined })).join('\n');
   expect(withTools).not.toMatch(foreign);
 
   // Handed on, or written to through the name, it may hold anything.

@@ -1,13 +1,11 @@
 /**
- * The devtools (`wiki/devtools.md`): turn on, hover, select, inspect. The devtools' sources are compiled
- * with the Auwla compiler, as an application that uses them would compile them, and run over a
+ * The devtools (`wiki/devtools.md`): turn on, hover, select, inspect. They are built as they are published, and run over a
  * page whose components are the runtime's own development records (`runtime/src/hot.ts`).
  */
 import { afterEach, beforeAll, expect, it } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Window } from 'happy-dom';
-import { compileModules } from '../../compiler/src';
 import { createApplicationRuntime, invalidateEntity, registerEntity, runWithApplicationRuntime, setScheduler, type ApplicationRuntime } from '../../runtime/src/kernel';
 import { createCompiledValue, defineComponent, type PropsCell } from '../../runtime/src/components';
 import { createValueSlot } from '../../runtime/src/render-value';
@@ -15,28 +13,17 @@ import { mount } from '../../runtime/src/mount';
 import { componentAt, componentSource, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin } from '../../runtime/src/hot';
 import { noteSite } from '../../runtime/src/site-notes';
 import { describe as describeValue, fields } from '../src/describe';
+import { builtDevtools, emptyFolder, settle, type StartDevtools } from './helpers';
 
 const window = new Window({ url: 'http://localhost:3000' });
 const document = window.document as unknown as Document;
 const runtimes: ApplicationRuntime[] = [];
 const started: { dispose(): void }[] = [];
-type Start = (options: object) => { dispose(): void };
-let startDevtools: Start;
+const out = emptyFolder('.out');
+let startDevtools: StartDevtools;
 
 beforeAll(async () => {
-  // Compile every source file together, as one application would, into `tests/.out`.
-  const source = join(import.meta.dir, '../src');
-  const modules: Record<string, string> = {};
-  for (const file of readdirSync(source)) modules[`./src/${file}`] = readFileSync(join(source, file), 'utf8');
-  const compiled = compileModules(modules, { runtimePath: '@auwla/runtime' });
-  const out = join(import.meta.dir, '.out');
-  rmSync(out, { recursive: true, force: true });
-  for (const [id, code] of Object.entries(compiled)) {
-    const file = join(out, id);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, code);
-  }
-  ({ startDevtools } = await import(join(out, 'src/index.ts')) as { startDevtools: Start });
+  startDevtools = await builtDevtools(out);
 });
 
 afterEach(() => {
@@ -101,12 +88,11 @@ function page(): { host: HTMLElement; clicks: () => number; rename: (text: strin
   return { host, clicks: () => clicks, rename };
 }
 
-/** The devtools update in their own application, after the event that changed them. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const inspector = { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin };
 
 /** Start the devtools; their page-wide listeners attach when their root's ref mounts. */
 async function start(): Promise<ShadowRoot> {
-  started.push(startDevtools({ document, inspector: { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin } }));
+  started.push(startDevtools({ document, inspector }));
   await settle();
   return document.querySelector('auwla-devtools')!.shadowRoot!;
 }
@@ -184,6 +170,59 @@ it('selects on click without the app seeing the click, and inspects the componen
   expect(shadow.querySelector('.toolbar')).not.toBeNull();
 });
 
+it('gives the page its clicks again once a part is picked, until V picks another', async () => {
+  const { host, clicks } = page();
+  const shadow = await start();
+  const title = () => shadow.querySelector('.panel h1')!.textContent;
+  await key({ code: 'KeyA', altKey: true });
+  await click(host.querySelector('span')!);
+  expect(clicks()).toBe(0);
+
+  await click(host.querySelector('span')!);
+  await click(host.querySelector('ul')!);
+  expect(clicks()).toBe(1);
+  expect(title()).toBe('TodoItem');
+
+  await key({ key: 'v' });
+  await click(host.querySelector('ul')!);
+  expect(clicks()).toBe(1);
+  expect(title()).toBe('TodoList');
+
+  // Nothing follows the pointer either, when no part is being picked.
+  await hover(host.querySelector('span')!);
+  expect(shadow.querySelector('.tag')).toBeNull();
+});
+
+it('takes no part in the page: it has a runtime of its own, and looks only after the page is done', async () => {
+  const imports = [...readFileSync(join(out, 'devtools.js'), 'utf8').matchAll(/^import .* from "(.+)";$/gm)];
+  expect(imports.map(([, specifier]) => specifier)).toEqual(['@auwla/runtime/hot']);
+
+  const { host, rename } = page();
+  await start();
+  await key({ code: 'KeyA', altKey: true });
+  await click(host.querySelector('li')!);
+
+  let looked = 0;
+  const records = { componentAt: inspector.componentAt, sitesWithin: inspector.sitesWithin };
+  inspector.componentAt = (node) => { looked++; return records.componentAt(node); };
+  inspector.sitesWithin = (element) => { looked++; return records.sitesWithin(element); };
+  try {
+    rename('One');
+    rename('Two');
+    expect(looked).toBe(0);
+    await settle();
+    const afterUpdates = looked;
+    expect(afterUpdates).toBeGreaterThan(0);
+
+    // A scroll moves the boxes, and searches nothing.
+    window.dispatchEvent(new window.Event('scroll'));
+    await settle();
+    expect(looked).toBe(afterUpdates);
+  } finally {
+    Object.assign(inspector, records);
+  }
+});
+
 it('follows the page: the panel shows the props after an update, and drops a part that left', async () => {
   const { host, rename } = page();
   const shadow = await start();
@@ -212,6 +251,8 @@ it('opens and closes the panel from the toolbar or P, and moves it by its tabs b
   toggle.click();
   await settle();
   expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Click a part of the page to inspect it.');
+  await key({ key: 'v' });
+  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Press Select (V), then click a part of the page.');
   await key({ key: 'p' });
   expect(shadow.querySelector('.panel')).toBeNull();
   await key({ key: 'p' });

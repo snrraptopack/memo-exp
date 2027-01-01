@@ -8,7 +8,7 @@
     "declarationMap": true,
     "rootDir": "src",
     "outDir": "dist",
-    "types": ["node"]
+    "types": ["node", "@auwla/jsx-plus/types"]
   },
   "include": ["src"],
   "exclude": ["dist"]

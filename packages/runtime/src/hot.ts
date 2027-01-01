@@ -394,7 +394,7 @@ export function sitesWithin(element: Node): SiteNote[] {
 export function sitesUnder(root: Node): SiteNote[] {
   const found: SiteNote[] = [];
   const visit = (node: Node): void => {
-    found.push(...notesOf(node));
+    for (const note of notesOf(node)) found.push(note);
     for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
   };
   visit(root);

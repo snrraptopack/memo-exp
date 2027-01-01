@@ -5,6 +5,7 @@
  * read applies (`live-protocol.ts`, `snapshot-applied`). The devtools install the sink while they
  * run, and pass on what they receive to a sink that was there before. No payloads are reported.
  */
+import { markHandle } from '@auwla/runtime';
 
 /** One request to the server: a server function's call, a read, the live channel. */
 export interface ServerCall {
@@ -108,6 +109,7 @@ function receive(domain: string, event: string, details: unknown): void {
     };
   }
   if (reported === null) return;
+  markHandle(reported);
   for (const listener of listeners) {
     try { listener(reported); } catch { /* One listener must not stop the others. */ }
   }
@@ -193,5 +195,27 @@ export function exchanges(traffic: readonly ServerEvent[]): Exchange[] {
     if (cause !== undefined) cause.follow.push(event);
     else found.push({ lead: event, follow: [] });
   }
-  return found.reverse();
+  return found.reverse().map(markHandle);
 }
+
+/** `traffic` with what was reported since, newest first. An answer takes the place of its request. */
+export function withEvents(traffic: readonly ServerEvent[], events: readonly ServerEvent[]): readonly ServerEvent[] {
+  const calls = new Map<number, number>();
+  const oldestFirst = [...traffic].reverse();
+  oldestFirst.forEach((event, at) => {
+    if (event.type === 'call') calls.set(event.id, at);
+  });
+  for (const event of events) {
+    const at = event.type === 'call' ? calls.get(event.id) : undefined;
+    if (at !== undefined) {
+      oldestFirst[at] = event;
+      continue;
+    }
+    if (event.type === 'call') calls.set(event.id, oldestFirst.length);
+    oldestFirst.push(event);
+  }
+  return oldestFirst.slice(-MOST_TRAFFIC).reverse();
+}
+
+/** How much of what the page and its server said is kept. */
+const MOST_TRAFFIC = 200;

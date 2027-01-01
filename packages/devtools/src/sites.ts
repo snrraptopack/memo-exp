@@ -22,21 +22,36 @@ export function quoted(text: string, length = 40): string {
   return `"${text.length > length ? `${text.slice(0, length - 1)}…` : text}"`;
 }
 
-/** What is there now, read from the page (never by running app code): `"coun 10"`, `false`. */
-export function current(note: SiteNote): string {
+/** What a site's place on the page holds: `null` for an attribute that is not there, `undefined` where nothing can be read. */
+export type Held = string | number | boolean | null | undefined;
+
+/** What is there now, read from the page (never by running app code). */
+export function held(note: SiteNote): Held {
+  const { node, kind, name } = note;
+  if (kind === 'text') return node.nodeType === 8 ? undefined : node.textContent ?? '';
   const element = elementOf(note);
-  if (note.kind === 'text') return note.node.nodeType === 8 ? '' : quoted((note.node.textContent ?? '').replace(/\s+/g, ' ').trim());
-  if (element === null || (note.kind !== 'attribute' && note.kind !== 'property')) return '';
-  const property = note.name in element ? (element as unknown as Record<string, unknown>)[note.name] : undefined;
-  if (typeof property === 'string') return quoted(property);
-  if (typeof property === 'boolean' || typeof property === 'number') return String(property);
-  const attribute = element.getAttribute(note.name);
-  return attribute === null ? 'not set' : quoted(attribute);
+  if (element === null || (kind !== 'attribute' && kind !== 'property')) return undefined;
+  const property = name in element ? (element as unknown as Record<string, unknown>)[name] : undefined;
+  if (typeof property === 'string' || typeof property === 'boolean' || typeof property === 'number') return property;
+  return element.getAttribute(name);
 }
 
-/** Where a site writes, in words: `text of <p>`, `disabled of <button>`, `what shows in <ul>`. */
-export function where(note: SiteNote): string {
-  const tag = `<${elementOf(note)?.localName ?? 'page'}>`;
+/** What a site held, in words: `"coun 10"`, `false`, `not set`. */
+export function inWords(value: Held, note: SiteNote): string {
+  if (value === undefined) return '';
+  if (value === null) return 'not set';
+  if (typeof value !== 'string') return String(value);
+  return quoted(note.kind === 'text' ? value.replace(/\s+/g, ' ').trim() : value);
+}
+
+/** What is there now, in words. */
+export function current(note: SiteNote): string {
+  return inWords(held(note), note);
+}
+
+/** Where a site writes, in words: `text of <p>`, `disabled of <button>`, `what shows in <ul>`. `element`: the one it is in, or was. */
+export function where(note: SiteNote, element = elementOf(note)): string {
+  const tag = `<${element?.localName ?? 'page'}>`;
   if (note.kind === 'conditional') return `which part shows in ${tag}`;
   // A comment marks a place that shows markup or a list; a text node or an element shows text.
   if (note.kind === 'text') return note.node.nodeType === 8 ? `what shows in ${tag}` : `text of ${tag}`;

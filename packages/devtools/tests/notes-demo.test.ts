@@ -1,16 +1,13 @@
 /**
  * A small notes page as a regression case for "What this part reads": its form
  * and button are built by the runtime from props, its input is stored markup. Otherwise as
- * `end-to-end.test.ts`: the devtools over a real compiled app: the app and the devtools both compiled by the Auwla
- * compiler, the app as a development build (`hot`), sharing one runtime as a page served by
- * `auwla dev` does. What the panel shows comes from the compiler's notes (`componentSource`,
- * `noteSite`) and the runtime's development records.
+ * `end-to-end.test.ts`.
  */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { compileModules } from '../../compiler/src';
+import { builtDevtools, emptyFolder, pageIsIdle, rows, settle, writeModules, type StartDevtools } from './helpers';
 
 /** The notes page's markup, with a local list in place of its server. */
 const NOTES = `
@@ -43,61 +40,44 @@ export function Notes() {
 }
 `;
 
-const out = join(import.meta.dir, '.out-notes');
+const out = emptyFolder('.out-notes');
 let registered = false;
+let startDevtools: StartDevtools;
 
-beforeAll(() => {
+beforeAll(async () => {
+  startDevtools = await builtDevtools(out);
   if (!GlobalRegistrator.isRegistered) {
     GlobalRegistrator.register({ url: 'http://localhost:3000' });
     registered = true;
   }
-  rmSync(out, { recursive: true, force: true });
-  const write = (compiled: Record<string, string>) => {
-    for (const [id, code] of Object.entries(compiled)) {
-      const file = join(out, id);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, code);
-    }
-  };
-  write(compileModules({
+  writeModules(out, compileModules({
     './app/Notes.tsx': NOTES,
     './app/notes-main.ts': `import { mount } from '@auwla/runtime'; import { Notes } from './Notes'; mount(document.querySelector('#notes'), Notes);`,
   }, { entries: ['./app/notes-main.ts'], hot: true, runtimePath: '@auwla/runtime' }));
-  const source = join(import.meta.dir, '../src');
-  const devtools: Record<string, string> = {};
-  for (const file of readdirSync(source)) devtools[`./devtools/${file}`] = readFileSync(join(source, file), 'utf8');
-  // Built as the dev server builds them, in the app's graph with \`hot\`: their own state changes
-  // are noted too, and must not be recorded as the page's (2026-12-06).
-  write(compileModules(devtools, { hot: true, runtimePath: '@auwla/runtime' }));
 });
 
 afterAll(async () => {
   if (registered) await GlobalRegistrator.unregister();
 });
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
-
-/** The rows of the panel section titled `title`, each as its lines joined by ` | `. */
-function rows(panel: Element, title: string): string[] {
-  const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
-  if (section === undefined) return [];
-  return [...section.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target') || line.classList.contains('name-line')
-    ? [...line.children].map((cell) => cell.textContent).filter((text) => text !== '').join(' ')
-    : line.textContent).join(' | '));
-}
-
 it('shows what each part of the Notes demo reads and listens to', async () => {
   // The demo's input sits in a form, which a component reading a data source
   // has the runtime build from props; the input noted nothing, the form one note of its markup.
   document.body.innerHTML = '<main id="notes"></main>';
   await import(join(out, 'app/notes-main.ts'));
-  const { startDevtools } = await import(join(out, 'devtools/index.ts')) as { startDevtools: () => { dispose(): void } };
   const devtools = startDevtools();
   await settle();
   const shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
   document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
   await settle();
+  const press = async (key: string) => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
+    await settle();
+  };
+  /** Picks a part, as a person does: one click, and after the first part, Select (`V`) before it. */
   const select = async (element: Element) => {
+    const picking = shadow.querySelector('.toolbar .mode')!.getAttribute('aria-pressed') === 'true';
+    if (!picking) await press('v');
     (element as HTMLElement).click();
     await settle();
     return shadow.querySelector('.panel')!;
@@ -158,6 +138,7 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(shadow.querySelectorAll('.box.lit').length).toBe(3);
 
   // A double click removes a note: the list's part is removed, and the state named.
+  await pageIsIdle();
   (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
   await settle();
   const removal = turns(shadow)[0]!;
@@ -211,6 +192,7 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(tags()).toEqual([]);
 
   // A note added and removed later: looking at the turn that added it still shows where it went.
+  await pageIsIdle();
   (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
   await settle();
   expect(document.querySelector('li')).toBeNull();
@@ -244,12 +226,10 @@ it('shows what each part of the Notes demo reads and listens to', async () => {
   expect(copiedText).toContain('   - page: text of <p> (count): "coun 10" → "coun 11"');
   expect(shadow.querySelector('.review-bar')!.textContent).toContain('Copied: paste it into an issue or a message.');
 
-  // Stopping keeps the turns; clicks select again.
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
-  await settle();
+  // Stopping keeps the turns; the page keeps its clicks, until a part is picked.
+  await press('r');
   expect(turns(shadow).length).toBe(7);
-  increment.click();
-  await settle();
+  await select(increment);
   expect(increment.textContent).toBe('Increment 11');
   // Clear, in the Turns tab (the click selected the button, which showed Inspect), empties the list.
   ([...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement).click();

@@ -1,9 +1,9 @@
 /**
  * Auwla Devtools (`wiki/devtools.md`): an Auwla application of its own, over the page, in development.
  *
- * `startDevtools` puts a host element on the page, renders the devtools into its shadow root with
- * their styles, and mounts them in a separate application runtime, so the page's updates and
- * theirs never share a batch and the page's styles never reach them.
+ * `startDevtools` puts a host element on the page and renders the devtools into its shadow root with
+ * their styles. Their runtime is a copy of their own (`scripts/bundle.ts`), so they take no part in the
+ * page's updates, and the page's styles never reach them.
  */
 import { createApplicationRuntime, mount, runWithApplicationRuntime } from '@auwla/runtime';
 import { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin } from '@auwla/runtime/hot';
@@ -48,7 +48,6 @@ export function startDevtools(options: DevtoolsOptions = {}): StartedDevtools {
   settings.inspector = options.inspector ?? { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin };
 
   const runtime = createApplicationRuntime(undefined, { document });
-  settings.application = runtime;
   const application = runWithApplicationRuntime(runtime, () => mount(container, Devtools));
   const devtools = {
     dispose() {

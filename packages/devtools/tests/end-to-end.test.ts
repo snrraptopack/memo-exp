@@ -1,14 +1,13 @@
 /**
- * The devtools over a real compiled app: the app and the devtools both compiled by the Auwla
- * compiler, the app as a development build (`hot`), sharing one runtime as a page served by
- * `auwla dev` does. What the panel shows comes from the compiler's notes (`componentSource`,
+ * The devtools, as they are published, over a real app compiled as a development build (`hot`), as
+ * `auwla dev` serves one. What the panel shows comes from the compiler's notes (`componentSource`,
  * `noteSite`) and the runtime's development records.
  */
 import { afterAll, beforeAll, expect, it } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { compileModules } from '../../compiler/src';
+import { builtDevtools, emptyFolder, rows, settle, writeModules, type StartDevtools } from './helpers';
 
 const APP = `
 export function App() {
@@ -46,52 +45,31 @@ export function Form() {
 }
 `;
 
-const out = join(import.meta.dir, '.out-e2e');
+const out = emptyFolder('.out-e2e');
 let registered = false;
+let startDevtools: StartDevtools;
 
-beforeAll(() => {
+beforeAll(async () => {
+  startDevtools = await builtDevtools(out);
   if (!GlobalRegistrator.isRegistered) {
     GlobalRegistrator.register({ url: 'http://localhost:3000' });
     registered = true;
   }
-  rmSync(out, { recursive: true, force: true });
-  const write = (compiled: Record<string, string>) => {
-    for (const [id, code] of Object.entries(compiled)) {
-      const file = join(out, id);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, code);
-    }
-  };
-  write(compileModules({
+  writeModules(out, compileModules({
     './app/App.tsx': APP,
     './app/main.ts': `import { mount } from '@auwla/runtime'; import { App } from './App'; export const application = mount(document.querySelector('#app'), App);`,
     './form/Form.tsx': FORM,
     './form/main.ts': `import { mount } from '@auwla/runtime'; import { Form } from './Form'; export const application = mount(document.querySelector('#app'), Form);`,
   }, { entries: ['./app/main.ts', './form/main.ts'], hot: true, runtimePath: '@auwla/runtime' }));
-  const source = join(import.meta.dir, '../src');
-  const devtools: Record<string, string> = {};
-  for (const file of readdirSync(source)) devtools[`./devtools/${file}`] = readFileSync(join(source, file), 'utf8');
-  write(compileModules(devtools, { runtimePath: '@auwla/runtime' }));
 });
 
 afterAll(async () => {
   if (registered) await GlobalRegistrator.unregister();
 });
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
-
-/** The rows of the panel section titled `title`, each as its lines joined by ` | `. */
-function rows(panel: Element, title: string): string[] {
-  const section = [...panel.querySelectorAll('section')].find((entry) => entry.querySelector('h2')!.textContent === title);
-  return [...section!.querySelectorAll('.read')].map((row) => [...row.children].map((line) => line.classList.contains('target') || line.classList.contains('name-line')
-    ? [...line.children].map((cell) => cell.textContent).filter((text) => text !== '').join(' ')
-    : line.textContent).join(' | '));
-}
-
 it('shows what a selected part of a compiled app reads, and leaves the page working', async () => {
   document.body.innerHTML = '<main id="app"></main>';
   const { application } = await import(join(out, 'app/main.ts')) as { application: { unmount(): void } };
-  const { startDevtools } = await import(join(out, 'devtools/index.ts')) as { startDevtools: () => { dispose(): void } };
   const devtools = startDevtools();
   await settle();
   const shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
@@ -109,12 +87,12 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
   ]);
   expect(rows(panel, 'What it listens to')).toEqual(['<input> | events: [onclick]']);
 
-  // Selecting is the devtools'; toggling is the page's, with the devtools off.
-  document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
-  await settle();
+  // The click that picked the part was the devtools'; the next one is the page's.
+  expect(document.querySelector('li')!.className).toBe('');
   (document.querySelector('input') as HTMLElement).click();
   await settle();
   expect(document.querySelector('li')!.className).toBe('done');
+  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')[0]).toBe('todo.done | → class of <li> "done" | → checked of <input> true');
   devtools.dispose();
   application.unmount();
 });
@@ -122,7 +100,6 @@ it('shows what a selected part of a compiled app reads, and leaves the page work
 it('shows the reads and listener on an input rendered through a form source', async () => {
   document.body.innerHTML = '<main id="app"></main>';
   const { application } = await import(join(out, 'form/main.ts')) as { application: { unmount(): void } };
-  const { startDevtools } = await import(join(out, 'devtools/index.ts')) as { startDevtools: () => { dispose(): void } };
   const devtools = startDevtools();
   const shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
   const input = document.querySelector<HTMLInputElement>('#app input')!;

@@ -12,14 +12,11 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/src/index.ts"
+      "default": "./dist/index.js"
     }
   },
-  "auwla": {
-    "source": true
-  },
   "scripts": {
-    "build": "node ../vite/dist/cli.js package",
+    "build": "bun run ./scripts/build.ts && tsc -p tsconfig.build.json",
     "test": "bun test --isolate ./tests && bun check -p tsconfig.test.json"
   },
   "peerDependencies": {

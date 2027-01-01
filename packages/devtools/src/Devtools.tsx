@@ -1,19 +1,20 @@
 /**
  * The devtools, as an Auwla application of their own (`wiki/devtools.md`). A corner button turns them on
- * (`Alt A`; `Esc` turns them off), the part under the pointer is outlined and named, and a click
- * selects it and opens the Inspect panel. Record (`R`) lets the page have its clicks and lists each
- * turn in the Turns tab (`record.ts`), lighting up what changed.
+ * (`Alt A`; `Esc` turns them off). While picking, the part under the pointer is outlined and named, and a
+ * click selects it and opens the Inspect panel. Then the page has its clicks again, until `V` picks
+ * another. Record (`R`) lists each turn in the Turns tab (`record.ts`), lighting up what changed.
  *
- * They run in a separate application runtime, inside a shadow root (`index.ts`): the page's
- * updates and theirs never share a batch, and the page's styles and theirs never meet. Looking at
- * the page never runs its code (`describe.ts`).
+ * Only this file is compiled by Auwla. The modules it imports are plain JavaScript, and give it records
+ * that never change, marked as such (`markHandle`): nothing here is ever searched for changes. Looking at the page
+ * never runs its code (`describe.ts`).
  */
-import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
-import { describe, fields } from './describe';
-import { elementOf, current, named, where } from './sites';
+import { describe } from './describe';
+import { notesWithin, partAt, type Part } from './inspect';
 import { act, selectionFor, type Changer, type ServerRead } from './changers';
+import { followPage, type Fact } from './page';
+import { lastPlace } from './places';
 import { record, report, type Change, type Turn } from './record';
-import { callHint, callKind, callText, exchanges, listenServer, liveText, type ServerEvent } from './server';
+import { callHint, callKind, callText, exchanges, liveText, withEvents, type ServerEvent } from './server';
 import { settings } from './settings';
 
 interface Box {
@@ -31,10 +32,10 @@ function measure(element: Element | null, _frame: number): Box | null {
 }
 
 /** The box around a component's root elements. */
-function around(component: InspectedComponent | null, frame: number): Box | null {
-  if (component === null) return null;
+function around(part: Part | null, frame: number): Box | null {
+  if (part === null) return null;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const node of component.nodes) {
+  for (const node of part.nodes) {
     if (node.nodeType !== 1) continue;
     const box = measure(node as Element, frame)!;
     left = Math.min(left, box.left);
@@ -45,15 +46,15 @@ function around(component: InspectedComponent | null, frame: number): Box | null
   return left === Infinity ? null : { left, top, width: right - left, height: bottom - top };
 }
 
-/** `element`, while it is on the page. `frame` is read so a page update looks again. */
-function present(element: Element | null, _frame: number): Element | null {
+/** `element`, while it is on the page. `updates` is read so a page update looks again. */
+function present(element: Element | null, _updates: number): Element | null {
   return element !== null && element.isConnected ? element : null;
 }
 
-/** The component that made `element`, read again at each `frame`. */
-function inspect(element: Element | null, _frame: number): InspectedComponent | null {
-  return element === null ? null : settings.inspector.componentAt(element);
-}
+/** What the page's notes say, read again when the page updated (`updates`), and not when it was scrolled. */
+const partOf = (element: Element | null, _updates: number) => partAt(element);
+const selectionOf = (element: Element | null, _updates: number, traffic: readonly ServerEvent[]) => selectionFor(element, traffic);
+const notesOf = (element: Element, _updates: number) => notesWithin(element);
 
 function place(box: Box | null): string {
   return box === null ? 'display: none'
@@ -70,18 +71,8 @@ function pin(box: Box | null): string {
   return box === null ? 'display: none' : `display: flex; left: ${Math.max(0, box.left + box.width - 10)}px; top: ${Math.max(0, box.top - 10)}px`;
 }
 
-function size(element: Element, box: Box): string {
-  return `${element.localName} · ${Math.round(box.width)} × ${Math.round(box.height)}`;
-}
-
-/** The names from the root component down to `component`. */
-function lineage(component: InspectedComponent | null): string[] {
-  const names: string[] = [];
-  for (let current = component; current !== null && names.length < 12;) {
-    names.unshift(current.name);
-    current = current.parent === null ? null : settings.inspector.inspectComponent(current.parent);
-  }
-  return names;
+function size(box: Box): string {
+  return `${Math.round(box.width)} × ${Math.round(box.height)}`;
 }
 
 function attributes(element: Element): { readonly name: string; readonly value: string }[] {
@@ -90,11 +81,14 @@ function attributes(element: Element): { readonly name: string; readonly value: 
 
 export function Devtools() {
   let on = false;
+  // The next click on the page picks a part. Otherwise the page has its clicks.
+  let picking = false;
   // Written by the page-wide listeners below: typed wide, as TypeScript sees no write here.
   let hovered = null as Element | null;
   let selected = null as Element | null;
-  // Moves on scroll, on resize and after each update of the page, so every box is measured and
-  // every component read again: the panel follows the page.
+  // Moves after each update of the page: what its notes say is read again.
+  let updates = 0;
+  // Moves then too, and on scroll and on resize: every box is measured again.
   let frame = 0;
   // Recording (`record.ts`): while it runs, clicks go to the page, and each turn is listed.
   let recording = false;
@@ -116,7 +110,21 @@ export function Devtools() {
   let copied = null as string | null;
 
   const stop = () => { recording = false; };
+  const stopPicking = () => {
+    picking = false;
+    hovered = null;
+  };
+  /** Choose a part of the page. A recording stops: its clicks are the page's. */
+  const pick = () => {
+    stop();
+    picking = true;
+  };
+  const togglePicking = () => {
+    if (picking) stopPicking();
+    else pick();
+  };
   const startRecording = () => {
+    stopPicking();
     tab = 'turns';
     panel = true;
     recording = true;
@@ -125,11 +133,16 @@ export function Devtools() {
     if (recording) stop();
     else startRecording();
   };
-  const turnOn = () => { on = true; };
+  const turnOn = () => {
+    on = true;
+    updates++;
+    frame++;
+    pick();
+  };
   const turnOff = () => {
     stop();
+    stopPicking();
     on = false;
-    hovered = null;
     selected = null;
     panel = false;
   };
@@ -188,16 +201,16 @@ export function Devtools() {
     return target !== null && target.nodeType === 1 ? target as Element : null;
   };
   const onPointerMove = (event: Event) => {
-    if (on) hovered = pageTarget(event);
+    if (picking) hovered = pageTarget(event);
   };
   const onClick = (event: Event) => {
-    // While recording, using the page is the point: its clicks are its own.
-    if (!on || recording) return;
+    if (!picking) return;
     const target = pageTarget(event);
     if (target === null) return;
-    // Selecting is not using the page: the app does not see this click.
+    // Picking is not using the page: the app does not see this click. It has the next ones.
     event.preventDefault();
     event.stopPropagation();
+    stopPicking();
     selected = target;
     tab = 'inspect';
     panel = true;
@@ -210,7 +223,7 @@ export function Devtools() {
       return;
     }
     if (!on) return;
-    // `R` records and stops, `V` selects, `P` shows the panel, unless the person is typing.
+    // `R` records and stops, `V` picks a part, `P` shows the panel, unless the person is typing.
     const target = event.target as Element | null;
     const typing = target !== null && (target.closest?.('input, textarea, select, [contenteditable]') ?? null) !== null;
     const plain = !typing && !event.altKey && !event.ctrlKey && !event.metaKey;
@@ -220,7 +233,7 @@ export function Devtools() {
       toggleRecording();
     } else if (plain && key === 'v') {
       event.preventDefault();
-      stop();
+      togglePicking();
     } else if (plain && key === 'p') {
       event.preventDefault();
       togglePanel();
@@ -231,12 +244,19 @@ export function Devtools() {
       event.preventDefault();
       if (reviewing !== null) reviewing = null;
       else if (recording) stop();
+      else if (picking && selected !== null) stopPicking();
       else if (selected !== null) clear();
       else turnOff();
     }
   };
   const onMove = () => {
-    if (on) {
+    if (on) frame++;
+  };
+  const onFacts = (facts: readonly Fact[]) => {
+    const events = facts.flatMap((fact) => fact.kind === 'server' ? [fact.event] : []);
+    if (events.length > 0) traffic = withEvents(traffic, events);
+    if (on && facts.some((fact) => fact.kind === 'update')) {
+      updates++;
       frame++;
     }
   };
@@ -245,9 +265,7 @@ export function Devtools() {
   $effect(() => {
     const document = settings.document;
     const view = document.defaultView!;
-    const stopFollowing = settings.inspector.onCommit((application) => {
-      if (application !== settings.application) onMove();
-    });
+    const stopFollowing = followPage(onFacts);
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKeyDown, true);
@@ -263,26 +281,10 @@ export function Devtools() {
     };
   });
 
-  const onServerEvent = (event: ServerEvent) => {
-    const known = event.type === 'call' && traffic.some((entry) => entry.type === 'call' && entry.id === event.id);
-    traffic = known
-      ? traffic.map((entry) => entry.type === 'call' && entry.id === event.id ? event : entry)
-      : [event, ...traffic].slice(0, 200);
-  };
-
-  // The subscription changes the listener registry. That registry is not an input to the effect.
-  $effect(() => {
-    const unsubscribe = $snapshot(listenServer(onServerEvent));
-    return unsubscribe;
-  });
-
   // While recording, the recorder runs; turning it off, or leaving, stops it.
   $effect(() => {
-    if (!recording) {
-      return;
-    }
-    const stopRecording = $snapshot(record(recorded));
-    return stopRecording;
+    if (!recording) return;
+    return record(recorded);
   });
 
   // "Do it for me": the control is used once the recorder above listens, so its turn is recorded.
@@ -321,23 +323,26 @@ export function Devtools() {
   });
 
   // A part the page removed is no longer there to show.
-  const target = on ? present(hovered, frame) : null;
-  const chosen = on ? present(selected, frame) : null;
+  const target = on ? present(hovered, updates) : null;
+  const chosen = on ? present(selected, updates) : null;
   const hoverBox = measure(target, frame);
-  const hoveredComponent = inspect(target, frame);
-  const selectedComponent = inspect(chosen, frame);
+  const hoveredPart = partOf(target, updates);
+  const selectedPart = partOf(chosen, updates);
   const selectedBox = measure(chosen, frame);
   // What can change the selected part, marked on the page, read again as the page changes.
-  const { changers, serverReads } = selectionFor(chosen, frame, traffic);
+  const { changers, serverReads } = selectionOf(chosen, updates, traffic);
   // Asked from Inspect, the selection stays selected and Inspect stays open: what it reads shows
   // the new values, and the Turns tab counts each turn (the selection used to be dropped).
-  const askToRecord = () => { recording = true; };
+  const askToRecord = () => {
+    stopPicking();
+    recording = true;
+  };
   // The turn being looked at, and its changes still on the page.
   const reviewed = turns.find((turn) => turn.id === reviewing) ?? null;
   const shown = reviewed === null ? [] : spots(reviewed.changes, frame);
   const doIt = (changer: Changer) => {
     action = changer;
-    recording = true;
+    askToRecord();
   };
 
   return (
@@ -349,7 +354,7 @@ export function Devtools() {
       )}
       {on ? (
         <div class="layer" aria-hidden="true">
-          <div class="box parent" style={place(around(hoveredComponent, frame))}></div>
+          <div class="box parent" style={place(around(hoveredPart, frame))}></div>
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
           {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
@@ -358,15 +363,15 @@ export function Devtools() {
           {changers.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
           {target !== null && hoverBox !== null ? (
             <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
-              {hoveredComponent === null ? '' : `${hoveredComponent.name} `}
-              <span class="dim">{size(target, hoverBox)}</span>
+              {hoveredPart === null ? '' : `${hoveredPart.name} `}
+              <span class="dim">{`${target.localName} · ${size(hoverBox)}`}</span>
             </div>
           ) : null}
         </div>
       ) : null}
       {on ? (
         <div class="toolbar" role="toolbar" aria-label="Auwla Devtools">
-          <button class="mode" type="button" aria-pressed={recording ? 'false' : 'true'} onClick={stop}>Select <span class="key">V</span></button>
+          <button class="mode" type="button" aria-pressed={picking ? 'true' : 'false'} onClick={togglePicking}>Select <span class="key">V</span></button>
           <button class={recording ? 'mode recording' : 'mode'} type="button" aria-pressed={recording ? 'true' : 'false'} onClick={toggleRecording}>
             {recording ? 'Stop' : 'Record'} <span class="key">R</span>
           </button>
@@ -377,10 +382,12 @@ export function Devtools() {
         <div class="tip" role="status">
           {recording ? (
             <span class="line"><span class="dot"></span>{changers.length === 0 ? 'Recording: use the page' : 'Recording: use a marked control'} <span class="key">R</span> stop</span>
-          ) : chosen === null ? (
+          ) : picking ? (
             <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
+          ) : chosen !== null ? (
+            <span class="line">{`${selectedPart?.name ?? chosen.localName} selected`} <span class="key">V</span> pick another <span class="key">Esc</span> clear</span>
           ) : (
-            <span class="line">{`${selectedComponent?.name ?? chosen.localName} selected`} <span class="key">Esc</span> clear</span>
+            <span class="line">The page is yours to use <span class="key">V</span> pick a part <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
           )}
         </div>
       ) : null}
@@ -399,19 +406,19 @@ export function Devtools() {
             : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} reviewing={reviewing} copied={copied}
               onClear={clearTurns} onReview={review} onStep={step} onCopy={copy} />
             : chosen !== null && selectedBox !== null ? (
-              <Inspect element={chosen} component={selectedComponent} box={selectedBox} changers={changers} serverReads={serverReads} recording={recording}
-                onAct={doIt} onRecord={askToRecord} />
+              <Inspect element={chosen} updates={updates} part={selectedPart} size={size(selectedBox)} changers={changers} serverReads={serverReads}
+                recording={recording} onAct={doIt} onRecord={askToRecord} />
             )
-            : <div class="body"><div class="empty">{selected === null ? 'Click a part of the page to inspect it.' : 'The part you selected is no longer on the page.'}</div></div>}
+            : (
+              <div class="body">
+                <div class="empty">{selected !== null ? 'The part you selected is no longer on the page.'
+                  : picking ? 'Click a part of the page to inspect it.' : 'Press Select (V), then click a part of the page.'}</div>
+              </div>
+            )}
         </aside>
       ) : null}
     </div>
   );
-}
-
-/** `./src/App.tsx:12`, or the file alone when the line is not known. */
-function location(component: InspectedComponent): string {
-  return component.line === null ? component.file : `${component.file}:${component.line}`;
 }
 
 interface EditorNotice {
@@ -420,71 +427,34 @@ interface EditorNotice {
   vscode: string | null;
 }
 
-interface Target { readonly where: string; readonly now: string; readonly code: string }
-interface Read { readonly name: string; readonly kind: string; readonly from: readonly string[]; readonly targets: readonly Target[] }
-interface Listen { readonly on: string; readonly events: readonly string[] }
-
-/**
- * The state the sites read, one row per name (`count`, `form.pending`), each with where it shows
- * and what is there now. A site whose reads were not noted is listed by its code.
- */
-function readsIn(notes: readonly SiteNote[]): Read[] {
-  const byName = new Map<string, Read & { targets: Target[] }>();
-  for (const note of notes) {
-    if (note.kind === 'event') continue;
-    const target = { where: where(note), now: current(note), code: note.code };
-    for (const read of note.reads.length === 0 ? [{ name: note.code, kind: '', from: [] as readonly string[] }] : note.reads) {
-      let entry = byName.get(read.name);
-      if (entry === undefined) byName.set(read.name, entry = { name: read.name, kind: read.kind, from: read.from, targets: [] });
-      if (!entry.targets.some((other) => other.where === target.where && other.code === target.code)) entry.targets.push(target);
-    }
-  }
-  return [...byName.values()];
-}
-
-/** The elements that listen, each with the events it listens to (not the code a listener runs). */
-function listensIn(notes: readonly SiteNote[]): Listen[] {
-  const listens: { element: Element | null; on: string; events: string[] }[] = [];
-  for (const note of notes) {
-    if (note.kind !== 'event') continue;
-    const element = elementOf(note);
-    let entry = listens.find((other) => other.element === element);
-    if (entry === undefined) listens.push(entry = { element, on: named(element), events: [] });
-    if (!entry.events.includes(note.name)) entry.events.push(note.name);
-  }
-  return listens.map(({ on, events }) => ({ on, events }));
-}
-
+/** `size`, and not the box: a scroll moves the box at every frame, and changes nothing that this panel shows. */
 function Inspect(props: {
-  element: Element; component: InspectedComponent | null; box: Box;
+  element: Element; updates: number; part: Part | null; size: string;
   changers: readonly Changer[]; serverReads: readonly ServerRead[]; recording: boolean; onAct: (changer: Changer) => void; onRecord: () => void;
 }) {
-  const names = lineage(props.component);
-  const shown = fields(props.component?.props);
-  // Read again whenever the panel updates, which every page update makes it do (`frame`).
-  const notes = settings.inspector.sitesWithin(props.element);
-  const reads = readsIn(notes);
-  const listens = listensIn(notes);
+  const names = props.part?.names ?? [];
+  const shown = props.part?.props ?? [];
+  const { reads, listens } = notesOf(props.element, props.updates);
   let opening = false;
   let editorNotice = null as EditorNotice | null;
-  const notice = editorNotice?.location === (props.component === null ? null : location(props.component)) ? editorNotice : null;
+  const notice = editorNotice?.location === (props.part?.location ?? null) ? editorNotice : null;
   /** Ask the dev server to open the component's file at its line in the editor. */
   const openInEditor = async () => {
-    const component = props.component;
-    if (component === null) {
+    const part = props.part;
+    if (part === null) {
       return;
     }
     opening = true;
     editorNotice = null;
-    const query = new URLSearchParams({ file: component.file });
-    if (component.line !== null) {
-      query.set('line', String(component.line));
+    const query = new URLSearchParams({ file: part.file });
+    if (part.line !== null) {
+      query.set('line', String(part.line));
     }
     const view = settings.document.defaultView!;
     const response = await view.fetch(`/__aw/open-in-editor?${query}`, { method: 'POST' }).catch(() => null);
     const result = response === null ? null : await response.json().catch(() => null);
     editorNotice = {
-      location: location(component),
+      location: part.location,
       message: typeof result?.message === 'string' ? result.message : 'This dev server could not reach the editor launcher.',
       vscode: typeof result?.vscode === 'string' && result.vscode.startsWith('vscode://file/') ? result.vscode : null,
     };
@@ -501,10 +471,10 @@ function Inspect(props: {
         )}
         <div class="heading">
           <div>
-            <h1>{props.component?.name ?? 'Not part of a component'}</h1>
-            {props.component === null ? null : <div class="sub mono">{location(props.component)}</div>}
+            <h1>{props.part?.name ?? 'Not part of a component'}</h1>
+            {props.part === null ? null : <div class="sub mono">{props.part.location}</div>}
           </div>
-          {props.component === null ? null : (
+          {props.part === null ? null : (
             <button class="open" type="button" disabled={opening} onClick={openInEditor}>Open in editor</button>
           )}
         </div>
@@ -593,14 +563,13 @@ function Inspect(props: {
               ))}
               {'>'}
             </div>
-            <div class="sub">{`${Math.round(props.box.width)} × ${Math.round(props.box.height)}`}</div>
+            <div class="sub">{props.size}</div>
           </div>
         </section>
       </div>
   );
 }
 
-/** How a change reads: `"coun 10" → "coun 11"`, or that a part was added or removed. */
 /** Where a looked-at turn's changes are shown on the page, and what each tag says. */
 interface Spot {
   readonly box: Box;
@@ -619,9 +588,10 @@ function spots(changes: readonly Change[], frame: number): Spot[] {
   const byPart = new Map<Element | Change, Spot>();
   for (const change of changes) {
     const here = change.kind === 'removed' ? null : present(change.element, frame);
+    const was = here !== null || change.element === null ? null : lastPlace(change.element);
     const box = here !== null ? measure(here, frame)
-      : change.was === null ? null
-      : { left: change.was.left - view.scrollX, top: change.was.top - view.scrollY, width: change.was.width, height: change.was.height };
+      : was === null ? null
+      : { left: was.left - view.scrollX, top: was.top - view.scrollY, width: was.width, height: was.height };
     if (box === null) continue;
     const gone = here === null;
     const text = !gone || change.kind === 'removed' ? values(change) : `${values(change)}, gone now`;
@@ -633,6 +603,7 @@ function spots(changes: readonly Change[], frame: number): Spot[] {
   return [...byPart.values()];
 }
 
+/** How a change reads: `"coun 10" → "coun 11"`, or that a part was added or removed. */
 function values(change: Change): string {
   if (change.kind === 'added') return change.after === '' ? 'added' : `added ${change.after}`;
   if (change.kind === 'removed') return change.before === '' ? 'removed' : `removed (was ${change.before})`;

@@ -5,10 +5,13 @@
  * page shows differently: every noted site is read before and after (`sites.ts`), so a property
  * such as an input's value counts too, which a DOM observer would miss. Never runs the app's code.
  */
+import { markHandle } from '@auwla/runtime';
 import type { SiteNote, SiteRead } from '@auwla/runtime/hot';
-import { callHint, callKind, callText, listenServer, liveText, type LiveUpdate, type ServerCall } from './server';
+import { followDetails, followPage, handOver, now, type Fact } from './page';
+import { callHint, callKind, callText, liveText, type LiveUpdate, type ServerCall, type ServerEvent } from './server';
 import { settings } from './settings';
-import { current, elementOf, named, where } from './sites';
+import { rememberPlaces } from './places';
+import { elementOf, held, inWords, named, where, type Held } from './sites';
 
 /** What the page shows differently after a turn. */
 export interface Change {
@@ -18,21 +21,8 @@ export interface Change {
   readonly where: string;
   readonly before: string;
   readonly after: string;
-  /** The element to light up; for a removed part, the element it was in, now off the page. */
+  /** The element to light up; for a removed part, the element it was in, now off the page (`places.ts` knows where it was). */
   readonly element: Element | null;
-  /**
-   * Where it was on the page when it was last seen, in page coordinates (scroll included): where to
-   * point once it is gone (a note removed, or added and removed later). `null` when not shown.
-   */
-  readonly was: Place | null;
-}
-
-/** A box in page coordinates: a viewport box plus the scroll at the time. */
-export interface Place {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
 }
 
 export interface Changed {
@@ -68,21 +58,83 @@ const EVENTS = ['click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'ke
 /** How long an event may wait for an update before its turn ends with nothing changed. */
 const QUIET_MS = 300;
 
+/** A noted site, and what the page held there. Only what a turn changed is put into words. */
 interface Shown {
   readonly note: SiteNote;
-  readonly where: string;
-  readonly value: string;
+  readonly value: Held;
   readonly element: Element | null;
-  readonly was: Place | null;
 }
 
-/** Where `element` is on the page now, scroll included; `null` when it takes no room. */
-function placeOf(element: Element | null): Place | null {
-  if (element === null) return null;
-  const rect = element.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return null;
-  const view = element.ownerDocument.defaultView!;
-  return { left: rect.left + view.scrollX, top: rect.top + view.scrollY, width: rect.width, height: rect.height };
+/**
+ * What the page shows at each node with noted sites. Most nodes have one or two, so they are a plain list: a page has
+ * thousands, and is read at each turn.
+ */
+type Reading = Map<Node, Shown[]>;
+
+/** Whether two notes of one node are of one place: the kind and the name of what is written there. */
+function isSameSite(one: SiteNote, other: SiteNote): boolean {
+  return one.kind === other.kind && one.name === other.name;
+}
+
+function siteIn(sites: readonly Shown[] | undefined, note: SiteNote): Shown | undefined {
+  return sites?.find((site) => isSameSite(site.note, note));
+}
+
+/** An empty text node a list or a slot adds to mark its place shows nothing. */
+function showsNothing({ note, value }: Shown): boolean {
+  return value !== undefined && inWords(value, note) === '""';
+}
+
+/** `shown`: the site as it is now, or as it was last seen where it left the page. */
+function change(kind: Change['kind'], { note, element }: Shown, before: string, after: string): Change {
+  const reads = note.reads.length === 0 ? note.code : note.reads.map((read) => read.name).join(', ');
+  return markHandle({ kind, reads, where: where(note, element), before, after, element });
+}
+
+function elementsIn(reading: Reading): Set<Element> {
+  const elements = new Set<Element>();
+  for (const sites of reading.values()) {
+    for (const { element } of sites) {
+      if (element !== null) elements.add(element);
+    }
+  }
+  return elements;
+}
+
+/** What `after` shows differently from `before`. */
+function differences(before: Reading, after: Reading): Change[] {
+  const changes: Change[] = [];
+
+  for (const [node, sites] of after) {
+    const earlier = before.get(node);
+
+    for (const site of sites) {
+      const was = siteIn(earlier, site.note);
+
+      if (was === undefined) {
+        if (!showsNothing(site)) changes.push(change('added', site, '', inWords(site.value, site.note)));
+        continue;
+      }
+
+      if (Object.is(was.value, site.value)) continue;
+
+      const words = inWords(was.value, was.note);
+      const nowWords = inWords(site.value, site.note);
+      // Spaces that the page does not show are no change.
+      if (words !== nowWords) changes.push(change('changed', site, words, nowWords));
+    }
+  }
+
+  for (const [node, sites] of before) {
+    const later = after.get(node);
+
+    for (const site of sites) {
+      if (siteIn(later, site.note) !== undefined || showsNothing(site)) continue;
+      changes.push(change('removed', site, inWords(site.value, site.note), ''));
+    }
+  }
+
+  return changes;
 }
 
 interface Pending {
@@ -106,32 +158,50 @@ const ANSWER_MS = 150;
 
 /** Start recording; `onTurn` receives each finished turn. Returns the way to stop. */
 export function record(onTurn: (turn: Turn) => void): () => void {
-  const document = settings.document;
-  const inspector = settings.inspector;
-  const now = () => document.defaultView?.performance.now() ?? Date.now();
+  const { document, inspector } = settings;
   let turns = 0;
   let pending: Pending | null = null;
-  // What each name the page reads is (`count`: state; `double`: derived from `count`).
+  // What the names of earlier turns are: a later page may no longer read them (`learnKinds`).
   const kinds = new Map<string, SiteRead>();
   let shown = read();
+  let stopMeasuring = rememberPlaces(elementsIn(shown));
 
   /**
    * What each noted site on the page shows now, by its node and what it writes there: an element
    * the runtime builds from props gets new notes at each update, which are still the same site
    * (the Add button was "removed" and "added" on every turn).
    */
-  function read(): Map<Node, Map<string, Shown>> {
-    const values = new Map<Node, Map<string, Shown>>();
+  function read(): Reading {
+    const reading: Reading = new Map();
     for (const note of inspector.sitesUnder(document.body)) {
       if (note.kind === 'event') continue;
-      for (const read of note.reads) if (read.kind !== '') kinds.set(read.name.split('.')[0]!, read);
-      let sites = values.get(note.node);
-      if (sites === undefined) values.set(note.node, sites = new Map());
-      const element = elementOf(note);
-      sites.set(`${note.kind}:${note.name}`, { note, where: where(note), value: current(note), element, was: placeOf(element) });
+      const site: Shown = { note, value: held(note), element: elementOf(note) };
+      const sites = reading.get(note.node);
+      if (sites === undefined) {
+        reading.set(note.node, [site]);
+        continue;
+      }
+      // Two notes of one place: the later one counts.
+      const at = sites.findIndex((earlier) => isSameSite(earlier.note, note));
+      if (at === -1) sites.push(site);
+      else sites[at] = site;
     }
-    return values;
+    return reading;
   }
+
+  /** What each of these names is (`count`: state; `double`: derived from `count`), as the sites that read it say. */
+  const learnKinds = (names: ReadonlySet<string>, ...readings: Reading[]) => {
+    for (const reading of readings) {
+      for (const sites of reading.values()) {
+        for (const { note } of sites) {
+          for (const read of note.reads) {
+            const name = read.kind === '' ? '' : read.name.split('.')[0]!;
+            if (names.has(name)) kinds.set(name, read);
+          }
+        }
+      }
+    }
+  };
 
   const begin = (trigger: string, event: boolean, started: number | null): Pending => {
     pending = { trigger, event, started, changed: [], reran: [], quiet: null, server: new Map(), live: [], waiting: new Set(), updated: null };
@@ -147,31 +217,13 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     pending = null;
     if (turn.quiet !== null) clearTimeout(turn.quiet);
     const after = read();
-    const changes: Change[] = [];
-    const label = (note: SiteNote) => note.reads.length === 0 ? note.code : note.reads.map((read) => read.name).join(', ');
-    for (const [node, sites] of after) {
-      for (const [site, now] of sites) {
-        const before = shown.get(node)?.get(site);
-        const { note } = now;
-        if (before === undefined) {
-          // An empty text node a list or a slot adds to mark its place shows nothing.
-          if (now.value === '""') continue;
-          changes.push({ kind: 'added', reads: label(note), where: now.where, before: '', after: now.value, element: now.element, was: now.was });
-        } else if (before.value !== now.value) {
-          changes.push({ kind: 'changed', reads: label(note), where: now.where, before: before.value, after: now.value, element: now.element, was: now.was });
-        }
-      }
-    }
-    for (const [node, sites] of shown) {
-      for (const [site, before] of sites) {
-        if (after.get(node)?.has(site) !== true && before.value !== '""') {
-          changes.push({ kind: 'removed', reads: label(before.note), where: before.where, before: before.value, after: '', element: before.element, was: before.was });
-        }
-      }
-    }
+    const changes = differences(shown, after);
+    if (turn.changed.length > 0) learnKinds(new Set(turn.changed.map((entry) => entry.name)), shown, after);
     shown = after;
+    stopMeasuring();
+    stopMeasuring = rememberPlaces(elementsIn(shown));
     if (!turn.event && changes.length === 0 && turn.changed.length === 0 && turn.server.size === 0 && turn.live.length === 0) return;
-    onTurn({
+    onTurn(markHandle({
       id: ++turns,
       trigger: turn.trigger,
       detail: turn.event ? null : turn.live.some((update) => !update.first) ? 'The server sent a new value to a live read.'
@@ -186,7 +238,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
         .sort((left, right) => Number(left.kind === 'derived') - Number(right.kind === 'derived')),
       reran: turn.reran,
       changes,
-    });
+    }));
   };
 
   const onEvent = (event: Event) => {
@@ -196,6 +248,8 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       if (!(node instanceof document.defaultView!.Node)) continue;
       const listener = inspector.sitesOn(node as Node).find((note) => note.kind === 'event' && note.name === event.type);
       if (listener === undefined) continue;
+      // What came before belongs to the turn before, and the page is read before this event changes it.
+      handOver();
       finish();
       const turn = begin(`${event.type} on ${named(elementOf(listener))}`, true, now());
       // A listener that changes nothing ends its turn without an update, unless it waits for the server.
@@ -206,20 +260,6 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     }
   };
 
-  const component = (id: string) => inspector.inspectComponent(id)?.name ?? null;
-  const stopWrites = inspector.onWrite((id, name, application) => {
-    if (application === settings.application) return;
-    const turn = ongoing();
-    const owner = component(id) ?? id;
-    if (!turn.changed.some((entry) => entry.name === name && entry.component === owner)) turn.changed.push({ name, component: owner });
-  });
-  const stopRenders = inspector.onRender((id, application) => {
-    if (application === settings.application) return;
-    const name = component(id);
-    if (name === null) return;
-    const turn = ongoing();
-    if (!turn.reran.includes(name)) turn.reran.push(name);
-  });
   /**
    * A turn that called the server ends once the page goes quiet after the answers: what an answer
    * starts (a live update, the rest of a form's action after its `await`) is part of it. The
@@ -231,13 +271,7 @@ export function record(onTurn: (turn: Turn) => void): () => void {
       if (pending === turn && turn.waiting.size === 0) finish();
     }, ANSWER_MS);
   };
-  const stopCommits = inspector.onCommit((application) => {
-    if (application === settings.application) return;
-    if (pending !== null) pending.updated = now();
-    if (pending !== null && pending.server.size > 0) settleAfterServer(pending);
-    else finish();
-  });
-  const stopServer = listenServer((event) => {
+  const onServerEvent = (event: ServerEvent) => {
     if (event.type === 'live') {
       (pending ?? begin(event.first ? 'First value from the server' : 'Live update from the server', false, null)).live.push(event);
       return;
@@ -255,15 +289,41 @@ export function record(onTurn: (turn: Turn) => void): () => void {
     turn.server.set(event.id, event);
     turn.waiting.delete(event.id);
     if (turn.waiting.size === 0) settleAfterServer(turn);
-  });
+  };
+
+  /** What happened since the last picture of the page. Its updates end the turn, once the page shows all of them. */
+  const onFacts = (facts: readonly Fact[]) => {
+    let updated: number | null = null;
+    for (const fact of facts) {
+      if (fact.kind === 'server') {
+        onServerEvent(fact.event);
+      } else if (fact.kind === 'update') {
+        updated = fact.at;
+      } else if (fact.kind === 'render') {
+        const { reran } = ongoing();
+        if (!reran.includes(fact.component)) reran.push(fact.component);
+      } else {
+        const { changed } = ongoing();
+        const known = changed.some((entry) => entry.name === fact.name && entry.component === fact.component);
+        if (!known) changed.push({ name: fact.name, component: fact.component });
+      }
+    }
+    if (updated === null || pending === null) return;
+    pending.updated = updated;
+    if (pending.server.size > 0) settleAfterServer(pending);
+    else finish();
+  };
+
+  const stopDetails = followDetails();
+  const stopFollowing = followPage(onFacts);
   for (const type of EVENTS) document.addEventListener(type, onEvent, true);
 
   return () => {
+    handOver();
     finish();
-    stopWrites();
-    stopRenders();
-    stopCommits();
-    stopServer();
+    stopMeasuring();
+    stopDetails();
+    stopFollowing();
     for (const type of EVENTS) document.removeEventListener(type, onEvent, true);
   };
 }

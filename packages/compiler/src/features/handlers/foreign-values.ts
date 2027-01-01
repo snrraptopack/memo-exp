@@ -511,9 +511,9 @@ export function markForeignProgram(
 }
 
 /**
- * The modules of the framework's own packages, where they are compiled with the program as the devtools are. What these do
- * with `document` or `globalThis` says nothing of the program: they hand it to no foreign code. Counted, an import of the
- * devtools made every `document.createElement(…)` of an app a call of foreign code.
+ * The modules of the framework's own packages, where they are compiled with the program as `@auwla/utils` is. What these do
+ * with `document` or `globalThis` says nothing of the program: they hand it to no foreign code. Counted, one such import
+ * would make every `document.createElement(…)` of an app a call of foreign code.
  */
 function frameworkModules(modules: readonly Module[]): ReadonlySet<Module> {
   const own = new Set<Module>();
