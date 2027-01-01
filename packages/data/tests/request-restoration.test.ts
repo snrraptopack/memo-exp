@@ -132,3 +132,28 @@ it.each(['pending','error','revalidate'] as const)('preserves restored %s throug
     expect(source.data).toBe('client');expect(source.pending).toBe(false);expect(source.refreshing).toBe(false);
   } finally {runtime.clear();app.dispose();await window.happyDOM.close();}
 });
+
+it('asks again for a restored answer with revalidate when no page is being taken over', async () => {
+  const server = exposeDataRuntime(createCoreDataRuntime({ fetch: async () => Response.json('server') }));
+  server.$fetch('/restored');
+  await server.settle();
+  const record = server.serializeState().sources[0]!;
+  server.clear();
+
+  const fetcher = vi.fn(async () => Response.json('client'));
+  const runtime = enableDataRestoration(createCoreDataRuntime({ fetch: fetcher }));
+  try {
+    runtime.restoreState({
+      formatVersion: 1,
+      sources: [{ ...record, snapshot: { status: 'success', data: 'server', revalidate: true } }],
+    });
+    const source = runtime.$fetch<string>('/restored');
+    expect(source.data).toBe('server');
+    await runtime.settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(source.data).toBe('client');
+    expect(source.refreshing).toBe(false);
+  } finally {
+    runtime.clear();
+  }
+});

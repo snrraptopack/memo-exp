@@ -124,9 +124,8 @@ class RestoredFetchStore implements RestoredFetchStoreInternal {
         this.deferredStarts.add(entry);
       }
     } else if (shouldStart || reconnectLive) {
-      // Incomplete page handoffs must resume even though a partial payload
-      // exists. Keep the ordinary source restoration/revalidation policy.
-      entry.start(force || reconnectLive || descriptor.stream === 'page').catch(() => {});
+      // What was restored is asked again even though an answer, or a part of a page, is already there.
+      entry.start(force || restored !== undefined || descriptor.stream === 'page').catch(() => {});
     }
   }
 

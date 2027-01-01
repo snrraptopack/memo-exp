@@ -11,9 +11,6 @@ that concept's page under "Known bugs" ([sources](compiler/sources.md#known-bugs
   the connection's status changes, the effect runs again, closes it and opens another. Each part is right by
   itself. Either warn in development, or do not count a read of what the same run made. Until then, read the
   status where it is used: in the timer or callback.
-- **A restored answer with `revalidate` is not asked again.** `start` in
-  `packages/data/src/restoration.ts` ends in `entry.start(false)` for it, unless a server page is being
-  taken over. It should be forced.
 - **An edit of an object in a private field does not show.** `this.#data.x = 5` and `this.#data.push(1)` in a
   method report only the inner object, which nothing outside can reach. Replacing the field shows.
 - **An edit through a call on a chosen object does not show:** `(first ? a : b).self().n++`.
