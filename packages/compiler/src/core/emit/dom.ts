@@ -6,7 +6,7 @@ import type { CompileModulesOptions } from '../../options';
 import { DEFAULT_RUNTIME_PATH } from '../../options';
 import type { ComponentPlan, ModulePlan, Site } from '../plan';
 import type { BindingNode } from '../graph';
-import { siteNotes, type SiteNotes } from './site-notes';
+import { siteNotes, statesNoted, type SiteNotes } from './site-notes';
 import { keepObservedChains } from './chains';
 import { copy, finishCopy } from './copy';
 import { withoutUnusedLocals } from './locals';
@@ -962,7 +962,12 @@ function emitComponent(
     body.push(statement('$$scope.leave($$setupFrame);', { scope, setupFrame }));
   }
   body.push(...returnNodes(plan, slots, names, document, runtime));
-  if (notes !== undefined) noteStateChanges(body, versions, id, runtime);
+  if (notes !== undefined) {
+    noteStateChanges(body, versions, id, runtime);
+    const states = statesNoted(plan.state, body, notes, id, runtime);
+    // Before the nodes are returned, when each of them has its first value.
+    if (states !== null) body.splice(body.length - 1, 0, states);
+  }
   return componentFunction(plan, [id, parent, props.parameter, namespace, setupOnly], body, [document, ...slots.navigation]);
 }
 

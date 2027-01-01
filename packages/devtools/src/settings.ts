@@ -2,11 +2,13 @@
  * What the devtools application needs from the page it runs over, set by `startDevtools` before
  * it mounts (`index.ts`).
  */
-import type { InspectedComponent, SiteNote } from '@auwla/runtime/hot';
+import type { InspectedComponent, SiteNote, StateNote } from '@auwla/runtime/hot';
 
 /** How the devtools find the component that made a node: the runtime's development records. */
 export interface Inspector {
   componentAt(node: Node | null): InspectedComponent | null;
+  /** The same, and also for a node that left the page. */
+  makerOf(node: Node | null): InspectedComponent | null;
   inspectComponent(id: string): InspectedComponent | null;
   /** The sites noted inside `element`, leaving out other components' (development builds). */
   sitesWithin(element: Node): SiteNote[];
@@ -20,6 +22,10 @@ export interface Inspector {
   onWrite(listener: (id: string, name: string) => void): () => void;
   /** Call `listener` before an entity renders again. */
   onRender(listener: (id: string) => void): () => void;
+  /** What a mounted component holds: its state, its derived values, what its data sources gave. */
+  statesOf(id: string): readonly StateNote[];
+  /** The ids of the mounted components. */
+  mountedComponents(): string[];
 }
 
 export interface Settings {

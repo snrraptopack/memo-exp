@@ -1,21 +1,27 @@
 /**
- * The devtools, as an Auwla application of their own (`wiki/devtools.md`). A corner button turns them on
- * (`Alt A`; `Esc` turns them off). While picking, the part under the pointer is outlined and named, and a
- * click selects it and opens the Inspect panel. Then the page has its clicks again, until `V` picks
- * another. Record (`R`) lists each turn in the Turns tab (`record.ts`), lighting up what changed.
+ * The devtools, as an Auwla application of their own (`wiki/devtools.md`): one card in a corner of the page.
  *
- * Only this file is compiled by Auwla. The modules it imports are plain JavaScript, and give it records
- * that never change, marked as such (`markHandle`): nothing here is ever searched for changes. Looking at the page
- * never runs its code (`describe.ts`).
+ * `Alt A` turns them on. Then there are two things to do: select a part of the page (`V`), or observe what follows from
+ * using it (`O`). Both go into one report, which `C` copies for a coding agent.
+ *
+ * Only the `.tsx` files are compiled by Auwla. The modules they import are plain JavaScript, and give them records that
+ * never change, marked as such (`markHandle`): nothing here is ever searched for changes. Looking at the page never runs
+ * its code.
  */
-import { describe } from './describe';
-import { notesWithin, partAt, type Part } from './inspect';
-import { act, selectionFor, type Changer, type ServerRead } from './changers';
+import { act, selectionFor, type Changer } from './changers';
+import { inCorner, otherSide, rememberCorner, rememberedCorner } from './corner';
+import { partAt, type Part } from './inspect';
+import { Observed } from './Observed';
+import { observe, type Reaction } from './observe';
 import { followPage, type Fact } from './page';
 import { lastPlace } from './places';
-import { record, report, type Change, type Turn } from './record';
-import { callHint, callKind, callText, exchanges, liveText, withEvents, type ServerEvent } from './server';
+import { isTelling, values, type Change } from './reading';
+import { origin, report, type Pick, type ReportInput } from './report';
+import { Selected } from './Selected';
+import { withEvents, type ServerEvent } from './server';
 import { settings } from './settings';
+import { named } from './sites';
+import { Traffic } from './Traffic';
 
 interface Box {
   readonly left: number;
@@ -54,84 +60,157 @@ function present(element: Element | null, _updates: number): Element | null {
 /** What the page's notes say, read again when the page updated (`updates`), and not when it was scrolled. */
 const partOf = (element: Element | null, _updates: number) => partAt(element);
 const selectionOf = (element: Element | null, _updates: number, traffic: readonly ServerEvent[]) => selectionFor(element, traffic);
-const notesOf = (element: Element, _updates: number) => notesWithin(element);
 
 function place(box: Box | null): string {
   return box === null ? 'display: none'
     : `display: block; left: ${box.left}px; top: ${box.top}px; width: ${box.width}px; height: ${box.height}px`;
 }
 
-/** A tag under a changed part, saying what the turn changed there. */
+/** A tag under a changed part, saying what changed there. */
 function label(box: Box | null): string {
   return box === null ? 'display: none' : `display: block; left: ${Math.max(0, box.left)}px; top: ${box.top + box.height + 4}px`;
 }
 
-/** A numbered mark at the top right of a control. */
+/** A number at the top left of a part that is in the report. */
 function pin(box: Box | null): string {
-  return box === null ? 'display: none' : `display: flex; left: ${Math.max(0, box.left + box.width - 10)}px; top: ${Math.max(0, box.top - 10)}px`;
+  return box === null ? 'display: none' : `display: flex; left: ${Math.max(0, box.left - 10)}px; top: ${Math.max(0, box.top - 10)}px`;
 }
 
 function size(box: Box): string {
   return `${Math.round(box.width)} × ${Math.round(box.height)}`;
 }
 
-function attributes(element: Element): { readonly name: string; readonly value: string }[] {
-  return [...element.attributes].slice(0, 8).map((attribute) => ({ name: attribute.name, value: describe(attribute.value) }));
+/** What the line above the buttons says, for a moment. */
+interface Message {
+  readonly text: string;
+  readonly link: string | null;
+}
+
+/** What the page must not hear while parts are picked, besides the click. */
+const PRESSES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] as const;
+
+const MESSAGE_MS = 6000;
+const LIT_MS = 1500;
+const MOST_REACTIONS = 100;
+const MOST_PROBLEMS = 20;
+
+const PICK_FIRST = 'Select a part or observe the page first: that is what the report holds.';
+
+function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** What the report holds now: `2 parts and 3 reactions`. */
+function contents({ picks, reactions, traffic, problems }: ReportInput): string {
+  const parts = [
+    picks.length === 0 ? '' : counted(picks.length, 'part', 'parts'),
+    reactions.length === 0 ? '' : counted(reactions.length, 'reaction', 'reactions'),
+    picks.length === 0 && reactions.length === 0 && traffic.length > 0 ? 'what the server answered' : '',
+    problems.length === 0 ? '' : counted(problems.length, 'error', 'errors'),
+  ].filter((part) => part !== '');
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
+
+/** Puts `text` on the clipboard. A page on another computer's address may not use the new way. */
+async function toClipboard(text: string): Promise<boolean> {
+  const document = settings.document;
+  try {
+    await document.defaultView!.navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    settings.host.shadowRoot!.append(field);
+    field.select();
+    const isCopied = document.execCommand?.('copy') === true;
+    field.remove();
+    return isCopied;
+  }
+}
+
+/** Asks the dev server to open `src/App.auwla:12` in the editor. */
+async function openInEditor(at: string): Promise<Message> {
+  const line = /:(\d+)$/.exec(at);
+  const query = new URLSearchParams({ file: `./${line === null ? at : at.slice(0, line.index)}` });
+  if (line !== null) query.set('line', line[1]!);
+
+  const response = await settings.document.defaultView!.fetch(`/__aw/open-in-editor?${query}`, { method: 'POST' }).catch(() => null);
+  const result = response === null ? null : await response.json().catch(() => null);
+  return {
+    text: typeof result?.message === 'string' ? result.message : 'This dev server could not reach the editor.',
+    link: typeof result?.vscode === 'string' && result.vscode.startsWith('vscode://file/') ? result.vscode : null,
+  };
 }
 
 export function Devtools() {
   let on = false;
-  // The next click on the page picks a part. Otherwise the page has its clicks.
+  // Each click on the page picks a part, until this is turned off. Then the page has its clicks.
   let picking = false;
   // Written by the page-wide listeners below: typed wide, as TypeScript sees no write here.
   let hovered = null as Element | null;
-  let selected = null as Element | null;
+  // What the pointer is on in the card, shown on the page.
+  let pointed = null as Element | null;
+  // The parts in the report, and the one being looked at. One that has no note leaves when another is picked.
+  let picks = [] as readonly Pick[];
+  let selected = null as number | null;
+  let lastPick = 0;
+  // The elements that "Around" came from, for "Inside".
+  let inner = [] as readonly Element[];
   // Moves after each update of the page: what its notes say is read again.
   let updates = 0;
   // Moves then too, and on scroll and on resize: every box is measured again.
   let frame = 0;
-  // Recording (`record.ts`): while it runs, clicks go to the page, and each turn is listed.
-  let recording = false;
-  let turns = [] as readonly Turn[];
-  let tab = 'inspect' as 'inspect' | 'turns' | 'server';
+  // While it runs, clicks go to the page, and each reaction is listed.
+  let observing = false;
+  let reactions = [] as readonly Reaction[];
+  let reviewing = null as number | null;
+  // What the last reaction changed, lit up on the page for a moment.
+  let lit = [] as readonly Element[];
+  // "Do it": the control to use once the observer listens.
+  let action = null as Changer | null;
   // What the page and the server said to each other, newest first (`server.ts`).
   let traffic = [] as readonly ServerEvent[];
-  // What the last turn changed, lit up on the page for a moment.
-  let lit = [] as readonly Element[];
-  // The panel: open or not, where it was dragged to (`null`: along the right side), and the drag
-  // in progress: where the pointer holds it.
+  let problems = [] as readonly string[];
+  // The card: open or only its bar, its corner, and where it is while it is dragged.
   let panel = false;
-  let floating = null as { left: number; top: number } | null;
-  let dragging = null as { offsetX: number; offsetY: number; width: number } | null;
-  // Asking the person to act: the control "Do it for me" uses once the recorder listens.
-  let action = null as Changer | null;
-  // Review: the turn being looked at, its changes shown on the page; what copying said.
-  let reviewing = null as number | null;
-  let copied = null as string | null;
+  let tab = 'selected' as 'selected' | 'observed' | 'server';
+  let corner = rememberedCorner();
+  let dragging = null as { left: number; top: number; offsetX: number; offsetY: number; width: number; height: number } | null;
+  let message = null as Message | null;
 
-  const stop = () => { recording = false; };
+  const say = (text: string, link: string | null = null) => { message = { text, link }; };
+  const stop = () => { observing = false; };
   const stopPicking = () => {
     picking = false;
     hovered = null;
   };
-  /** Choose a part of the page. A recording stops: its clicks are the page's. */
+  /** Choose a part of the page. Observing stops: its clicks are the page's. */
   const pick = () => {
     stop();
+    message = null;
+    reviewing = null;
     picking = true;
   };
   const togglePicking = () => {
     if (picking) stopPicking();
     else pick();
   };
-  const startRecording = () => {
+  const startObserving = () => {
     stopPicking();
-    tab = 'turns';
+    message = null;
+    tab = 'observed';
     panel = true;
-    recording = true;
+    observing = true;
   };
-  const toggleRecording = () => {
-    if (recording) stop();
-    else startRecording();
+  const toggleObserving = () => {
+    if (observing) stop();
+    else startObserving();
+  };
+  /** Keeps the parts that somebody wrote a note to. */
+  const withNotes = () => picks.filter((entry) => entry.note.trim() !== '');
+  const deselect = () => {
+    picks = withNotes();
+    selected = null;
   };
   const turnOn = () => {
     on = true;
@@ -142,56 +221,98 @@ export function Devtools() {
   const turnOff = () => {
     stop();
     stopPicking();
+    deselect();
     on = false;
-    selected = null;
     panel = false;
-  };
-  const clear = () => {
-    selected = null;
-    if (tab === 'inspect') panel = false;
-  };
-  const close = () => {
-    selected = null;
-    panel = false;
+    message = null;
   };
   const togglePanel = () => { panel = !panel; };
-  const clearTurns = () => {
-    turns = [];
+
+  const select = (element: Element) => {
+    const known = picks.find((entry) => entry.element === element);
+    const entry = known ?? { id: ++lastPick, element, note: '', ...origin(element) };
+    picks = known === undefined ? [...withNotes(), entry] : picks;
+    selected = entry.id;
+    inner = [];
+    tab = 'selected';
+    panel = true;
+    // The card goes to the other side when it would lie over the part.
+    corner = otherSide(corner, element.getBoundingClientRect(), settings.document.defaultView!.innerWidth);
+  };
+  const look = (id: number) => {
+    selected = id;
+    inner = [];
+    tab = 'selected';
+  };
+  const drop = (id: number) => {
+    picks = picks.filter((entry) => entry.id !== id);
+    if (selected === id) selected = picks.at(-1)?.id ?? null;
+  };
+  const note = (text: string) => {
+    picks = picks.map((entry) => entry.id === selected ? { ...entry, note: text } : entry);
+  };
+  const reselect = (element: Element) => {
+    picks = picks.map((entry) => entry.id === selected ? { ...entry, element, ...origin(element) } : entry);
+  };
+  const goAround = () => {
+    const element = picks.find((entry) => entry.id === selected)?.element;
+    const outer = element?.parentElement ?? null;
+    if (element === undefined || outer === null || outer === settings.document.body) return;
+    inner = [...inner, element];
+    reselect(outer);
+  };
+  const goInside = () => {
+    const element = picks.find((entry) => entry.id === selected)?.element;
+    const next = inner.at(-1) ?? element?.firstElementChild ?? null;
+    if (next === null) return;
+    inner = inner.slice(0, -1);
+    reselect(next);
+  };
+
+  const clearReactions = () => {
+    reactions = [];
     lit = [];
     reviewing = null;
-    copied = null;
+    problems = [];
   };
-  /** Look at a turn: its changes are shown on the page. Again, or `null`, stops looking. */
+  /** Look at a reaction: its changes are shown on the page. Again, or `null`, stops looking. */
   const review = (id: number | null) => { reviewing = id === reviewing ? null : id; };
-  /** Step to the turn before (`-1`) or after (`1`) the one looked at, in the order they happened. */
+  /** Step to the reaction before (`-1`) or after (`1`) the one looked at, in the order they happened. */
   const step = (by: number) => {
-    if (turns.length === 0) return;
-    const order = [...turns].reverse();
-    const at = order.findIndex((turn) => turn.id === reviewing);
+    if (reactions.length === 0) return;
+    const order = [...reactions].reverse();
+    const at = order.findIndex((reaction) => reaction.id === reviewing);
     const next = at === -1 ? (by < 0 ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + by));
     reviewing = order[next]!.id;
   };
-  const copy = async () => {
-    const view = settings.document.defaultView!;
-    try {
-      await view.navigator.clipboard.writeText(report(turns));
-      copied = 'Copied: paste it into an issue or a message.';
-    } catch {
-      copied = 'The browser did not allow copying here.';
+
+  const copyOnly = async (input: ReportInput) => {
+    const held = contents(input);
+    if (held === '') {
+      say(PICK_FIRST);
+      return;
     }
+    say(await toClipboard(report(input)) ? `Copied ${held}. Paste it to your agent.` : 'The browser did not allow copying here.');
   };
-  /** Hold the panel by its tabs bar, where the pointer is on it; a double click puts it back. */
+  const copyReport = () => copyOnly({ picks, reactions, traffic, problems });
+  const copyReaction = (reaction: Reaction) => copyOnly({ picks: [], reactions: [reaction], traffic: [], problems: [] });
+  const open = async (at: string) => {
+    const answer = await openInEditor(at);
+    say(answer.text, answer.link);
+  };
+
+  /** Hold the card by its bar or its tabs, where the pointer is on it. It goes to the nearest corner when it is let go. */
   const grab = (event: PointerEvent) => {
-    if ((event.target as Element).closest('button') !== null) return;
-    const box = (event.currentTarget as Element).closest('.panel')!.getBoundingClientRect();
+    if ((event.target as Element).closest('button, a') !== null) return;
+    const box = (event.currentTarget as Element).closest('.dock')!.getBoundingClientRect();
     event.preventDefault();
-    dragging = { offsetX: event.clientX - box.left, offsetY: event.clientY - box.top, width: box.width };
+    dragging = { left: box.left, top: box.top, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top, width: box.width, height: box.height };
   };
-  const dock = () => { floating = null; };
-  /** Each turn, newest first; what it changed is lit up. */
-  const recorded = (turn: Turn) => {
-    turns = [turn, ...turns].slice(0, 100);
-    lit = turn.changes.flatMap((change) => change.kind === 'removed' || change.element === null ? [] : [change.element]);
+
+  /** Each reaction, newest first; what it changed is lit up. */
+  const observed = (reaction: Reaction) => {
+    reactions = [reaction, ...reactions].slice(0, MOST_REACTIONS);
+    lit = reaction.changes.flatMap((change) => change.kind === 'removed' || change.element === null ? [] : [change.element]);
   };
 
   /** The page element an event happened on, or `null` when it was on the devtools themselves. */
@@ -207,13 +328,18 @@ export function Devtools() {
     if (!picking) return;
     const target = pageTarget(event);
     if (target === null) return;
-    // Picking is not using the page: the app does not see this click. It has the next ones.
+    // Picking is not using the page: the app does not see these clicks, until picking is turned off.
     event.preventDefault();
     event.stopPropagation();
-    stopPicking();
-    selected = target;
-    tab = 'inspect';
-    panel = true;
+    // From the note of the part before: the keys are commands again.
+    (settings.host.shadowRoot!.activeElement as HTMLElement | null)?.blur();
+    select(target);
+  };
+  /** A list that opens, or something that is dragged, acts before the click. */
+  const onPress = (event: Event) => {
+    if (!picking || pageTarget(event) === null) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey && event.code === 'KeyA') {
@@ -223,31 +349,36 @@ export function Devtools() {
       return;
     }
     if (!on) return;
-    // `R` records and stops, `V` picks a part, `P` shows the panel, unless the person is typing.
-    const target = event.target as Element | null;
-    const typing = target !== null && (target.closest?.('input, textarea, select, [contenteditable]') ?? null) !== null;
-    const plain = !typing && !event.altKey && !event.ctrlKey && !event.metaKey;
-    const key = event.key.toLowerCase();
-    if (plain && key === 'r') {
+    if (event.altKey && selected !== null && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
-      toggleRecording();
-    } else if (plain && key === 'v') {
-      event.preventDefault();
-      togglePicking();
-    } else if (plain && key === 'p') {
-      event.preventDefault();
-      togglePanel();
-    } else if (plain && panel && tab === 'turns' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-      event.preventDefault();
-      step(event.key === 'ArrowLeft' ? -1 : 1);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      if (reviewing !== null) reviewing = null;
-      else if (recording) stop();
-      else if (picking && selected !== null) stopPicking();
-      else if (selected !== null) clear();
-      else turnOff();
+      if (event.key === 'ArrowUp') goAround();
+      else goInside();
+      return;
     }
+    // Where it really happened: outside, an event in the card is the host's.
+    const target = event.composedPath()[0] as Element | undefined;
+    const typing = (target?.closest?.('input, textarea, select, [contenteditable]') ?? null) !== null;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (typing) (target as HTMLElement).blur();
+      else if (reviewing !== null) reviewing = null;
+      else if (observing) stop();
+      else if (picking && (selected !== null || reactions.length > 0)) stopPicking();
+      else if (selected !== null) deselect();
+      else turnOff();
+      return;
+    }
+    if (typing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key === 'arrowleft' || key === 'arrowright') {
+      if (!panel || tab !== 'observed' || reactions.length === 0) return;
+      step(key === 'arrowleft' ? -1 : 1);
+    } else if (key === 'o' || key === 'r') toggleObserving();
+    else if (key === 'v') togglePicking();
+    else if (key === 'p') togglePanel();
+    else if (key === 'c') void copyReport();
+    else return;
+    event.preventDefault();
   };
   const onMove = () => {
     if (on) frame++;
@@ -255,6 +386,8 @@ export function Devtools() {
   const onFacts = (facts: readonly Fact[]) => {
     const events = facts.flatMap((fact) => fact.kind === 'server' ? [fact.event] : []);
     if (events.length > 0) traffic = withEvents(traffic, events);
+    const errors = facts.flatMap((fact) => fact.kind === 'problem' ? [fact.text] : []);
+    if (errors.length > 0) problems = [...new Set([...problems, ...errors])].slice(-MOST_PROBLEMS);
     if (on && facts.some((fact) => fact.kind === 'update')) {
       updates++;
       frame++;
@@ -267,6 +400,7 @@ export function Devtools() {
     const view = document.defaultView!;
     const stopFollowing = followPage(onFacts);
     document.addEventListener('pointermove', onPointerMove, true);
+    for (const press of PRESSES) document.addEventListener(press, onPress, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKeyDown, true);
     view.addEventListener('scroll', onMove, true);
@@ -274,6 +408,7 @@ export function Devtools() {
     return () => {
       stopFollowing();
       document.removeEventListener('pointermove', onPointerMove, true);
+      for (const press of PRESSES) document.removeEventListener(press, onPress, true);
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('keydown', onKeyDown, true);
       view.removeEventListener('scroll', onMove, true);
@@ -281,39 +416,43 @@ export function Devtools() {
     };
   });
 
-  // While recording, the recorder runs; turning it off, or leaving, stops it.
   $effect(() => {
-    if (!recording) return;
-    return record(recorded);
+    if (!observing) return;
+    return observe(observed);
   });
 
-  // "Do it for me": the control is used once the recorder above listens, so its turn is recorded.
+  // "Do it": the control is used once the observer above listens, so that its reaction is told.
   $effect(() => {
-    if (!recording || action === null) return;
+    if (!observing || action === null) return;
     const chosenAction = action;
     action = null;
     act(chosenAction);
   });
 
-  // What the last turn changed stays lit for a moment.
   $effect(() => {
     if (lit.length === 0) return;
-    const timer = setTimeout(() => { lit = []; }, 1500);
+    const timer = setTimeout(() => { lit = []; }, LIT_MS);
     return () => clearTimeout(timer);
   });
 
-  // While the panel is held, it follows the pointer until it is let go.
+  $effect(() => {
+    if (message === null) return;
+    const timer = setTimeout(() => { message = null; }, MESSAGE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  // While the card is held, it follows the pointer until it is let go.
   $effect(() => {
     if (dragging === null) return;
     const view = settings.document.defaultView!;
-    const { offsetX, offsetY, width } = dragging;
+    const held = dragging;
     const move = (event: PointerEvent) => {
-      floating = {
-        left: Math.min(Math.max(0, event.clientX - offsetX), Math.max(0, view.innerWidth - width)),
-        top: Math.min(Math.max(0, event.clientY - offsetY), Math.max(0, view.innerHeight - 48)),
-      };
+      dragging = { ...held, left: event.clientX - held.offsetX, top: event.clientY - held.offsetY };
     };
-    const release = () => { dragging = null; };
+    const release = () => {
+      if (dragging !== null) corner = rememberCorner(dragging, { width: view.innerWidth, height: view.innerHeight });
+      dragging = null;
+    };
     view.addEventListener('pointermove', move);
     view.addEventListener('pointerup', release);
     return () => {
@@ -322,34 +461,32 @@ export function Devtools() {
     };
   });
 
+  const current = picks.find((entry) => entry.id === selected) ?? null;
   // A part the page removed is no longer there to show.
   const target = on ? present(hovered, updates) : null;
-  const chosen = on ? present(selected, updates) : null;
+  const chosen = on && current !== null ? present(current.element, updates) : null;
   const hoverBox = measure(target, frame);
   const hoveredPart = partOf(target, updates);
   const selectedPart = partOf(chosen, updates);
   const selectedBox = measure(chosen, frame);
-  // What can change the selected part, marked on the page, read again as the page changes.
+  // What can change the selected part, read again as the page changes.
   const { changers, serverReads } = selectionOf(chosen, updates, traffic);
-  // Asked from Inspect, the selection stays selected and Inspect stays open: what it reads shows
-  // the new values, and the Turns tab counts each turn (the selection used to be dropped).
-  const askToRecord = () => {
-    stopPicking();
-    recording = true;
-  };
-  // The turn being looked at, and its changes still on the page.
-  const reviewed = turns.find((turn) => turn.id === reviewing) ?? null;
+  // The reaction being looked at, and its changes still on the page.
+  const reviewed = reactions.find((reaction) => reaction.id === reviewing) ?? null;
   const shown = reviewed === null ? [] : spots(reviewed.changes, frame);
+  const held = contents({ picks, reactions, traffic, problems });
   const doIt = (changer: Changer) => {
     action = changer;
-    askToRecord();
+    stopPicking();
+    observing = true;
   };
+  const point = (element: Element | null) => { pointed = element; };
 
   return (
     <div class="root">
       {on ? null : (
-        <button class="launcher" type="button" title="Auwla Devtools (Alt A)" onClick={turnOn}>
-          Devtools <span class="mono">Alt A</span>
+        <button class={`launcher ${inCorner(corner)}`} type="button" title="Auwla devtools (Alt A)" onClick={turnOn}>
+          <Leaf /> Devtools <span class="key">Alt A</span>
         </button>
       )}
       {on ? (
@@ -357,12 +494,15 @@ export function Devtools() {
           <div class="box parent" style={place(around(hoveredPart, frame))}></div>
           <div class="box hover" style={place(hoverBox)}></div>
           <div class="box selected" style={place(selectedBox)}></div>
+          <div class="box pointed" style={place(measure(present(pointed, frame), frame))}></div>
           {lit.map((element) => <div class="box lit" style={place(measure(present(element, frame), frame))}></div>)}
           {shown.map((spot) => <div class={spot.gone ? 'box review gone' : 'box review'} style={place(spot.box)}></div>)}
           {shown.map((spot) => <div class="review-tag" style={label(spot.box)}>{spot.tags.join('\n')}</div>)}
-          {changers.map((changer, index) => <div class="mark" style={pin(measure(present(changer.element, frame), frame))}>{String(index + 1)}</div>)}
+          {picks.length < 2 ? null : picks.map((entry, index) => (
+            <div class="mark" style={pin(measure(present(entry.element, frame), frame))}>{String(index + 1)}</div>
+          ))}
           {target !== null && hoverBox !== null ? (
-            <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 22)}px`}>
+            <div class="tag" style={`display: flex; left: ${Math.max(0, hoverBox.left)}px; top: ${Math.max(0, hoverBox.top - 24)}px`}>
               {hoveredPart === null ? '' : `${hoveredPart.name} `}
               <span class="dim">{`${target.localName} · ${size(hoverBox)}`}</span>
             </div>
@@ -370,213 +510,94 @@ export function Devtools() {
         </div>
       ) : null}
       {on ? (
-        <div class="toolbar" role="toolbar" aria-label="Auwla Devtools">
-          <button class="mode" type="button" aria-pressed={picking ? 'true' : 'false'} onClick={togglePicking}>Select <span class="key">V</span></button>
-          <button class={recording ? 'mode recording' : 'mode'} type="button" aria-pressed={recording ? 'true' : 'false'} onClick={toggleRecording}>
-            {recording ? 'Stop' : 'Record'} <span class="key">R</span>
-          </button>
-          <button class="mode" type="button" aria-pressed={panel ? 'true' : 'false'} onClick={togglePanel}>Panel <span class="key">P</span></button>
+        <div class={dragging === null ? `dock ${inCorner(corner)}` : 'dock held'} style={dragging === null ? '' : `left: ${dragging.left}px; top: ${dragging.top}px`}>
+          {panel ? (
+            <aside class="panel" aria-label="Devtools panel">
+              <nav aria-label="Panels" onPointerDown={grab}>
+                <button class="tab" type="button" aria-current={tab === 'selected' ? 'page' : 'false'} onClick={() => { tab = 'selected'; }}>Selected</button>
+                <button class="tab" type="button" aria-current={tab === 'observed' ? 'page' : 'false'} onClick={() => { tab = 'observed'; }}>
+                  {reactions.length === 0 ? 'Observed' : `Observed ${reactions.length}`}
+                </button>
+                <button class="tab" type="button" aria-current={tab === 'server' ? 'page' : 'false'} onClick={() => { tab = 'server'; }}>Server</button>
+                {problems.length === 0 ? null : (
+                  <button class="tab errors" type="button" onClick={() => { tab = 'observed'; }}>{counted(problems.length, 'error', 'errors')}</button>
+                )}
+              </nav>
+              {tab === 'selected' && picks.length > 1 ? (
+                <div class="picks">
+                  {picks.map((entry, index) => (
+                    <span class={entry.id === selected ? 'chip here' : 'chip'}>
+                      <button type="button" onClick={() => look(entry.id)}><span class="number">{String(index + 1)}</span> {named(entry.element)}</button>
+                      <button type="button" aria-label="Take it out of the report" onClick={() => drop(entry.id)}>×</button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {tab === 'server' ? <Traffic traffic={traffic} onClear={() => { traffic = []; }} />
+                : tab === 'observed' ? (
+                  <Observed reactions={reactions} observing={observing} traffic={traffic} problems={problems} reviewing={reviewing}
+                    onClear={clearReactions} onReview={review} onStep={step} onOpen={open} onCopy={copyReaction} onObserve={startObserving} />
+                ) : current !== null && chosen !== null && selectedBox !== null ? (
+                  <Selected element={chosen} updates={updates} part={selectedPart} size={size(selectedBox)} note={current.note} changers={changers}
+                    serverReads={serverReads} traffic={traffic} observing={observing} onNote={note} onAround={goAround} onInside={goInside}
+                    onOpen={open} onAct={doIt} onPoint={point} onObserve={startObserving} />
+                ) : (
+                  <div class="body">
+                    <div class="empty">{current !== null ? 'The part you selected is no longer on the page.'
+                      : picking ? 'Click the part of the page you mean.' : 'Press Select (V), then click the part of the page you mean.'}</div>
+                  </div>
+                )}
+              <footer>
+                <span class="sub">{held === '' ? 'The report is empty.' : `In the report: ${held}`}</span>
+                <button class="copy" type="button" onClick={copyReport}>Copy for your agent <span class="key">C</span></button>
+              </footer>
+            </aside>
+          ) : null}
+          <div class="bar" onPointerDown={grab}>
+            <div class="tip" role="status">
+              {message !== null ? (
+                <span>{message.text}{message.link === null ? null : <a href={message.link}>Open in VS Code</a>}</span>
+              ) : observing ? (
+                <span><span class="dot"></span>Observing: use the page as you always do.</span>
+              ) : picking ? (
+                <span>{chosen === null ? 'Click the part of the page you mean.' : 'Click another part, or press V to use the page.'}</span>
+              ) : chosen !== null ? (
+                <span>The page has its clicks. Press V to select again.</span>
+              ) : (
+                <span>Select a part, or observe what the page does.</span>
+              )}
+            </div>
+            <div class="toolbar" role="toolbar" aria-label="Auwla devtools">
+              <button class="mode" type="button" aria-pressed={picking ? 'true' : 'false'} onClick={togglePicking}>Select <span class="key">V</span></button>
+              <button class={observing ? 'mode observing' : 'mode'} type="button" aria-pressed={observing ? 'true' : 'false'} onClick={toggleObserving}>
+                {observing ? 'Stop' : 'Observe'} <span class="key">O</span>
+              </button>
+              <span class="space"></span>
+              <button class="mode" type="button" aria-pressed={panel ? 'true' : 'false'} onClick={togglePanel}>{panel ? 'Hide' : 'Show'} <span class="key">P</span></button>
+              <button class="mode" type="button" aria-label="Turn off (Alt A)" title="Turn off (Alt A)" onClick={turnOff}>×</button>
+            </div>
+          </div>
         </div>
-      ) : null}
-      {on ? (
-        <div class="tip" role="status">
-          {recording ? (
-            <span class="line"><span class="dot"></span>{changers.length === 0 ? 'Recording: use the page' : 'Recording: use a marked control'} <span class="key">R</span> stop</span>
-          ) : picking ? (
-            <span class="line">Hover to see the parts of the page <span class="key">Click</span> select <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
-          ) : chosen !== null ? (
-            <span class="line">{`${selectedPart?.name ?? chosen.localName} selected`} <span class="key">V</span> pick another <span class="key">Esc</span> clear</span>
-          ) : (
-            <span class="line">The page is yours to use <span class="key">V</span> pick a part <span class="key">R</span> record <span class="key">P</span> panel <span class="key">Esc</span> leave</span>
-          )}
-        </div>
-      ) : null}
-      {on && panel ? (
-        <aside class={floating === null ? 'panel' : 'panel floating'} aria-label="Devtools panel"
-          style={floating === null ? '' : `left: ${floating.left}px; top: ${floating.top}px`}>
-          <nav aria-label="Panels" title="Drag to move the panel; double-click to put it back" onPointerDown={grab} onDoubleClick={dock}>
-            <button class="tab" type="button" aria-current={tab === 'inspect' ? 'page' : 'false'} onClick={() => { tab = 'inspect'; }}>Inspect</button>
-            <button class="tab" type="button" aria-current={tab === 'turns' ? 'page' : 'false'} onClick={() => { tab = 'turns'; }}>
-              {turns.length === 0 ? 'Turns' : `Turns ${turns.length}`}
-            </button>
-            <button class="tab" type="button" aria-current={tab === 'server' ? 'page' : 'false'} onClick={() => { tab = 'server'; }}>Server</button>
-            <button class="close" type="button" onClick={close}>Close</button>
-          </nav>
-          {tab === 'server' ? <Server traffic={traffic} onClear={() => { traffic = []; }} />
-            : tab === 'turns' ? <Turns turns={turns} recording={recording} traffic={traffic} reviewing={reviewing} copied={copied}
-              onClear={clearTurns} onReview={review} onStep={step} onCopy={copy} />
-            : chosen !== null && selectedBox !== null ? (
-              <Inspect element={chosen} updates={updates} part={selectedPart} size={size(selectedBox)} changers={changers} serverReads={serverReads}
-                recording={recording} onAct={doIt} onRecord={askToRecord} />
-            )
-            : (
-              <div class="body">
-                <div class="empty">{selected !== null ? 'The part you selected is no longer on the page.'
-                  : picking ? 'Click a part of the page to inspect it.' : 'Press Select (V), then click a part of the page.'}</div>
-              </div>
-            )}
-        </aside>
       ) : null}
     </div>
   );
 }
 
-interface EditorNotice {
-  location: string;
-  message: string;
-  vscode: string | null;
+/** Auwla's leaf. */
+function Leaf() {
+  return <svg class="leaf" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3C10 3 3 9 3 17v4h3c0-7 4-11 10-13-4 3-7 7-7 12 8 1 12-6 12-17z" /></svg>;
 }
 
-/** `size`, and not the box: a scroll moves the box at every frame, and changes nothing that this panel shows. */
-function Inspect(props: {
-  element: Element; updates: number; part: Part | null; size: string;
-  changers: readonly Changer[]; serverReads: readonly ServerRead[]; recording: boolean; onAct: (changer: Changer) => void; onRecord: () => void;
-}) {
-  const names = props.part?.names ?? [];
-  const shown = props.part?.props ?? [];
-  const { reads, listens } = notesOf(props.element, props.updates);
-  let opening = false;
-  let editorNotice = null as EditorNotice | null;
-  const notice = editorNotice?.location === (props.part?.location ?? null) ? editorNotice : null;
-  /** Ask the dev server to open the component's file at its line in the editor. */
-  const openInEditor = async () => {
-    const part = props.part;
-    if (part === null) {
-      return;
-    }
-    opening = true;
-    editorNotice = null;
-    const query = new URLSearchParams({ file: part.file });
-    if (part.line !== null) {
-      query.set('line', String(part.line));
-    }
-    const view = settings.document.defaultView!;
-    const response = await view.fetch(`/__aw/open-in-editor?${query}`, { method: 'POST' }).catch(() => null);
-    const result = response === null ? null : await response.json().catch(() => null);
-    editorNotice = {
-      location: part.location,
-      message: typeof result?.message === 'string' ? result.message : 'This dev server could not reach the editor launcher.',
-      vscode: typeof result?.vscode === 'string' && result.vscode.startsWith('vscode://file/') ? result.vscode : null,
-    };
-    opening = false;
-  };
-  return (
-      <div class="body">
-        {names.length === 0 ? null : (
-          <div class="crumbs mono">
-            {names.map((name, index) => (
-              <span class={index === names.length - 1 ? 'here' : ''}>{index === 0 ? name : `› ${name}`}</span>
-            ))}
-          </div>
-        )}
-        <div class="heading">
-          <div>
-            <h1>{props.part?.name ?? 'Not part of a component'}</h1>
-            {props.part === null ? null : <div class="sub mono">{props.part.location}</div>}
-          </div>
-          {props.part === null ? null : (
-            <button class="open" type="button" disabled={opening} onClick={openInEditor}>Open in editor</button>
-          )}
-        </div>
-        {notice === null ? null : (
-          <div class="sub editor-notice" role="status">
-            {notice.message}
-            {notice.vscode === null ? null : <a href={notice.vscode}>Open in VS Code</a>}
-          </div>
-        )}
-        <section>
-          <h2>Props</h2>
-          <div class="card mono">
-            {shown.length === 0 ? <div class="empty">No props</div> : shown.map((field) => (
-              <div class="kv"><span>{field.name}</span><span class="value">{field.text}</span></div>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h2>What this part reads</h2>
-          <div class="card">
-            {reads.length === 0 ? <div class="empty">Nothing here changes with state</div> : reads.map((read) => (
-              <div class="read">
-                <div class="name-line">
-                  {read.kind === '' ? null : <span class="kind">{read.kind}</span>}
-                  <span class="mono name">{read.name}</span>
-                  {read.from.length === 0 ? null : <span class="mono from">{`← ${read.from.join(', ')}`}</span>}
-                </div>
-                {read.targets.map((target) => (
-                  <div class="target" title={target.code}>
-                    <span>{`→ ${target.where}`}</span>
-                    <span class="mono now">{target.now}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h2>What can change it</h2>
-          <div class="card">
-            {props.changers.length === 0 && props.serverReads.length === 0 ? (
-              <div class="empty">Nothing on the page changes it: it may change from the server or a timer.</div>
-            ) : null}
-            {props.serverReads.map((read) => (
-              <div class="changer">
-                <span class="kind">server</span>
-                <div class="what">
-                  <div class="mono">{read.name}</div>
-                  <div class="sub">{read.live.length === 0 ? 'read from the server' : `sends live updates of ${read.live.join(', ')}`}</div>
-                </div>
-              </div>
-            ))}
-            {props.changers.map((changer, index) => (
-              <div class="changer">
-                <span class="pin">{String(index + 1)}</span>
-                <div class="what">
-                  <div>{changer.label}</div>
-                  <div class="mono sub">{`on${changer.event} · changes ${changer.changes.join(', ')}`}</div>
-                </div>
-                {changer.doable ? <button class="do" type="button" onClick={() => props.onAct(changer)}>Do it for me</button> : null}
-              </div>
-            ))}
-          </div>
-          {props.recording ? null : <button class="record-now" type="button" onClick={props.onRecord}>Start recording, then use the page</button>}
-        </section>
-        {listens.length === 0 ? null : (
-          <section>
-            <h2>What it listens to</h2>
-            <div class="card">
-              {listens.map((listen) => (
-                <div class="read">
-                  <div>{listen.on}</div>
-                  <div class="target"><span class="mono events">{`events: [${listen.events.map((name) => `on${name}`).join(', ')}]`}</span></div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-        <section>
-          <h2>Element</h2>
-          <div class="card mono element">
-            <div>
-              {`<${props.element.localName}`}
-              {attributes(props.element).map((attribute) => (
-                <span> <span class="attr">{attribute.name}</span>={attribute.value}</span>
-              ))}
-              {'>'}
-            </div>
-            <div class="sub">{props.size}</div>
-          </div>
-        </section>
-      </div>
-  );
-}
-
-/** Where a looked-at turn's changes are shown on the page, and what each tag says. */
+/** Where the changes of the reaction being looked at are shown on the page, and what each tag says. */
 interface Spot {
   readonly box: Box;
   /** The part is off the page: the box is where it was (dashed). */
   readonly gone: boolean;
   readonly tags: string[];
 }
+
+/** Another page changes everywhere at once: tags over each other say nothing. */
+const MOST_SPOTS = 24;
 
 /**
  * Each change at its place on the page: the part where it is now, or, once it is gone (a note
@@ -588,191 +609,28 @@ function spots(changes: readonly Change[], frame: number): Spot[] {
   const byPart = new Map<Element | Change, Spot>();
   for (const change of changes) {
     const here = change.kind === 'removed' ? null : present(change.element, frame);
+    // Such as the menu of a narrow window.
+    const isHidden = here !== null && here.checkVisibility?.() === false;
+    if (isHidden || !isTelling(change)) continue;
     const was = here !== null || change.element === null ? null : lastPlace(change.element);
     const box = here !== null ? measure(here, frame)
       : was === null ? null
       : { left: was.left - view.scrollX, top: was.top - view.scrollY, width: was.width, height: was.height };
     if (box === null) continue;
     const gone = here === null;
-    const text = !gone || change.kind === 'removed' ? values(change) : `${values(change)}, gone now`;
+    const text = !gone || change.kind === 'removed' ? said(change) : `${said(change)}, gone now`;
     const key = change.element ?? change;
     const spot = byPart.get(key);
-    if (spot === undefined) byPart.set(key, { box, gone, tags: [text] });
-    else spot.tags.push(text);
+    if (spot !== undefined) spot.tags.push(text);
+    else if (byPart.size < MOST_SPOTS) byPart.set(key, { box, gone, tags: [text] });
   }
   return [...byPart.values()];
 }
 
 /** How a change reads: `"coun 10" → "coun 11"`, or that a part was added or removed. */
-function values(change: Change): string {
-  if (change.kind === 'added') return change.after === '' ? 'added' : `added ${change.after}`;
-  if (change.kind === 'removed') return change.before === '' ? 'removed' : `removed (was ${change.before})`;
-  return `${change.before} → ${change.after}`;
-}
-
-/**
- * The recorded turns, newest first: each its event, and below it, in order, what followed. A turn
- * can be looked at (its changes shown on the page; ← → step through them), and the whole
- * recording copied as a report.
- */
-function Turns(props: {
-  turns: readonly Turn[]; recording: boolean; traffic: readonly ServerEvent[]; reviewing: number | null; copied: string | null;
-  onClear: () => void; onReview: (id: number | null) => void; onStep: (by: number) => void; onCopy: () => void;
-}) {
-  let body = undefined as HTMLDivElement | undefined;
-  // A new turn comes at the top: keep it in view.
-  $effect(() => {
-    if (body !== undefined && props.turns.length > 0) body.scrollTop = 0;
-  });
-  // The turn being looked at is kept in view as ← → step through the list.
-  $effect(() => {
-    if (body !== undefined && props.reviewing !== null) body.querySelector('.turn.reviewed')?.scrollIntoView({ block: 'nearest' });
-  });
-  const order = [...props.turns].reverse();
-  const at = order.findIndex((turn) => turn.id === props.reviewing);
-  return (
-    <div class="body" ref={body}>
-      {props.turns.length === 0 ? (
-        <div class="empty">{props.recording ? 'Use the page: each change it makes is listed here.' : 'Press Record (R), then use the page.'}</div>
-      ) : (
-        <div class="review-bar">
-          <div class="turns-head">
-            <span class="sub">{props.turns.length === 1 ? '1 turn' : `${props.turns.length} turns · newest at the top`}</span>
-            <span class="head-actions">
-              <button class="clear" type="button" onClick={props.onCopy}>Copy report</button>
-              <button class="clear" type="button" onClick={props.onClear}>Clear</button>
-            </span>
-          </div>
-          {props.copied === null ? null : <div class="sub">{props.copied}</div>}
-          <div class="stepper">
-            <button class="clear" type="button" aria-label="Turn before" onClick={() => props.onStep(-1)}>←</button>
-            <span class="track">
-              {order.map((turn, index) => (
-                <button class={turn.id === props.reviewing ? 'tick here' : 'tick'} type="button" title={turn.trigger}
-                  aria-label={`Turn ${index + 1}: ${turn.trigger}`} onClick={() => props.onReview(turn.id)}></button>
-              ))}
-            </span>
-            <button class="clear" type="button" aria-label="Turn after" onClick={() => props.onStep(1)}>→</button>
-          </div>
-          <div class="sub">{at === -1 ? 'Pick a turn, or use ← →, to see what it changed on the page.' : `Turn ${at + 1} of ${order.length}: its changes are shown on the page.`}</div>
-        </div>
-      )}
-      {props.turns.map((turn) => (
-        <section class={turn.id === props.reviewing ? 'turn reviewed' : 'turn'}>
-          <div class="turn-head">
-            <button class="trigger" type="button" title="Show what it changed on the page" onClick={() => props.onReview(turn.id)}>{turn.trigger}</button>
-            <span class="head-actions">
-              {turn.ms === null ? null : <span class="mono sub">{`${turn.ms} ms`}</span>}
-            </span>
-          </div>
-          {turn.detail === null ? null : <div class="sub detail">{turn.detail}</div>}
-          <ol class="timeline">
-            {turn.server.map((call) => (
-              <li class="step">
-                <span class="kind">{callKind(call, [...turn.live, ...props.traffic])}</span>
-                <span class="what">
-                  <span class="mono">{callText(call)}</span>
-                  {call.updates.length === 0 ? null : <span class="sub">{`updates ${call.updates.join(', ')}`}</span>}
-                  {callHint(call) === null ? null : <span class="hint">{callHint(call)}</span>}
-                </span>
-              </li>
-            ))}
-            {turn.live.map((update) => (
-              <li class="step">
-                <span class="kind">live</span>
-                <span class="what"><span>{liveText(update)}</span></span>
-              </li>
-            ))}
-            {turn.changed.map((entry) => (
-              <li class="step">
-                <span class="kind">{entry.kind === '' ? 'changed' : entry.kind}</span>
-                <span class="what">
-                  <span>
-                    <span class="mono name">{entry.name}</span>
-                    {entry.from.length === 0 ? null : <span class="mono from">{` ← ${entry.from.join(', ')}`}</span>}
-                    <span class="sub">{` in ${entry.component}`}</span>
-                  </span>
-                </span>
-              </li>
-            ))}
-            {turn.reran.length === 0 ? null : (
-              <li class="step"><span class="kind">ran</span><span class="what">{turn.reran.join(', ')}</span></li>
-            )}
-            {turn.changes.length === 0 ? (
-              <li class="step"><span class="kind">page</span><span class="what">nothing changed</span></li>
-            ) : turn.changes.map((change) => (
-              <li class="step">
-                <span class="kind">page</span>
-                <span class="what">
-                  <span>{`${change.where} `}<span class="mono name">{change.reads}</span></span>
-                  <span class="mono values">{values(change)}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-/**
- * What happened with the server, newest first: one exchange per action, each a short timeline. An
- * update, then the live reads it refreshed; a live read loading, or refreshed from another page or
- * the server itself; a plain call. What the server does inside is left out.
- */
-function Server(props: { traffic: readonly ServerEvent[]; onClear: () => void }) {
-  // Newest first, each exchange's steps in the order they happened; a new one is kept in view.
-  const list = exchanges(props.traffic);
-  let body = undefined as HTMLDivElement | undefined;
-  $effect(() => {
-    if (body !== undefined && list.length > 0) body.scrollTop = 0;
-  });
-  return (
-    <div class="body" ref={body}>
-      {list.length === 0 ? (
-        <div class="empty">Nothing yet. Updates, live reads and calls to server functions show here.</div>
-      ) : (
-        <div class="turns-head">
-          <span class="sub">{list.length === 1 ? '1 exchange' : `${list.length} exchanges · newest at the top`}</span>
-          <button class="clear" type="button" onClick={props.onClear}>Clear</button>
-        </div>
-      )}
-      {list.map((exchange) => (
-        <section class="turn">
-          <ol class="timeline">
-            <ServerStep event={exchange.lead} traffic={props.traffic} lead={true} />
-            {exchange.follow.map((update) => <ServerStep event={update} traffic={props.traffic} lead={false} />)}
-          </ol>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-/** One step of an exchange: an update or a call, or a live read loading or getting a new value. */
-function ServerStep(props: { event: ServerEvent; traffic: readonly ServerEvent[]; lead: boolean }) {
-  const event = props.event;
-  if (event.type === 'live') {
-    return (
-      <li class="step">
-        <span class="kind">live</span>
-        <span class="what">
-          <span>{liveText(event)}</span>
-          {props.lead && !event.first ? <span class="sub">changed by another page, or by the server</span> : null}
-        </span>
-      </li>
-    );
-  }
-  const hint = callHint(event);
-  return (
-    <li class="step">
-      <span class="kind">{callKind(event, props.traffic)}</span>
-      <span class="what">
-        <span class="mono">{callText(event)}</span>
-        {event.updates.length === 0 ? null : <span class="sub">{`changed ${event.updates.join(', ')}`}</span>}
-        {hint === null ? null : <span class="hint">{hint}</span>}
-      </span>
-    </li>
-  );
+function said(change: Change): string {
+  const value = values(change);
+  if (change.kind === 'added') return value === '' ? 'added' : `added ${value}`;
+  if (change.kind === 'removed') return value === '' ? 'removed' : `removed (was ${value})`;
+  return value;
 }

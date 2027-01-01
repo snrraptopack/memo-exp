@@ -28,6 +28,12 @@ export interface MappedSource {
   readonly origin: TextOrigin;
 }
 
+/** Gives the 1-based line, in the file as its author wrote it, of an offset in the text the analyzer read. */
+export function authoredLines(source: Pick<MappedSource, 'authored' | 'origin'>): (offset: number) => number {
+  const starts = lineStarts(source.authored);
+  return (offset) => lineAt(starts, source.origin.original(offset)) + 1;
+}
+
 /** The printer's mappings, moved from the analyzed text to the authored text. */
 export function mapToAuthored(printed: string, source: MappedSource): SourceMap {
   const analyzedLines = lineStarts(source.analyzed);

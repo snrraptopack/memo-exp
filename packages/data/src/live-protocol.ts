@@ -61,8 +61,8 @@ export class LiveProtection {
     private readonly apply: (value: unknown) => void,
     private readonly source?: { readonly source: string; readonly method: string; readonly sourceId?: string },
   ) {}
-  private report(event: string, details: Record<string, unknown>): void {
-    reportLiveDiagnostic(event, { ...this.source, ...details });
+  private report(event: string, details: Record<string, unknown>, forTools?: Record<string, unknown>): void {
+    reportLiveDiagnostic(event, { ...this.source, ...details }, 'debug', forTools);
   }
   private observe(): void {
     if (!liveDiagnosticsEnabled() || this.releaseDiagnostic) return;
@@ -161,7 +161,7 @@ export class LiveProtection {
     }
     this.buffered = undefined;
     this.apply(snapshot.value);
-    if (liveDiagnosticsEnabled()) this.report('snapshot-applied', { stamp: snapshot.stamp, first: this.first });
+    if (liveDiagnosticsEnabled()) this.report('snapshot-applied', { stamp: snapshot.stamp, first: this.first }, { value: snapshot.value });
   }
   /** A lost bus message mustn't hold the read back: after `OTHER_INSTANCE_WAIT`, the newest value shows. */
   private waitForOtherInstance(key: string): void {

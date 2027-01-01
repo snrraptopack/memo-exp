@@ -6,7 +6,9 @@
  * page's updates, and the page's styles never reach them.
  */
 import { createApplicationRuntime, mount, runWithApplicationRuntime } from '@auwla/runtime';
-import { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin } from '@auwla/runtime/hot';
+import {
+  componentAt, inspectComponent, makerOf, mountedComponents, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin, statesOf,
+} from '@auwla/runtime/hot';
 import { Devtools } from './Devtools';
 import { settings, type Inspector } from './settings';
 import { styles } from './theme';
@@ -45,7 +47,12 @@ export function startDevtools(options: DevtoolsOptions = {}): StartedDevtools {
 
   settings.document = document;
   settings.host = host;
-  settings.inspector = options.inspector ?? { componentAt, inspectComponent, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin };
+  settings.inspector = options.inspector
+    ?? { componentAt, inspectComponent, makerOf, mountedComponents, onCommit, onRender, onWrite, sitesOn, sitesUnder, sitesWithin, statesOf };
+  // What is typed in the devtools, such as a note for the report, is not the page's: its shortcuts do not hear it.
+  for (const type of ['keydown', 'keypress', 'keyup', 'input', 'beforeinput', 'paste']) {
+    shadow.addEventListener(type, (event) => event.stopPropagation());
+  }
 
   const runtime = createApplicationRuntime(undefined, { document });
   const application = runWithApplicationRuntime(runtime, () => mount(container, Devtools));

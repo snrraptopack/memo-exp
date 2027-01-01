@@ -2,10 +2,11 @@
  * What the page and its server say to each other (`wiki/devtools.md`), as the framework
  * reports it in development to a diagnostics sink (`Symbol.for('auwla:diagnostics:v1')`): each
  * request the data runtime makes (`@auwla/data`, `withServerDiagnostics`) and each live update a
- * read applies (`live-protocol.ts`, `snapshot-applied`). The devtools install the sink while they
- * run, and pass on what they receive to a sink that was there before. No payloads are reported.
+ * read applies (`live-protocol.ts`, `snapshot-applied`), with what was sent and what came back. The devtools install
+ * the sink while they run, and pass on what they receive to a sink that was there before.
  */
 import { markHandle } from '@auwla/runtime';
+import { copyOf, inShort, type Copy } from './values';
 
 /** One request to the server: a server function's call, a read, the live channel. */
 export interface ServerCall {
@@ -21,6 +22,10 @@ export interface ServerCall {
   readonly failed: boolean;
   /** The keys the server says the call updated (`notes`). */
   readonly updates: readonly string[];
+  /** What it was called with, by name; `null` when with nothing, or with what cannot be shown. */
+  readonly sent: Copy;
+  /** What the server answered; `undefined` until it is read. */
+  readonly answer: Copy | undefined;
 }
 
 /** A live update a read applied: the server sent it a new value. */
@@ -38,6 +43,8 @@ export interface LiveUpdate {
    * following a key, not a change (opening the page showed "revision 2" as if notes had changed).
    */
   readonly first: boolean;
+  /** The value the server sent. */
+  readonly value: Copy | undefined;
 }
 
 export type ServerEvent = ServerCall | LiveUpdate;
@@ -77,21 +84,64 @@ function updatedKeys(header: unknown): string[] {
   }
 }
 
+/** What a call was made with: `?page=1`, a JSON text, or a form's fields. */
+function sentValue(sent: unknown): Copy {
+  if (typeof sent === 'string') return parsed(sent);
+  if (Array.isArray(sent)) return copyOf(Object.fromEntries(sent as [string, string][]));
+  const search = (sent as { search?: unknown } | undefined)?.search;
+  return typeof search === 'string' ? copyOf(Object.fromEntries(new URLSearchParams(search))) : null;
+}
+
+function parsed(text: string): Copy {
+  try {
+    return copyOf(JSON.parse(text));
+  } catch {
+    return copyOf(text);
+  }
+}
+
+/** The calls not finished yet, or whose answer is not read yet: each of their events tells only what is new. */
+const open = new Map<number, ServerCall>();
+
+const MOST_OPEN = 100;
+
+function callAfter(event: string, facts: Record<string, unknown>): ServerCall | null {
+  const id = Number(facts.id);
+  const known = open.get(id);
+
+  if (event === 'request-answered') {
+    if (known === undefined) return null;
+    open.delete(id);
+    return { ...known, answer: parsed(String(facts.answer ?? '')) };
+  }
+
+  const call: ServerCall = {
+    type: 'call',
+    id,
+    name: String(facts.name ?? ''),
+    method: String(facts.method ?? 'GET'),
+    transport: String(facts.transport ?? 'call'),
+    status: typeof facts.status === 'number' ? facts.status : null,
+    ms: typeof facts.ms === 'number' ? facts.ms : null,
+    failed: event === 'request-failed',
+    updates: updatedKeys(facts.updates),
+    sent: known?.sent ?? sentValue(facts.sent),
+    answer: undefined,
+  };
+
+  if (call.failed) open.delete(id);
+  else open.set(id, call);
+  if (open.size > MOST_OPEN) open.delete(open.keys().next().value!);
+  return call;
+}
+
+const CALL_EVENTS = new Set(['request-started', 'request-finished', 'request-failed', 'request-answered']);
+
 function receive(domain: string, event: string, details: unknown): void {
   const facts = (details ?? {}) as Record<string, unknown>;
   let reported: ServerEvent | null = null;
-  if (domain === 'server' && (event === 'request-started' || event === 'request-finished' || event === 'request-failed')) {
-    reported = {
-      type: 'call',
-      id: Number(facts.id),
-      name: String(facts.name ?? ''),
-      method: String(facts.method ?? 'GET'),
-      transport: String(facts.transport ?? 'call'),
-      status: typeof facts.status === 'number' ? facts.status : null,
-      ms: typeof facts.ms === 'number' ? facts.ms : null,
-      failed: event === 'request-failed',
-      updates: updatedKeys(facts.updates),
-    };
+  if (domain === 'server' && CALL_EVENTS.has(event)) {
+    reported = callAfter(event, facts);
   } else if (domain === 'live' && event === 'snapshot-applied') {
     const stamp = (facts.stamp ?? {}) as { key?: unknown; revision?: unknown };
     const name = String(facts.source ?? '');
@@ -106,6 +156,8 @@ function receive(domain: string, event: string, details: unknown): void {
       key: keyText(stamp.key),
       revision: typeof stamp.revision === 'number' ? stamp.revision : null,
       first,
+      // Now, as the app may edit it in place later.
+      value: 'value' in facts ? copyOf(facts.value) : undefined,
     };
   }
   if (reported === null) return;
@@ -139,10 +191,19 @@ export function listenServer(listener: Listener): () => void {
   };
 }
 
-/** A call as the panel words it: `POST addNote · 200 · 12 ms`. */
+/** A call as an author writes one: `addNote({ text: "Milk" })`. */
 export function callText(call: ServerCall): string {
+  return `${call.name}(${call.sent === null ? '' : inShort(call.sent, 60)})`;
+}
+
+/** How it went: `200 · 12 ms`. */
+export function callOutcome(call: ServerCall): string {
   const status = call.failed ? 'failed' : call.status === null ? 'waiting…' : String(call.status);
-  return [`${call.method} ${call.name}`, status, call.ms === null ? null : `${call.ms} ms`].filter((part) => part !== null).join(' · ');
+  return call.ms === null ? status : `${status} · ${call.ms} ms`;
+}
+
+export function callIsBroken(call: ServerCall): boolean {
+  return call.failed || (call.status !== null && call.status >= 400);
 }
 
 /**
@@ -161,7 +222,17 @@ export function callKind(call: ServerCall, traffic: readonly ServerEvent[]): 'up
  */
 export function callHint(call: ServerCall): string | null {
   if (call.transport !== 'call' || call.method === 'GET' || call.status === null || call.failed || call.updates.length > 0) return null;
-  return 'announced no keys: no live read refreshes (no `updates` on it)';
+  return 'No live read refreshes after it: the function has no `updates`.';
+}
+
+/** The newest value a read got from the server: what its last call answered, or a live update brought. */
+export function lastValueOf(name: string, traffic: readonly ServerEvent[]): Copy | undefined {
+  for (const event of traffic) {
+    if (event.name !== name) continue;
+    const value = event.type === 'live' ? event.value : event.answer;
+    if (value !== undefined) return value;
+  }
+  return undefined;
 }
 
 /** A live update as the panel words it: `getNotes loaded notes`, `getNotes got the new notes`. */

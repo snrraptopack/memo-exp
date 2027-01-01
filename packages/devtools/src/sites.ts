@@ -22,6 +22,11 @@ export function quoted(text: string, length = 40): string {
   return `"${text.length > length ? `${text.slice(0, length - 1)}…` : text}"`;
 }
 
+/** A note's kind as the devtools say it: what a request gave is `data`. */
+export function kindWord(kind: string): string {
+  return kind === 'source' ? 'data' : kind;
+}
+
 /** What a site's place on the page holds: `null` for an attribute that is not there, `undefined` where nothing can be read. */
 export type Held = string | number | boolean | null | undefined;
 
@@ -32,6 +37,8 @@ export function held(note: SiteNote): Held {
   const element = elementOf(note);
   if (element === null || (kind !== 'attribute' && kind !== 'property')) return undefined;
   const property = name in element ? (element as unknown as Record<string, unknown>)[name] : undefined;
+  // A report leaves the computer: of a password only how long it is.
+  if (name === 'value' && typeof property === 'string' && element.getAttribute('type') === 'password') return '•'.repeat(property.length);
   if (typeof property === 'string' || typeof property === 'boolean' || typeof property === 'number') return property;
   return element.getAttribute(name);
 }
@@ -47,6 +54,16 @@ export function inWords(value: Held, note: SiteNote): string {
 /** What is there now, in words. */
 export function current(note: SiteNote): string {
   return inWords(held(note), note);
+}
+
+/** A file, or a place in one, as a report names it, from the project's folder: `src/App.auwla:12`. */
+export function fileName(file: string): string {
+  return file.replace(/^\.\//, '');
+}
+
+/** `src/App.auwla:12`, or the file alone. */
+export function placeIn(file: string, line: number | null): string {
+  return line === null ? fileName(file) : `${fileName(file)}:${line}`;
 }
 
 /** Where a site writes, in words: `text of <p>`, `disabled of <button>`, `what shows in <ul>`. `element`: the one it is in, or was. */

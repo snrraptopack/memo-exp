@@ -171,5 +171,5 @@ export {
 } from './components';
 export { createComponentValue } from './host-component';
 export { publishVersions } from './computation';
-export { hostSiteNotes, noteSite, noteWrite } from './site-notes';
+export { hostSiteNotes, noteSite, noteStates, noteWrite } from './site-notes';
 export { noteCodeFromText, publishGlobal, trackGlobal } from './globals';

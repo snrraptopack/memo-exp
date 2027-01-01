@@ -15,7 +15,7 @@ import {
   type EntityId,
 } from './kernel';
 import { rootNodes } from './jsx-dom';
-import { listenWrites, notesOf, updateHostSiteNotes, type SiteNote } from './site-notes';
+import { forgetStates, listenWrites, notesOf, updateHostSiteNotes, type SiteNote } from './site-notes';
 import { installComponentHooks, type ComponentMount } from './components';
 import { mountStore } from './mount-core';
 
@@ -83,6 +83,7 @@ function ensureDisposeHook(): void {
     const record = recordsById.get(id);
     if (record !== undefined) forget(record);
     componentsById.delete(id);
+    forgetStates(id);
     const states = statesById.get(id);
     if (states === undefined) return;
     leaving?.set(id, new Map([...states].map(([slot, read]) => [slot, read()])));
@@ -278,7 +279,23 @@ function rememberComponent(record: ComponentRecord): void {
   ensureDisposeHook();
   ensureDisposable(record.mount.id, record.mount.parent);
   componentsById.set(record.mount.id, record);
-  for (const node of record.nodes) owners.set(node, record);
+  for (const node of record.nodes) {
+    // `return <Rows rows={rows} />`: the element is the output of both, and `Rows` wrote its markup.
+    const maker = owners.get(node);
+    if (maker !== undefined && maker !== record && isMounted(maker) && isInside(maker, record)) continue;
+    owners.set(node, record);
+  }
+}
+
+function isMounted(record: ComponentRecord): boolean {
+  return componentsById.get(record.mount.id) === record;
+}
+
+function isInside(record: ComponentRecord, outer: ComponentRecord): boolean {
+  for (let parent = record.mount.parent; parent !== null; parent = componentsById.get(parent)?.mount.parent ?? null) {
+    if (parent === outer.mount.id) return true;
+  }
+  return false;
 }
 
 /** Where each component key is written: its line, from the compiler (`features/hot/emit.ts`). */
@@ -332,7 +349,16 @@ function inspected(record: ComponentRecord): InspectedComponent {
 export function componentAt(node: Node | null): InspectedComponent | null {
   for (let current = node; current !== null; current = current.parentNode) {
     const record = owners.get(current);
-    if (record !== undefined && componentsById.get(record.mount.id) === record) return inspected(record);
+    if (record !== undefined && isMounted(record)) return inspected(record);
+  }
+  return null;
+}
+
+/** As `componentAt`, and also for a node that left the page with its component. */
+export function makerOf(node: Node | null): InspectedComponent | null {
+  for (let current = node; current !== null; current = current.parentNode) {
+    const record = owners.get(current);
+    if (record !== undefined) return inspected(record);
   }
   return null;
 }
@@ -377,7 +403,7 @@ export function sitesWithin(element: Node): SiteNote[] {
   const visit = (node: Node): void => {
     if (node !== element) {
       const record = owners.get(node);
-      if (record !== undefined && componentsById.get(record.mount.id) === record) return;
+      if (record !== undefined && isMounted(record)) return;
     }
     found.push(...notesOf(node));
     for (let child = node.firstChild; child !== null; child = child.nextSibling) visit(child);
@@ -406,8 +432,13 @@ export function sitesOn(node: Node): readonly SiteNote[] {
   return notesOf(node);
 }
 
-export type { SiteNote, SiteRead } from './site-notes';
-export { siteRelations } from './site-relations';
+/** The mounted components, in the order they came: the devtools' recording reads what each holds as it starts. */
+export function mountedComponents(): EntityId[] {
+  return markHandle([...componentsById.keys()]);
+}
+
+export { statesOf } from './site-notes';
+export type { SiteNote, SiteRead, StateNote } from './site-notes';
 
 /** The mounted component with this id, as `componentAt` describes it. */
 export function inspectComponent(id: EntityId): InspectedComponent | null {

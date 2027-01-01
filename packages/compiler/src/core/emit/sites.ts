@@ -110,7 +110,7 @@ export interface SitesContext {
   readonly routeReads?: RouteReads;
   /**
    * In a development build, the module's text. Each site then notes on its node what it shows and
-   * the code it shows (`runtime.noteSite`), for the devtools' "What this part reads" (`wiki/devtools.md`).
+   * the code it shows (`runtime.noteSite`), for the devtools (`wiki/devtools.md`).
    */
   readonly notes?: SiteNotes;
   /** The module being emitted, and printable JSX expressions for flat server list capture. */
@@ -270,9 +270,9 @@ export function emitSites(
     const hole = site.kind === 'text' ? context.hole?.(site.node) ?? null : null;
     const note = context.notes === undefined ? null : siteNote(site, context.notes);
     if (note !== null) {
-      mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code, $$reads, $$writes, $$calls);', {
+      mount.push(statement('$$runtime.noteSite($$node, $$kind, $$name, $$code, $$reads, $$writes, $$calls, $$place);', {
         runtime, node, kind: stringLiteral(note.kind), name: stringLiteral(note.name), code: stringLiteral(note.code),
-        reads: note.reads, writes: note.writes, calls: note.calls,
+        reads: note.reads, writes: note.writes, calls: note.calls, place: stringLiteral(note.place),
       }));
     }
     if (site.kind === 'ref') {
@@ -1302,7 +1302,17 @@ function emitBranch(branch: ConditionalBranch, selected: string, plan: SitesPlan
 }
 
 /** What a site shows, in words the devtools print: its kind, the name it writes, its code. */
-function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; code: string; reads: Expression; writes: Expression; calls: Expression } | null {
+interface NotedSite {
+  readonly kind: string;
+  readonly name: string;
+  readonly code: string;
+  readonly reads: Expression;
+  readonly writes: Expression;
+  readonly calls: Expression;
+  readonly place: string;
+}
+
+function siteNote(site: Site, notes: SiteNotes): NotedSite | null {
   if (site.kind === 'key' || site.kind === 'ref') return null;
   // A site that never changes reads nothing worth naming; a handler is noted either way.
   if (!site.reactive && site.kind !== 'event') return null;
@@ -1314,9 +1324,10 @@ function siteNote(site: Site, notes: SiteNotes): { kind: string; name: string; c
   const name = site.kind === 'attribute' || site.kind === 'property' ? site.name : site.kind === 'event' ? site.event : '';
   return {
     kind: site.kind, name, code,
-    reads: site.kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(site.expression, notes.kinds),
+    reads: site.kind === 'event' ? b.ArrayExpression({ elements: [] }) : readsNoted(site.expression, notes),
     writes: b.ArrayExpression({ elements: site.kind === 'event' ? writesOf(site.expression, notes).map((written) => stringLiteral(written)) : [] }),
     calls: b.ArrayExpression({ elements: site.kind === 'event' ? callsOf(site.expression, notes).map((called) => stringLiteral(called)) : [] }),
+    place: notes.placeOf(site.expression.start),
   };
 }
 

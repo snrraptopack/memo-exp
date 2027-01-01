@@ -1,7 +1,7 @@
 /**
  * What each site of a component shows, noted on its node in a development build: the compiler
  * calls `noteSite` from a component's mount when it builds with `hot` (`compiler/src/core/emit/sites.ts`).
- * The devtools list them as "What this part reads" (`wiki/devtools.md`). A production build never calls it.
+ * The devtools say from them what a part shows (`wiki/devtools.md`). A production build never calls it.
  */
 
 import { markHandle } from './handles';
@@ -17,6 +17,8 @@ export interface SiteNote {
   readonly writes: readonly string[];
   /** For a listener: the imported functions its code calls (a server function: `addNote`). */
   readonly calls: readonly string[];
+  /** Where its code is written, `./src/App.tsx:12`: in the file that has the markup, not that of a component it is handed to. */
+  readonly place: string;
   /** The node it writes: the element, or the text or comment node marking its place. */
   readonly node: Node;
 }
@@ -46,7 +48,7 @@ function readOf(noted: NotedRead): SiteRead {
 }
 
 type HostNote = readonly [
-  kind: string, name: string, code: string, reads?: readonly NotedRead[], writes?: readonly string[], calls?: readonly string[],
+  kind: string, name: string, code: string, reads?: readonly NotedRead[], writes?: readonly string[], calls?: readonly string[], place?: string,
 ];
 
 /** Host programs reuse an element across values of the same tag, so replace its notes. */
@@ -59,26 +61,57 @@ export function updateHostSiteNotes(element: Element, anchor: Text, props: Recor
     return;
   }
 
-  for (const [kind, name, code, reads = [], writes = [], calls = []] of entries) {
+  for (const [kind, name, code, reads = [], writes = [], calls = [], place = ''] of entries) {
     const node = kind === 'text' ? anchor : element;
     let own = notes.get(node);
     if (own === undefined) {
       own = markHandle([]);
       notes.set(node, own);
     }
-    own.push(note({ node, kind, name, code, reads: reads.map(readOf), writes, calls }));
+    own.push(note({ node, kind, name, code, reads: reads.map(readOf), writes, calls, place }));
   }
 }
 
 export function noteSite(
   node: Node, kind: string, name: string, code: string,
-  reads: readonly NotedRead[] = [], writes: readonly string[] = [], calls: readonly string[] = [],
+  reads: readonly NotedRead[] = [], writes: readonly string[] = [], calls: readonly string[] = [], place = '',
 ): void {
   let list = notes.get(node);
   if (list === undefined) notes.set(node, list = markHandle([]));
   // A node mounted again keeps one note per thing it writes.
   if (list.some((note) => note.kind === kind && note.name === name)) return;
-  list.push(note({ kind, name, code, reads: reads.map(readOf), writes, calls, node }));
+  list.push(note({ kind, name, code, reads: reads.map(readOf), writes, calls, place, node }));
+}
+
+/** One thing a mounted component holds: a state, a derived value, or what a data source gave it. */
+export interface StateNote {
+  readonly name: string;
+  /** `state`, `derived` or `source`. */
+  readonly kind: string;
+  /** The line it is declared on, in the file as its author wrote it. */
+  readonly line: number;
+  /** Its value now: only looks at the variable, and runs no code of the app. */
+  readonly read: () => unknown;
+  /** What a derived value is computed from, and the function that a data source calls. */
+  readonly from: readonly string[];
+}
+
+type NotedState = readonly [name: string, kind: string, line: number, read: () => unknown, from: readonly string[]];
+
+/** What each mounted component holds, by its id. The hot runtime forgets a component's when it leaves. */
+const states = new Map<string, readonly StateNote[]>();
+
+/** Called by a component as it mounts, in a development build, for the devtools. */
+export function noteStates(id: string, noted: readonly NotedState[]): void {
+  states.set(id, markHandle(noted.map(([name, kind, line, read, from]) => markHandle({ name, kind, line, read, from: markHandle(from) }))));
+}
+
+export function statesOf(id: string): readonly StateNote[] {
+  return states.get(id) ?? [];
+}
+
+export function forgetStates(id: string): void {
+  states.delete(id);
 }
 
 /**

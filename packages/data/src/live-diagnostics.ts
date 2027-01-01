@@ -22,12 +22,14 @@ export function reportLiveDiagnostic(
   event: string,
   details: Readonly<Record<string, unknown>>,
   level: 'debug' | 'warn' = 'debug',
+  /** What only the devtools get, and the console does not: the value itself. */
+  forTools: Readonly<Record<string, unknown>> = {},
 ): void {
   if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false) return;
   if (!liveDiagnosticsEnabled()) return;
   try {
     const sink = (globalThis as typeof globalThis & { [key: symbol]: { emit?: (domain: string, event: string, details: unknown) => void } | undefined })[DIAGNOSTICS_SINK];
-    sink?.emit?.('live', event, details);
+    sink?.emit?.('live', event, { ...details, ...forTools });
   } catch { /* Optional tooling must never change delivery. */ }
   try { console[level](`[auwla:live] ${event}`, details); }
   catch {
@@ -67,14 +69,39 @@ function diagnosticsSink(): Sink | undefined {
   } catch { return undefined; }
 }
 
+/** What a request sends: its body when that is text or fields, else what its address asks for (`{ search }`). */
+function sentWith(url: string, body: BodyInit | null | undefined): unknown {
+  if (typeof body === 'string') return body;
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    return [...body].map(([name, value]) => [name, typeof value === 'string' ? value : `file ${value.name}`]);
+  }
+  try {
+    const { search } = new URL(url, 'http://memoized.invalid');
+    return search === '' ? undefined : { search };
+  } catch { return undefined; }
+}
+
+/** The most of an answer that the devtools get, in characters. */
+const MOST_OF_AN_ANSWER = 200_000;
+
+/** Gives the text of an answer, read from a copy: the app reads its own. Only text and JSON, and no stream. */
+function readAnswer(response: Response, tell: (answer: string) => void): void {
+  try {
+    const type = response.headers.get('content-type') ?? '';
+    if (response.body === null || !/json|^text\/(?!event-stream)/.test(type)) return;
+    response.clone().text().then((text) => tell(text.slice(0, MOST_OF_AN_ANSWER)), () => { /* The request was dropped. */ });
+  } catch { /* A response of a test or a shim, that cannot be copied. */ }
+}
+
 let requestSequence = 0;
 
 /**
  * In development, with a diagnostics sink installed (the devtools), each request the data runtime
  * makes is reported to it as `server` events: `request-started` and `request-finished` (or
  * `request-failed`), with the function's name, the method, the status, the time it took and the
- * keys the response says it updated (`x-aw-updates`). No payloads, no console output, and nothing
- * at all without a sink or in production: the request goes as it came.
+ * keys the response says it updated (`x-aw-updates`). A call also tells what was sent (`sent`), and, in
+ * `request-answered`, the text that came back. No console output, and nothing at all without a sink or in
+ * production: the request goes as it came.
  */
 export function withServerDiagnostics<T extends Fetch>(implementation: T): T {
   if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env !== undefined && (import.meta as ImportMeta & { env: { DEV?: boolean } }).env.DEV === false) return implementation;
@@ -100,8 +127,9 @@ export function withServerDiagnostics<T extends Fetch>(implementation: T): T {
     const emit = (event: string, details: Record<string, unknown>) => {
       try { sink.emit?.('server', event, { id, name, method, transport, ...details }); } catch { /* Tooling must never change delivery. */ }
     };
-    emit('request-started', {});
+    emit('request-started', transport === 'call' ? { sent: sentWith(url, init?.body) } : {});
     return implementation(input, init).then((response) => {
+      if (transport === 'call') readAnswer(response, (answer) => emit('request-answered', { answer }));
       let updates: string | null = null;
       try { updates = response.headers.get('x-aw-updates'); } catch { /* A response without headers. */ }
       emit('request-finished', { status: response.status, ms: elapsed(), ...(updates === null ? {} : { updates }) });

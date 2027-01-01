@@ -18,6 +18,7 @@ import type { ModulePlan } from '../../core/plan';
 import { explicitValueExportNames, isFrameworkMount } from '../../core/resolve/exports';
 import { topLevelMounts } from '../../core/resolve/mounts';
 import { componentKey, componentNameNode } from '../../core/emit/component-key';
+import { authoredLines } from '../../core/emit/source-map';
 import type { HotModule } from './emit';
 
 /** A component defined under a key (`./App.tsx#App`), as `core/emit/dom.ts` defines it. */
@@ -30,18 +31,12 @@ interface KeyedComponent {
 /** What the hot runtime needs from this module (`emit.ts`). */
 export function hotModule(plan: ModulePlan): HotModule {
   const components = keyedComponents(plan);
+  const lineOf = authoredLines(plan.module);
   return {
     definesComponents: components.length > 0,
     accepts: acceptsHotUpdate(plan, components),
-    sources: components.map(({ fn }) => ({ key: componentKey(plan.module.module, plan.module.path, fn), line: lineOf(plan.module.module.source, fn.start) })),
+    sources: components.map(({ fn }) => ({ key: componentKey(plan.module.module, plan.module.path, fn), line: lineOf(fn.start) })),
   };
-}
-
-/** The 1-based line of `offset` in `source`. */
-function lineOf(source: string, offset: number): number {
-  let line = 1;
-  for (let index = source.indexOf('\n'); index !== -1 && index < offset; index = source.indexOf('\n', index + 1)) line++;
-  return line;
 }
 
 /** Whether this module accepts its own hot update. */

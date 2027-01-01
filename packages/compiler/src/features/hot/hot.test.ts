@@ -122,6 +122,33 @@ it('notes what each name read is: state, derived and what from, a data source an
   expect(hot).toContain('[["form.pending", "source", "$forms"]]');
 });
 
+it('notes the list that an item is of, and that an edit of the item is one of the list', () => {
+  const source = `export function App() {
+    const todos = [{ title: 'a', tags: ['x'] }];
+    return <ul>{todos.map((todo) => <li key={todo.title} onClick={() => { todo.title = 'b'; }}>
+      <b>{todo.title}</b>{todo.tags.map((todo) => <i key={todo}>{todo}</i>)}
+    </li>)}</ul>;
+  }`;
+  const hot = compileHot({ './main.tsx': MAIN, './App.tsx': source })['./App.tsx']!;
+  expect(hot).toContain('"todo.title", [["todo.title", "row", "todos"]]');
+  expect(hot).toContain('"todo", [["todo", "row", "todo", "todos"]]');
+  expect(hot).toContain('[], ["todo", "todos"], []');
+  // Made once and edited in place: that is state to the person who wrote it.
+  expect(hot).toContain('["todos", "state", 2, () => todos, []]');
+
+  const written = `export function App() {
+    let chosen = 1;
+    const todos = [{ id: 1, title: 'a' }];
+    return <ul>for (const todo of todos) {
+      const isChosen = todo.id === chosen;
+      <li key={todo.id} class={isChosen ? 'on' : ''} onClick=(() => { chosen = todo.id; })>todo.title</li>
+    }</ul>;
+  }`;
+  const inMarkup = compileHot({ './main.tsx': MAIN, './App.auwla': written })['./App.auwla']!;
+  expect(inMarkup).toContain('"todo.title", [["todo.title", "row", "todos"]]');
+  expect(inMarkup).toContain('[["isChosen", "derived", "todo", "todos", "chosen"]]');
+});
+
 it('notes the imported functions a listener calls: a server function reached from a handler', () => {
   const source = `import { removeNote } from './server';
   export function App() {
@@ -169,6 +196,52 @@ it('notes input bindings and handlers inside an .auwla markup value', () => {
   expect(built).not.toContain('noteSite');
 });
 
+it('notes the lines of the file as it is written, and what a component holds', () => {
+  // A list and a condition in markup make the text that the compiler reads longer than the file: the devtools said line
+  // 40 of a component on line 12, and "Open in editor" went there.
+  const lines = [
+    'function First() {',
+    '  let open = true;',
+    '  return (',
+    '    <ul>',
+    '      if (open) {',
+    '        for (const item of [1, 2]) {',
+    '          <li>item</li>',
+    '        }',
+    '      } else {',
+    '        <li>"closed"</li>',
+    '      }',
+    '      <li onClick=(() => { open = !open; })>"toggle"</li>',
+    '    </ul>',
+    '  );',
+    '}',
+    '',
+    'export function App() {',
+    '  let count = 1;',
+    '  const double = count * 2;',
+    '  return (',
+    '    <main>',
+    '      <First />',
+    '      <button onClick=(() => { count++; })>"add"</button>',
+    '      <p>double</p>',
+    '    </main>',
+    '  );',
+    '}',
+  ];
+  const lineWith = (code: string) => lines.findIndex((line) => line.includes(code)) + 1;
+  const modules = { './main.tsx': MAIN, './App.auwla': lines.join('\n') };
+  const hot = compileHot(modules)['./App.auwla']!;
+
+  expect(hot).toContain(`componentSource("./App.auwla#First", ${lineWith('function First')});`);
+  expect(hot).toContain(`componentSource("./App.auwla#App", ${lineWith('function App')});`);
+  expect(hot).toContain(`[["double", "derived", "count"]], [], [], "./App.auwla:${lineWith('<p>double')}");`);
+  expect(hot).toContain(`[], ["count"], [], "./App.auwla:${lineWith('"add"')}");`);
+  expect(hot).toContain(`noteStates(_id, [["count", "state", ${lineWith('let count')}, () => count, []], ["double", "derived", ${lineWith('const double')}, () => double, ["count"]]]);`);
+
+  expect(compileModules(modules, { entries: ['./main.tsx'] })['./App.auwla']).not.toContain('noteStates');
+  expect(compileModules(modules, { entries: ['./main.tsx'], hot: true, routedEnvironment: 'server' })['./App.auwla']).not.toContain('noteStates');
+});
+
 it('carries authored sites through a form using source values', () => {
   const source = `export function App() {
     let text = '';
@@ -190,9 +263,9 @@ it('carries authored sites through a form using source values', () => {
   expect(hot).toContain('createSourceComponentValue("input"');
   expect(hot).toContain('.hostSiteNotes');
   // Each with what it reads by name; a listener reads none.
-  expect(hot).toContain('["property", "value", "text", [["text", "state"]]]');
+  expect(hot).toContain('["property", "value", "text", [["text", "state"]], [], [], "./App.auwla:10"]');
   // A listener notes the state its code writes: what can change the parts that read it.
-  expect(hot).toContain('["event", "input", "updateText", [], ["text"], []]');
+  expect(hot).toContain('["event", "input", "updateText", [], ["text"], [], "./App.auwla:10"]');
   // The button is markup of its own, whose program notes the element it makes.
   expect(hot).toContain('"attribute", "disabled", "form.pending", [["form.pending", "source", "$forms"]]');
   expect(hot).not.toContain('["attribute", "placeholder"');

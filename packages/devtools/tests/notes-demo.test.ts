@@ -1,13 +1,13 @@
 /**
- * A small notes page as a regression case for "What this part reads": its form
- * and button are built by the runtime from props, its input is stored markup. Otherwise as
- * `end-to-end.test.ts`.
+ * A small notes page, used as a person would with the devtools on: what each part shows and what can change it, each thing
+ * that is done with all that follows from it, and the report. Its form and button are built by the runtime from props, its
+ * input is stored markup. Otherwise as `end-to-end.test.ts`.
  */
-import { afterAll, beforeAll, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, it } from 'bun:test';
 import { join } from 'node:path';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { compileModules } from '../../compiler/src';
-import { builtDevtools, emptyFolder, pageIsIdle, rows, settle, writeModules, type StartDevtools } from './helpers';
+import { builtDevtools, emptyFolder, pageIsQuiet, press as pressOn, rows, settle, words, writeModules, type StartDevtools } from './helpers';
 
 /** The notes page's markup, with a local list in place of its server. */
 const NOTES = `
@@ -43,6 +43,10 @@ export function Notes() {
 const out = emptyFolder('.out-notes');
 let registered = false;
 let startDevtools: StartDevtools;
+let shadow: ShadowRoot;
+let close = () => {};
+
+afterEach(() => close());
 
 beforeAll(async () => {
   startDevtools = await builtDevtools(out);
@@ -52,7 +56,7 @@ beforeAll(async () => {
   }
   writeModules(out, compileModules({
     './app/Notes.tsx': NOTES,
-    './app/notes-main.ts': `import { mount } from '@auwla/runtime'; import { Notes } from './Notes'; mount(document.querySelector('#notes'), Notes);`,
+    './app/notes-main.ts': `import { mount } from '@auwla/runtime'; import { Notes } from './Notes'; export const start = () => mount(document.querySelector('#notes'), Notes);`,
   }, { entries: ['./app/notes-main.ts'], hot: true, runtimePath: '@auwla/runtime' }));
 });
 
@@ -60,234 +64,213 @@ afterAll(async () => {
   if (registered) await GlobalRegistrator.unregister();
 });
 
-it('shows what each part of the Notes demo reads and listens to', async () => {
-  // The demo's input sits in a form, which a component reading a data source
-  // has the runtime build from props; the input noted nothing, the form one note of its markup.
+const press = (key: string) => pressOn(document.body, { key });
+const element = (selector: string, at = 0) => document.querySelectorAll<HTMLElement>(`#notes ${selector}`)[at]!;
+const panel = () => shadow.querySelector('.panel')!;
+const shows = () => rows(panel(), 'What it shows');
+const changers = () => rows(panel(), 'What can change it');
+const line = (text: string) => `app/Notes.tsx:${NOTES.split('\n').findIndex((written) => written.includes(text)) + 1}`;
+
+/** The page with the devtools on. */
+async function open(): Promise<void> {
   document.body.innerHTML = '<main id="notes"></main>';
-  await import(join(out, 'app/notes-main.ts'));
+  const { start } = await import(join(out, 'app/notes-main.ts')) as { start(): { unmount(): void } };
+  const application = start();
   const devtools = startDevtools();
-  await settle();
-  const shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
-  document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', altKey: true }));
-  await settle();
-  const press = async (key: string) => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
-    await settle();
+  close = () => {
+    devtools.dispose();
+    application.unmount();
   };
-  /** Picks a part, as a person does: one click, and after the first part, Select (`V`) before it. */
-  const select = async (element: Element) => {
-    const picking = shadow.querySelector('.toolbar .mode')!.getAttribute('aria-pressed') === 'true';
-    if (!picking) await press('v');
-    (element as HTMLElement).click();
-    await settle();
-    return shadow.querySelector('.panel')!;
-  };
+  await settle();
+  shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
+  await pressOn(document.body, { code: 'KeyA', altKey: true });
+}
 
-  let panel = await select(document.querySelector('input')!);
-  expect(rows(panel, 'What this part reads')).toEqual(['state text | → value of <input> ""']);
-  expect(rows(panel, 'What it listens to')).toEqual(['<input> "Write a note" | events: [oninput]']);
+async function select(part: HTMLElement): Promise<void> {
+  part.click();
+  await settle();
+}
+
+async function type(text: string): Promise<void> {
+  const field = element('input') as HTMLInputElement;
+  field.value = text;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await pageIsQuiet();
+}
+
+async function add(text: string): Promise<void> {
+  await type(text);
+  element('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await pageIsQuiet();
+}
+
+async function remove(note: HTMLElement): Promise<void> {
+  note.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await pageIsQuiet();
+}
+
+/** Each reaction, newest first, as the panel lists it: what was done, then its steps, without the component and the line. */
+function reactions(): string[][] {
+  return [...shadow.querySelectorAll('.turn')].map((turn) => [
+    turn.querySelector('.trigger')!.textContent!,
+    ...[...turn.querySelectorAll('.step')].map((step) => {
+      const what = [...step.querySelector('.what')!.children].filter((part) => !part.classList.contains('sub'));
+      return [step.querySelector('.kind')!, ...what].map(words).join(' ');
+    }),
+  ]);
+}
+
+it('tells what each part shows, where that is written, and which controls change it', async () => {
+  await open();
+  const typing = `input on <input> "Write a note" changes text ${line('onInput')}`;
+  const counting = `click on <button> "Increment 10" changes count ${line('onClick')} | Do it`;
+  const submitting = (changes: string) => `submit on <form> "Add" changes ${changes} ${line('onSubmit')} | Do it`;
+
+  await select(element('input'));
+  expect(shows()).toEqual([`state text | value of <input> "" ${line('onInput')}`]);
+  expect(rows(panel(), 'What it listens to')).toEqual([`input on <input> "Write a note" | ${line('onInput')}`]);
+  // Typing can't be done for you: no button.
+  expect(changers()).toEqual([submitting('text'), typing]);
+
+  await select(element('button'));
+  expect(shows()).toEqual([`data form.pending ← $forms | disabled of <button> false ${line('"submit"')} | text of <button> "Add" ${line('"submit"')}`]);
+
+  // Of the rows of a list the nearest one's control, however many there are.
+  await select(element('li'));
+  expect(shows()).toEqual([`row note.text ← notes | text of <li> "First note" ${line('<li')}`]);
+  expect(changers()).toEqual([submitting('notes'), `dblclick on <li> "First note" changes notes ${line('<li')} | Do it`]);
+
+  await select(element('p', 1));
+  expect(shows()).toEqual([`derived double ← count | text of <p> "double 30" ${line('double $')}`]);
+  expect(changers()).toEqual([counting]);
+  expect(rows(panel(), 'What Notes holds')).toEqual([
+    'state notes | [{ id: 1, text: "First note" }]', 'state text | ""', 'state count | 10', 'derived double ← count | 30',
+    'data form ← $forms | { pending: false }',
+  ]);
+
   // The panel reads the page again after the app's update, so the row shows what was typed.
-  const input = document.querySelector('input')!;
-  input.value = 'Buy milk';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await select(element('input'));
+  await press('v');
+  await type('Buy milk');
+  expect(shows()).toEqual([`state text | value of <input> "Buy milk" ${line('onInput')}`]);
+});
+
+it('observes each thing that is done, with the state it changed and what the page shows then', async () => {
+  await open();
+  await press('o');
+  expect(shadow.querySelector('.tip')!.textContent).toBe('Observing: use the page as you always do.');
+  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Use the page. Each thing you do is listed here with all that follows from it.');
+
+  element('button', 1).click();
+  await pageIsQuiet();
+  expect(reactions()).toEqual([[
+    'click on <button> "Increment 10"',
+    'state count 10 → 11',
+    'derived double 30 → 33',
+    'page text of <p> "coun 10" → "coun 11"',
+    'page text of <p> "double 30" → "double 33"',
+    'page text of <button> "Increment 10" → "Increment 11"',
+  ]]);
+  expect(words(shadow.querySelector('.turn > .at')!)).toBe(line('onClick'));
+  // What it changed is lit up on the page.
+  expect(shadow.querySelectorAll('.box.lit').length).toBe(3);
+
+  await remove(element('li'));
+  expect(element('li')).toBeUndefined();
+  expect(reactions()[0]).toEqual([
+    'dblclick on <li> "First note"', 'state notes[0] removed (was { id: 1, text: "First note" })', 'page <li> removed "First note"',
+  ]);
+
+  // What the form's async action changes later belongs to the submit. The Add button, which the runtime builds again, is
+  // not "removed" and "added".
+  await add('Milk');
+  expect(reactions().slice(0, 2)).toEqual([
+    [
+      'submit on <form> "Add"',
+      'state notes[0] added { id: 1, text: "Milk" }',
+      'state text "Milk" → ""',
+      'page value of <input> "Milk" → ""',
+      'page <li> added "Milk"',
+    ],
+    ['input on <input> "Write a note"', 'state text "" → "Milk"', 'page value of <input> "" → "Milk"'],
+  ]);
+
+  // Stopping keeps the list; Clear empties it.
+  await press('o');
+  expect(reactions()).toHaveLength(4);
+  element('button', 1).click();
+  await pageIsQuiet();
+  expect(reactions()).toHaveLength(4);
+  (shadow.querySelector('.panel .clear') as HTMLElement).click();
   await settle();
-  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state text | → value of <input> "Buy milk"']);
+  expect(reactions()).toEqual([]);
+});
 
-  panel = await select(document.querySelector('button')!);
-  expect(rows(panel, 'What this part reads')).toEqual(['source form.pending ← $forms | → disabled of <button> false | → text of <button> "Add"']);
-
-  panel = await select(document.querySelector('form')!);
-  expect(rows(panel, 'What it listens to')).toEqual(['<form> "Add" | events: [onsubmit]', '<input> "Write a note" | events: [oninput]']);
-
-  panel = await select(document.querySelector('li')!);
-  expect(rows(panel, 'What it listens to')).toEqual(['<li> "First note" | events: [ondblclick]']);
-
-  // The counter the user added to the demo (2026-12-06): its button showed "Nothing here changes".
-  panel = await select(document.querySelectorAll('button')[1]!);
-  expect(rows(panel, 'What this part reads')).toEqual(['state count | → text of <button> "Increment 10"']);
-  expect(rows(panel, 'What it listens to')).toEqual(['<button> "Increment 10" | events: [onclick]']);
-  panel = await select(document.querySelector('p')!);
-  expect(rows(panel, 'What this part reads')).toEqual(['state count | → text of <p> "coun 10"']);
-
-  // happy-dom lays nothing out: the notes get a place on the page, as in a browser, so a removed
-  // note can be shown where it was.
+it('shows on the page what a reaction changed, also where a part was that is gone', async () => {
+  // happy-dom lays nothing out: the notes get a place on the page, as in a browser.
   Object.defineProperty(window.HTMLLIElement.prototype, 'getBoundingClientRect', {
     configurable: true,
     value: () => ({ x: 20, y: 120, left: 20, top: 120, right: 220, bottom: 140, width: 200, height: 20, toJSON: () => ({}) }),
   });
+  await open();
+  const tags = () => [...shadow.querySelectorAll('.review-tag')].map((tag) => tag.textContent).sort();
+  const boxes = () => [...shadow.querySelectorAll('.box.review')].map((box) => box.className).sort();
+  const review = async (trigger: string) => {
+    ([...shadow.querySelectorAll('.turn .trigger')].find((button) => button.textContent === trigger) as HTMLElement).click();
+    await settle();
+  };
+  await press('o');
+  await pageIsQuiet();
+  element('button', 1).click();
+  await pageIsQuiet();
+  await remove(element('li'));
 
-  // Slice 5: recording. \`R\` starts it; clicks then go to the page, and each turn is listed.
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
-  await settle();
-  expect(shadow.querySelector('.tip')!.textContent).toContain('Recording');
-  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Use the page: each change it makes is listed here.');
-  const increment = document.querySelectorAll('button')[1] as HTMLElement;
-  increment.click();
-  await settle();
-  expect(increment.textContent).toBe('Increment 11');
-  expect(turns(shadow)).toEqual([[
-    'click on <button> "Increment 10"',
-    'state count in Notes',
-    'derived double ← count in Notes',
-    'ran Notes',
-    'page text of <p> count "coun 10" → "coun 11"',
-    'page text of <p> double "double 30" → "double 33"',
-    'page text of <button> count "Increment 10" → "Increment 11"',
-  ]]);
-  // What the turn changed is lit up on the page.
-  expect(shadow.querySelectorAll('.box.lit').length).toBe(3);
-
-  // A double click removes a note: the list's part is removed, and the state named.
-  await pageIsIdle();
-  (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  await settle();
-  const removal = turns(shadow)[0]!;
-  expect(removal.slice(0, 3)).toEqual(['dblclick on <li> "First note"', 'state notes in Notes', 'ran Notes']);
-  expect(removal).toContain('page text of <li> note.text removed (was "First note")');
-  expect(document.querySelector('li')).toBeNull();
-
-  // Adding a note: the submit is one turn; what its async action changes later is another.
-  const field = document.querySelector('input')!;
-  field.value = 'Milk';
-  field.dispatchEvent(new Event('input', { bubbles: true }));
-  await settle();
-  document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  await settle();
-  await settle();
-  // Each site once: the Add button the runtime builds again is not "removed" and "added".
-  expect(turns(shadow).slice(0, 2)).toEqual([
-    [
-      'submit on <form> "Add"',
-      'state notes in Notes',
-      'state text in Notes',
-      'ran Notes',
-      'page value of <input> text "Milk" → ""',
-      'page text of <li> note.text added "Milk"',
-    ],
-    [
-      'input on <input> "Write a note"',
-      'state text in Notes',
-      'ran Notes',
-      'page value of <input> text "Buy milk" → "Milk"',
-    ],
-  ]);
-
-  // Slice 8: review. A turn's changes are shown on the page; ← → step through the turns.
-  const trigger = (text: string) => [...shadow.querySelectorAll('.turn .trigger')].find((button) => button.textContent === text) as HTMLElement;
-  trigger('click on <button> "Increment 10"').click();
-  await settle();
-  const tags = () => [...shadow.querySelectorAll('.review-tag')].map((tag) => tag.textContent);
-  expect(shadow.querySelector('.review-bar')!.textContent).toContain('Turn 1 of 4: its changes are shown on the page.');
-  expect(tags().sort()).toEqual(['"Increment 10" → "Increment 11"', '"coun 10" → "coun 11"', '"double 30" → "double 33"']);
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
-  await settle();
-  expect(shadow.querySelector('.review-bar')!.textContent).toContain('Turn 2 of 4');
-  // A removed part is off the page: its place, the list it was in, is outlined (dashed) and tagged.
-  const reviewBoxes = () => [...shadow.querySelectorAll('.box.review')].map((box) => box.className);
+  await review('click on <button> "Increment 10"');
+  expect(tags()).toEqual(['"Increment 10" → "Increment 11"', '"coun 10" → "coun 11"', '"double 30" → "double 33"']);
+  await press('ArrowRight');
+  // A removed part is off the page: where it was is outlined (dashed) and tagged.
   expect(tags()).toEqual(['removed (was "First note")']);
-  expect(reviewBoxes()).toEqual(['box review gone']);
+  expect(boxes()).toEqual(['box review gone']);
   expect(shadow.querySelector('.box.review.gone')!.getAttribute('style')).toBe('display: block; left: 20px; top: 120px; width: 200px; height: 20px;');
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
-  await settle();
+  await press('Escape');
   expect(tags()).toEqual([]);
 
-  // A note added and removed later: looking at the turn that added it still shows where it went.
-  await pageIsIdle();
-  (document.querySelector('li') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  await settle();
-  expect(document.querySelector('li')).toBeNull();
-  trigger('submit on <form> "Add"').click();
-  await settle();
-  expect(tags().sort()).toEqual(['"Milk" → ""', 'added "Milk", gone now']);
-  expect(reviewBoxes().sort()).toEqual(['box review', 'box review gone']);
-  trigger('dblclick on <li> "Milk"').click();
-  await settle();
-  expect(tags()).toEqual(['removed (was "Milk")']);
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
-  await settle();
-  // Milk again, for what follows.
-  field.value = 'Milk';
-  field.dispatchEvent(new Event('input', { bubbles: true }));
-  await settle();
-  document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  await settle();
-  await settle();
-  expect(document.querySelector('li')!.textContent).toBe('Milk');
-
-  // Copy report puts the recording, oldest first, on the clipboard.
-  let copiedText = '';
-  Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copiedText = text; } } });
-  ([...shadow.querySelectorAll('.head-actions .clear')].find((button) => button.textContent === 'Copy report') as HTMLElement).click();
-  await settle();
-  const reported = copiedText.split('\n');
-  expect(reported.slice(0, 2)).toEqual(['Auwla devtools recording: 7 turns, oldest first', '']);
-  expect(reported[2]).toMatch(/^1\. click on <button> "Increment 10" \([\d.]+ ms\)$/);
-  expect(copiedText).toContain('   - state: count (Notes)');
-  expect(copiedText).toContain('   - page: text of <p> (count): "coun 10" → "coun 11"');
-  expect(shadow.querySelector('.review-bar')!.textContent).toContain('Copied: paste it into an issue or a message.');
-
-  // Stopping keeps the turns; the page keeps its clicks, until a part is picked.
-  await press('r');
-  expect(turns(shadow).length).toBe(7);
-  await select(increment);
-  expect(increment.textContent).toBe('Increment 11');
-  // Clear, in the Turns tab (the click selected the button, which showed Inspect), empties the list.
-  ([...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement).click();
-  await settle();
-  ([...shadow.querySelectorAll('.panel .clear')].find((button) => button.textContent === 'Clear') as HTMLElement).click();
-  await settle();
-  expect(turns(shadow)).toEqual([]);
-  expect(shadow.querySelector('.panel .empty')!.textContent).toBe('Press Record (R), then use the page.');
-
-  // Slice 6: what can change a part, marked on the page, and "Do it for me".
-  const changers = () => [...shadow.querySelectorAll('.changer')].map((row) => [...row.children].map((cell) => cell.textContent).join(' | '));
-  panel = await select(document.querySelectorAll('p')[1]!);
-  expect(rows(panel, 'What this part reads')).toEqual(['derived double ← count | → text of <p> "double 33"']);
-  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
-  panel = await select(document.querySelector('p')!);
-  expect(changers()).toEqual(['1 | <button> "Increment 11"onclick · changes count | Do it for me']);
-  expect(shadow.querySelectorAll('.mark').length).toBe(1);
-  (shadow.querySelector('.changer .do') as HTMLElement).click();
-  await settle();
-  await settle();
-  expect(increment.textContent).toBe('Increment 12');
-  expect(shadow.querySelector('.tip')!.textContent).toContain('Recording: use a marked control');
-  // The selection stays selected and Inspect stays open, with the new value (the user, 2026-12-06).
-  expect(shadow.querySelector('.box.selected')!.getAttribute('style')).not.toContain('display: none');
-  expect(rows(shadow.querySelector('.panel')!, 'What this part reads')).toEqual(['state count | → text of <p> "coun 12"']);
-  expect(changers()).toEqual(['1 | <button> "Increment 12"onclick · changes count | Do it for me']);
-  const turnsTab = [...shadow.querySelectorAll('.panel .tab')].find((tab) => tab.textContent!.startsWith('Turns')) as HTMLElement;
-  expect(turnsTab.textContent).toBe('Turns 1');
-  turnsTab.click();
-  await settle();
-  expect(turns(shadow)[0]!.slice(0, 2)).toEqual(['click on <button> "Increment 11"', 'state count in Notes']);
-  // The mark stays as long as the part is selected, recording or not.
-  expect(shadow.querySelectorAll('.mark').length).toBe(1);
-  document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'r' }));
-  await settle();
-  expect(shadow.querySelectorAll('.mark').length).toBe(1);
-
-  // A part the list shows: adding a note, removing one, or typing (which can't be done for you).
-  panel = await select(document.querySelector('ul')!);
-  expect(changers()).toEqual([
-    '1 | <form> "Add"onsubmit · changes notes | Do it for me',
-    '2 | <li> "Milk"ondblclick · changes notes | Do it for me',
-  ]);
-  panel = await select(document.querySelector('input')!);
-  // Typing can't be done for you: no button, and the field is listed for you to use.
-  expect(changers()).toEqual(['1 | <form> "Add"onsubmit · changes text | Do it for me', '2 | <input> "Write a note"oninput · changes text']);
-  devtools.dispose();
+  // A note added and removed later: looking at what added it still shows where it went.
+  await add('Milk');
+  await remove(element('li'));
+  await review('submit on <form> "Add"');
+  expect(tags()).toEqual(['"Milk" → ""', 'added "Milk", gone now']);
+  expect(boxes()).toEqual(['box review', 'box review gone']);
 });
 
-/** Each recorded turn, newest first, as the panel lists them. */
-function turns(shadow: ShadowRoot): string[][] {
-  return [...shadow.querySelectorAll('.turn')].map((turn) => [
-    turn.querySelector('.trigger')!.textContent!,
-    ...[...turn.querySelectorAll('.detail')].map((line) => line.textContent!),
-    ...[...turn.querySelectorAll('.step')].map((step) => {
-      const what = step.querySelector('.what')!;
-      const parts = what.children.length === 0 ? [what.textContent!] : [...what.children].map((cell) => cell.textContent!.trim());
-      return [step.querySelector('.kind')!.textContent, ...parts].join(' ');
-    }),
-  ]);
-}
+it('does for you what changes a part, and puts the part and what happened into one report', async () => {
+  await open();
+  let copied = '';
+  Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+
+  await select(element('p'));
+  (shadow.querySelector('.changer .do') as HTMLElement).click();
+  await pageIsQuiet();
+  expect(element('button', 1).textContent).toBe('Increment 11');
+  // The part stays selected and its tab open, with the new value.
+  expect(shadow.querySelector('.box.selected')!.getAttribute('style')).not.toContain('display: none');
+  expect(shows()).toEqual([`state count | text of <p> "coun 11" ${line('coun $')}`]);
+  expect([...shadow.querySelectorAll('.panel .tab')].map((tab) => tab.textContent)).toEqual(['Selected', 'Observed 1', 'Server']);
+  expect(shadow.querySelector('footer .sub')!.textContent).toBe('In the report: 1 part and 1 reaction');
+
+  await press('c');
+  expect(copied).toContain('## <p> "coun 11" in Notes');
+  expect(copied).toContain(`- Can be changed by:\n  - click on <button> "Increment 11": changes count, \`${line('onClick')}\``);
+  expect(copied).toMatch(/## What happened, oldest first\n\n### 1\. click on <button> "Increment 10" \([\d.]+ ms\)/);
+  expect(copied).toContain(`- State: count 10 → 11 (Notes, \`${line('let count')}\`)`);
+  expect(copied).toContain(`- Derived: double 30 → 33 (Notes, \`${line('const double')}\` ← count)`);
+  expect(copied).toContain(`- Page: text of <p> "coun 10" → "coun 11" from \`count\` (Notes, \`${line('coun $')}\`)`);
+
+  // One reaction by itself.
+  ([...shadow.querySelectorAll('.panel .tab')][1] as HTMLElement).click();
+  await settle();
+  ([...shadow.querySelectorAll('.turn .link')].find((button) => button.textContent === 'Copy this one') as HTMLElement).click();
+  await settle();
+  expect(copied).not.toContain('in Notes\n');
+  expect(copied).toContain('- State: count 10 → 11');
+});
