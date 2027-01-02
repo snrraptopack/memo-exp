@@ -43,10 +43,11 @@ export function held(note: SiteNote): Held {
   return element.getAttribute(name);
 }
 
-/** What a site held, in words: `"coun 10"`, `false`, `not set`. */
+/** What a site held, in words: `"coun 10"`, `false`, `not there now`. */
 export function inWords(value: Held, note: SiteNote): string {
   if (value === undefined) return '';
-  if (value === null) return 'not set';
+  // An attribute that is left off is no mistake: `aria-current` is only on the link of the page that is open.
+  if (value === null) return 'not there now';
   if (typeof value !== 'string') return String(value);
   return quoted(note.kind === 'text' ? value.replace(/\s+/g, ' ').trim() : value);
 }

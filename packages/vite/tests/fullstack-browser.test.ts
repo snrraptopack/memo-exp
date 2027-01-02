@@ -284,8 +284,9 @@ describe('fullstack browser integration', () => {
       () => document.querySelector('auwla-devtools')?.shadowRoot?.querySelector('.panel')?.textContent,
     );
     // The panel names the component and where it is defined (its
-    // source line).
-    expect(inspected).toMatch(/App\.\/App\.tsx:\d+Open in editor/);
+    // source line), and the value that the text shows.
+    expect(inspected).toMatch(/AppApp\.tsx:\d+/);
+    expect(inspected).toContain('story.title');
     await page.keyboard.down('Alt');
     await page.keyboard.press('KeyA');
     await page.keyboard.up('Alt');

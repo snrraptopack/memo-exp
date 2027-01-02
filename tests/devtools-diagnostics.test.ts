@@ -52,7 +52,7 @@ it('announces attached handlers before invocation, replays them on inspector ope
   unregister('AttachedCounter');
   expect(events.at(-1)).toEqual({event:'trace-site-disposed', details:{siteId:site.siteId}});
 });
-it('replays active source metadata without values and removes its provider at source disposal', () => {
+it('gives an applied value to the devtools alone, replays a source without it, and removes its provider at disposal', () => {
   process.env.NODE_ENV = 'development'; const calls: unknown[] = [];
   realm[key] = { emit(_domain, _event, details) { calls.push(details); } };
   const providerKey = Symbol.for('auwla:diagnostic-providers:v1');
@@ -64,7 +64,13 @@ it('replays active source metadata without values and removes its provider at so
     const protection = new LiveProtection(value => values.push(value), { source: 'getNotes', sourceId: 's1', method: 'GET' });
     protection.receive('secret payload', { key: '["notes"]', epoch: 'e', revision: 1 });
     expect(providers[providerKey]?.size).toBe(initial + 1);
+    // What arrived, which the devtools show. It is in nothing else, and not in the console.
+    const holding = calls.filter(call => JSON.stringify(call).includes('secret payload'));
+    expect(holding).toEqual([expect.objectContaining({ first: true, value: 'secret payload' })]);
+    expect(JSON.stringify(console.mock.calls)).not.toContain('secret payload');
+    calls.length = 0;
     for (const replay of providers[providerKey] ?? []) replay();
+    expect(calls.length).toBeGreaterThan(0);
     expect(JSON.stringify(calls)).not.toContain('secret payload'); expect(values).toEqual(['secret payload']);
     protection.clear(); expect(providers[providerKey]?.size ?? 0).toBe(initial);
     realm[key] = { emit() { throw new Error('bad sink'); } };
