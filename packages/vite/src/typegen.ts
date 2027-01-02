@@ -4,6 +4,17 @@ import type { FullstackPluginApi } from './fullstack';
 
 /** Run the configured graph/declaration hooks without a server, optimizer, or bundle. */
 export async function generateProjectTypes(config: InlineConfig): Promise<void> {
+  // Vite writes the mode into `NODE_ENV` and leaves it there. A build in the same process would be one for development.
+  const before = process.env.NODE_ENV;
+  try {
+    await writeDeclarations(config);
+  } finally {
+    if (before === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = before;
+  }
+}
+
+async function writeDeclarations(config: InlineConfig): Promise<void> {
   const resolved = await resolveConfig({
     ...config,
     plugins: [...(config.plugins ?? []), {

@@ -30,6 +30,7 @@ Important for code generation:
 - [Routing](routing.md): routes, links, parameters, layouts, `$routed`, page status, titles, `ScrollRestoration` policies and transitions.
 - [Transitions and animations](view-transitions.md): `<Transition>` with its ready-made looks (`fade`, `slide`, `push`, `rise`), `createTransition()`, `leave` exit animations, shared-element `view-transition-name`, sticky headers, and when to use each.
 - [Data](data.md): `$fetch`, server function calls, `$forms`, `Group` for loading and errors, caching.
+- [Devtools](devtools.md): `@auwla/devtools` shows, on the running page, which file and line made a part, what state it holds and what a click changed, and copies it as a report. A person may paste such a report ("From the Auwla devtools") into a request: its files and lines are those of the project.
 - [Server](server.md): set up the server entry, server folder, and SSR outlet, and where `#server/…` can be imported (server files, and inside `$routed`; anywhere else in browser code stops the build).
 - [Server functions](server-functions.md): reads and mutations, arguments, schema input, forms, errors, and `after`.
 - [Services](server-services.md): shared resources and service dependencies.
@@ -44,6 +45,7 @@ Important for code generation:
 - [Dates, numbers and languages](dates-and-languages.md): formatting that matches on the server and in the browser.
 - [Best practices](best-practices.md): short rules for Auwla code that stays easy to change.
 - [Security](security.md): what Auwla protects against by default, and what stays your job.
+- [Checking your app](checking.md): `npx auwla check` looks at the types, builds the app, opens its pages like a phone with a slow connection, and lists what is broken, slow or hard to use, each with the file and what to do. Run it before you ship, and after changes to what the first page loads.
 - [Deploying](deploying.md): static hosts, Node, Bun, Vercel and Cloudflare Workers.
 - [Several server instances](server-instances.md): live data and WebSocket rooms across processes, replicas, Vercel and Cloudflare, with a Postgres or Redis bus. One process needs none of it.
 - [How it works](how-it-works.md): state, derived values and components running once.

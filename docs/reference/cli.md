@@ -16,6 +16,7 @@ auwla [command] [--config path] [--root path] [--port number]
 | `dev` | Starts the development server with hot updates. The default when no command is given |
 | `build` | Builds the app into `dist/`: the browser files, plus the server if there is one (and `dist/native/app.bundle` when `universal: true`) |
 | `start` | Runs the finished build on the runtime it was made for |
+| `check` | Looks at the types, builds the app, opens its pages as a phone does, and says what to fix. `auwla check /one /two` opens those pages. See [Checking your app](../checking.md) |
 | `deploy` | Builds the app and deploys it to Cloudflare or Vercel (`--target cloudflare` or `vercel`, `--prod`, `--skip-build`). See [Deploying](../deploying.md) |
 | `types` | Writes the generated type files into `.auwla/` without building |
 | `package` | Packages an Auwla library for publishing. See [Publishing packages](../packages.md) |

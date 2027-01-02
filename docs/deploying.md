@@ -1,7 +1,8 @@
 # Deploying
 
 `auwla build` builds your app into `dist/`. What you deploy depends on whether
-your app has a server.
+your app has a server. Run [`auwla check`](./checking.md) first: it opens the
+finished pages and tells you what is broken or slow.
 
 ## Without a server
 

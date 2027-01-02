@@ -13,6 +13,7 @@ export default defineConfig([{
   input: {
     index: './src/index.ts',
     analysis: './src/analysis/index.ts',
+    check: './src/check/index.ts',
   },
   platform: 'node',
   transform: { target: 'node24' },

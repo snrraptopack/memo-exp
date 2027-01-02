@@ -56,7 +56,7 @@ async function launchHost(runtime: 'bun' | 'node', runtimeChild = true, script =
   });
 }
 
-const USAGE = 'Usage: auwla [dev|build|start|deploy|types|package|desktop|phone|android|ios|push-keys] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
+const USAGE = 'Usage: auwla [dev|build|start|check|deploy|types|package|desktop|phone|android|ios|push-keys] [--config path] [--root path] [--port number] [--target cloudflare|vercel] [--prod] [--skip-build] [--ip address] [--log-network] [--server url] [--release] [--watch]';
 
 /** A mistake in the command itself: printed as one line and the usage, not as a crash with a stack. */
 class UsageError extends Error {}
@@ -120,6 +120,15 @@ function canonical(path: string): string {
   return existsSync(absolute) ? realpathSync.native(absolute) : absolute;
 }
 
+/** The address of a page as a person writes it: `/docs`, or `docs`. */
+function pagePath(written: string): string {
+  // Git Bash takes `/docs` for a file, and hands over `C:/Program Files/Git/docs`.
+  if (/^[a-z]:[\\/]/i.test(written)) {
+    throw new UsageError('auwla: Git Bash made a file of the address. Write it without the first slash: `auwla check docs/start`, and `auwla check ""` for the first page.');
+  }
+  return written.startsWith('/') ? written : `/${written}`;
+}
+
 async function main(): Promise<void> {
   const { values, positionals } = readArguments();
   const command = positionals[0] ?? 'dev';
@@ -135,7 +144,8 @@ async function main(): Promise<void> {
   process.chdir(canonical(process.cwd()));
   if (values.root !== undefined) values.root = canonical(values.root);
   if (values.config !== undefined) values.config = canonical(values.config);
-  if (!['dev', 'build', 'start', 'deploy', 'types', 'package', 'desktop', 'phone', 'android', 'ios', 'push-keys'].includes(command) || positionals.length > 1) {
+  const commands = ['dev', 'build', 'start', 'check', 'deploy', 'types', 'package', 'desktop', 'phone', 'android', 'ios', 'push-keys'];
+  if (!commands.includes(command) || (positionals.length > 1 && command !== 'check')) {
     throw new UsageError(USAGE);
   }
   if (values.target !== undefined && command !== 'deploy') {
@@ -192,6 +202,20 @@ async function main(): Promise<void> {
   if (command === 'types') {
     await (await import('./typegen')).generateProjectTypes(config);
     console.log('Auwla: project types generated');
+    return;
+  }
+  if (command === 'check') {
+    if (values.port !== undefined) throw new UsageError('auwla: --port is not a check option');
+    process.exitCode = await (await import('./check')).checkProject({
+      config,
+      root: canonical(values.root ?? process.cwd()),
+      commandLine: script!,
+      configArguments: [
+        ...(values.config === undefined ? [] : ['--config', values.config]),
+        ...(values.root === undefined ? [] : ['--root', values.root]),
+      ],
+      paths: positionals.slice(1).map(pagePath),
+    });
     return;
   }
   const { createBuilder, createServer, loadConfigFromFile, preview } = await import('vite');

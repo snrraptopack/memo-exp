@@ -29,6 +29,12 @@
       "import": "./dist/analysis.js",
       "default": "./dist/analysis.js"
     },
+    "./check": {
+      "bun": "./src/check/index.ts",
+      "types": "./dist/check/index.d.ts",
+      "import": "./dist/check.js",
+      "default": "./dist/check.js"
+    },
     "./browser": {
       "types": "./dist/browser.d.ts",
       "default": "./dist/browser.js"

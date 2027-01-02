@@ -44,6 +44,7 @@ packages/compiler/src/
   project/            an app from its entries: files, rebuilding, Bun's plugin, packages
   server/             server functions, and an app's client and server builds
   analysis/           the read-only API for editors and JSX+
+  check/              opens the pages of a finished app and says what to fix (`@auwla/compiler/check`)
 
 packages/compiler/tests/
   reference/          the plain JavaScript reference renderer
@@ -74,6 +75,7 @@ and for the stage: `state/shared-plan.ts`, `sources/flow-dom.ts`. The stage file
 | [optimize.md](optimize.md) | the faster plans |
 | [linking.md](linking.md) | several modules, and packages |
 | [project.md](project.md) | an app from its entries, hot updates, Vite, Bun and the command line |
+| [check.md](check.md) | `auwla check`: opening a finished app's pages, and what to fix there |
 | [server.md](server.md) | server functions, server pages, and the two builds of an app |
 | [server-html.md](server-html.md) | how a page's HTML is written |
 | [delivery.md](delivery.md) | pages without JavaScript, and taking over the server's HTML |

@@ -266,6 +266,9 @@ src/App.auwla(6,43): error TS2339: Property 'nope' does not exist on type 'strin
 npm run build
 ```
 
+Before you put the app online, `npx auwla check` opens its pages like a phone with a slow connection does, and tells
+you what to fix. See [Checking your app](./checking.md).
+
 The finished site is written to `dist/`. Any static file host can serve it. To try
 the build locally, run `npx vite preview`.
 

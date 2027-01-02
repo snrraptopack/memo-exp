@@ -308,7 +308,7 @@ const packageNames = new Map<string, string>();
  * `…/packages/runtime/dist/index.js`, wherever it is installed. A bundler's own module
  * (`\0vite/preload-helper`) has no file.
  */
-function nearestPackage(id: string): string {
+export function nearestPackage(id: string): string {
   if (!isAbsolute(id)) return '(bundler)';
   let directory = dirname(id);
   const visited: string[] = [];

@@ -85,11 +85,13 @@ Add styles to the components and bring in the images and fonts they use.
 
 ### Build an app
 
-Give the interface pages and URLs. Load and submit data from those pages.
+Give the interface pages and URLs. Load and submit data from those pages. Look into
+the running app, and hand what you see to your coding agent.
 
 - [Routing](./routing.md)
 - [Transitions and animations](./view-transitions.md)
 - [Data](./data.md)
+- [Devtools](./devtools.md)
 
 ### Run an Auwla server
 
@@ -117,6 +119,7 @@ components and helpers when you need to share them across apps.
 
 - [Best practices](./best-practices.md)
 - [Security](./security.md)
+- [Checking your app](./checking.md)
 - [Deploying](./deploying.md)
 - [Several server instances](./server-instances.md)
 - [Publishing packages](./packages.md)
