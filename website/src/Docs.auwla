@@ -1,18 +1,17 @@
 import { redirectRoute, route, subscribeNavigation } from '@auwla/router';
 import { Transition, type TransitionLocation } from '@auwla/runtime/transition';
-import { getDocsNavigation, getDocsPage } from '#server-functions';
+import { docsMenu } from 'virtual:auwla-website/docs-menu';
+import { getDocsPage } from '#server-functions';
 import { DocsLink } from './DocsLink.auwla';
 import { Icon } from './Icon.auwla';
 import { PageHead } from './PageHead.auwla';
 
-type DocGroup = ReturnType<typeof getDocsNavigation>[number];
-
 const REPOSITORY_FILES = 'https://github.com/snrraptopack/memo-exp/blob/main/';
 
-function DocLinks({ groups, current }: { groups: DocGroup[]; current: string }) {
+function DocLinks({ current }: { current: string }) {
   return (
     <nav class="docs-links" aria-label="Documentation">
-      for (const group of groups) {
+      for (const group of docsMenu) {
         <div class="docs-group">
           <h2>group.title</h2>
           <ul>
@@ -225,19 +224,8 @@ function DocPage() {
 }
 
 export function Docs() {
-  const navigation = $routed(({ routeState }) => {
-    const cached = routeState.navigation as ReturnType<typeof getDocsNavigation> | undefined;
-    if (cached) {
-      return cached;
-    }
-
-    const groups = getDocsNavigation();
-    routeState.navigation = groups;
-    return groups;
-  });
-
   const current = route.pathname.replace(/\/$/, '');
-  const currentTitle = navigation.flatMap(group => group.pages).find(page => page.path === current)?.title ?? 'Documentation';
+  const currentTitle = docsMenu.flatMap(group => group.pages).find(page => page.path === current)?.title ?? 'Documentation';
   let menu: HTMLDetailsElement | undefined;
 
   function dismissMenu(event: KeyboardEvent) {
@@ -256,7 +244,7 @@ export function Docs() {
   return (
     <main class="docs-layout">
       <aside class="docs-sidebar">
-        <DocLinks groups={navigation} current={current} />
+        <DocLinks current={current} />
       </aside>
 
       <details class="docs-menu" ref={menu} onKeyDown={dismissMenu}>
@@ -265,7 +253,7 @@ export function Docs() {
           <span class="docs-menu-label">"Menu"</span>
           <span class="docs-menu-current">currentTitle</span>
         </summary>
-        <DocLinks groups={navigation} current={current} />
+        <DocLinks current={current} />
       </details>
 
       <DocPage route="/" />

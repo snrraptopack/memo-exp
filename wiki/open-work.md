@@ -60,6 +60,10 @@ Each has a reason, and a way for the program to say what it means.
 - **A check that chooses between pages stays in the first file.** `user === null ? <SignIn /> : <Inbox />` in a component
   beside `App` loads its pages with the route, but is itself in every first page: about 0.5 kB compressed each. A module
   for each, as `route-modules.ts` prints them, would take it along where it reads nothing of its module but imports.
+- **A page starts to load at the click.** Its code could load when the pointer comes over the link or a finger touches it,
+  and its data right after, where its `$routed` only reads.
+- **A parent's `$routed` holds its child's back,** also where it can't turn the visitor away. The compiler could tell which
+  ones never redirect, answer or fail on purpose, and run those beside the child's.
 - **Less code for each component.** Readiness of requests is about a quarter of what is emitted.
 
 ## Server and hosts

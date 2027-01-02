@@ -1,8 +1,9 @@
 /**
  * Opt-in router plugins for scroll restoration, browser navigation hosts, and page announcements.
  *
- * Compiled applications lazy-load only the host their browser supports (`navigation-host` or
- * `history-host`), plus scroll restoration and page announcements after initial hydration. Call
+ * Compiled applications have the host for the Navigation API with their navigation engine, and load
+ * `history-host` only in a browser without it. Scroll restoration and page announcements load after
+ * initial hydration. Call
  * these plugins explicitly when you want synchronous installation upfront or want to select a
  * specific host / disable scroll restoration.
  */

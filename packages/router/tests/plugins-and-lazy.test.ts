@@ -43,6 +43,35 @@ describe('router plugins and lazy navigation engine', () => {
     }
   });
 
+  it('asks for no more files before it takes navigations over when the program already has the engine', async () => {
+    const listened: string[] = [];
+    const runtime = createCoreRouteRuntime({
+      environment: {
+        location: new URL('https://app.test/') as unknown as Location,
+        navigation: {
+          currentEntry: { key: 'entry-0' },
+          addEventListener(type) { listened.push(type); },
+          removeEventListener() {},
+          navigate() {},
+          back() {},
+          forward() {},
+        },
+      },
+      scroll: false,
+    });
+    const disconnect = runtime.connect();
+    try {
+      // A file of its own would take a turn of the event loop at least; these are only promise jobs.
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(listened).toEqual(['navigate']);
+    } finally {
+      disconnect();
+      runtime.dispose();
+    }
+  });
+
   it('respects scroll: false and browserHost: false on createRouteRuntime', async () => {
     const win = new Window({ url: 'https://app.test/' });
     const mockHistory = {

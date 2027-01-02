@@ -18,7 +18,9 @@ import { generateHistoryKey, unwrapHistoryState, wrapHistoryState, type HistoryP
 import { supportsNavigationAPI } from './route-environment';
 import { sameMatches } from './route-matches';
 import { readonlyQuery } from './route-query';
+import { createNavigationHost } from './navigation-host';
 import {
+  provideNavigationEngine,
   routeEngineSlot,
   type AttachedNavigationEngine,
   type CoreRouteEngineHost,
@@ -295,24 +297,21 @@ export function attachNavigationEngine(core: CoreRouteEngineHost): AttachedNavig
       shouldLazyLoadScroll = true;
     }
     if (routeHistory === undefined && browserHostMode !== false) {
-      const syncHost = ensureSyncHost();
-      if (syncHost !== null) {
-        syncHost.listen();
+      const listen = (ready: RouteBrowserHost): void => {
+        // The permanent host listens before the early click listener goes, so no click falls in between.
+        ready.listen();
         core.releaseEarlyClick();
         hostListening = true;
+      };
+      const useNavigation = browserHostMode === 'navigation'
+        || (browserHostMode !== 'history' && supportsNavigationAPI(environment));
+      const ready = ensureSyncHost() ?? (useNavigation ? browserHost = createNavigationHost(host) : null);
+      if (ready !== null) {
+        listen(ready);
       } else {
-        const useNavigation = browserHostMode === 'navigation'
-          || (browserHostMode !== 'history' && supportsNavigationAPI(environment));
-        void (useNavigation
-          ? import('./navigation-host').then(m => m.createNavigationHost(host))
-          : import('./history-host').then(m => m.createHistoryHost(host))
-        ).then(loaded => {
+        void import('./history-host').then(({ createHistoryHost }) => {
           if (core.disposed || gen !== connectGeneration || core.connectionCount === 0 || browserHost !== null) return;
-          // Attach the permanent host before releasing the early click listener so there is never an interception gap.
-          browserHost = loaded;
-          browserHost.listen();
-          core.releaseEarlyClick();
-          hostListening = true;
+          listen(browserHost = createHistoryHost(host));
         });
       }
     } else {
@@ -650,3 +649,10 @@ export function ensureNavigationEngine(runtime: CoreRouteRuntime): AttachedNavig
   }
   return slot.engine;
 }
+
+/** The engine of `runtime`, attached if need be. */
+export function navigationEngineOf(runtime: CoreRouteRuntime, host: CoreRouteEngineHost): AttachedNavigationEngine {
+  return ensureNavigationEngine(runtime) ?? attachNavigationEngine(host);
+}
+
+provideNavigationEngine(navigationEngineOf);

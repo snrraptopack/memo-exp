@@ -1,7 +1,6 @@
 import {
   documentJson,
   homeSamplesJson,
-  navigationJson,
   searchSectionsJson,
 } from 'virtual:auwla-website/docs';
 import type { HomeSampleName } from '../scripts/home-samples';
@@ -11,11 +10,6 @@ type LocalPath = `/${string}`;
 interface DocLink {
   path: LocalPath;
   title: string;
-}
-
-interface DocGroup {
-  title: string;
-  pages: DocLink[];
 }
 
 interface SearchSection {
@@ -47,15 +41,9 @@ export interface CodeSample {
 
 export type HomeSamples = Record<HomeSampleName, CodeSample>;
 
-let cachedNavigation: DocGroup[] | undefined;
 let cachedHomeSamples: HomeSamples | undefined;
 let cachedSearchSections: SearchSection[] | undefined;
 const cachedDocuments = new Map<string, RenderedDocument>();
-
-export function getDocumentationNavigation(): DocGroup[] {
-  cachedNavigation ??= JSON.parse(navigationJson) as DocGroup[];
-  return cachedNavigation;
-}
 
 export function getHomeSamplesData(): HomeSamples {
   cachedHomeSamples ??= JSON.parse(homeSamplesJson) as HomeSamples;

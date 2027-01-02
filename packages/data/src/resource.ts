@@ -153,6 +153,26 @@ export function installSyncFetchExecutor(executor: FetchEntryExecutor): void {
   syncFetchExecutor = executor;
 }
 
+const loadTransport = () => import('./lazy-transport');
+
+/**
+ * The code that sends requests is not part of the first load, as the server's page brings its data along. It comes once the
+ * page has loaded and the browser has nothing to do, so the first click that asks for data doesn't wait for code first.
+ */
+function loadTransportWhenIdle(): void {
+  const load = (): void => {
+    // A failure means nothing yet: the first request tries again, and reports its own.
+    if (syncFetchExecutor === null) loadTransport().catch(() => {});
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(load);
+  else setTimeout(load, 200);
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  if (document.readyState === 'complete') loadTransportWhenIdle();
+  else window.addEventListener('load', loadTransportWhenIdle, { once: true });
+}
+
 function signalAbortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
 }
@@ -408,7 +428,7 @@ class FetchEntry {
 
     const request = syncFetchExecutor !== null
       ? syncFetchExecutor(this, generation)
-      : import('./lazy-transport').then(m => m.executeFetchEntry(this, generation));
+      : loadTransport().then(m => m.executeFetchEntry(this, generation));
 
     if (request === null) {
       // Completed synchronously on the direct in-process SSR fast path.
@@ -699,7 +719,7 @@ class ResourceController<T> {
     const request = this.entry!.start(true) as Promise<T>;
     return signal === undefined
       ? request
-      : import('./lazy-transport').then(m => m.abortable(() => request, signal));
+      : loadTransport().then(m => m.abortable(() => request, signal));
   }
 
   abort(reason?: unknown): void {

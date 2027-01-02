@@ -25,6 +25,10 @@ const { parseRawGrammar } = vsctm;
 const VIRTUAL_ID = 'virtual:auwla-website/docs';
 const RESOLVED_VIRTUAL_ID = `\0${VIRTUAL_ID}`;
 
+/** The menu by itself. It only changes with a build, so it is part of the docs page's code and no request. */
+const MENU_ID = 'virtual:auwla-website/docs-menu';
+const RESOLVED_MENU_ID = `\0${MENU_ID}`;
+
 /** The themes' colors that are too faint on the site's grounds, and a darker or lighter shade of each (4.5 to 1). */
 const CLEARER: Record<string, Record<string, string>> = {
   [githubLight.name!]: { '#d73a49': '#cb3040', '#22863a': '#1f7d35', '#e36209': '#b84e00' },
@@ -67,6 +71,7 @@ interface DocGroup {
 
 interface DocsModule {
   code: string;
+  menuCode: string;
   watchedFiles: string[];
   /** The address of each page of the docs. */
   paths: string[];
@@ -388,13 +393,14 @@ async function buildDocsModule(repoRoot: string): Promise<DocsModule> {
   );
 
   const code = [
-    `export const navigationJson = ${JSON.stringify(JSON.stringify(navGroups))};`,
     `export const homeSamplesJson = ${JSON.stringify(JSON.stringify(homeSamples))};`,
     `export const searchSectionsJson = ${JSON.stringify(JSON.stringify(searchSections))};`,
     `export const documentJson = ${JSON.stringify(documentJson)};`,
   ].join('\n') + '\n';
 
-  return { code, watchedFiles: absoluteFiles, paths: [...parsed.keys()] };
+  const menuCode = `export const docsMenu = ${JSON.stringify(navGroups)};\n`;
+
+  return { code, menuCode, watchedFiles: absoluteFiles, paths: [...parsed.keys()] };
 }
 
 /** Every page of the website, for search engines. */
@@ -414,16 +420,17 @@ export function docsPrebuildPlugin(): Plugin {
     enforce: 'pre',
     resolveId(id) {
       if (id === VIRTUAL_ID) return RESOLVED_VIRTUAL_ID;
+      if (id === MENU_ID) return RESOLVED_MENU_ID;
       return null;
     },
     async load(id) {
-      if (id !== RESOLVED_VIRTUAL_ID) return null;
+      if (id !== RESOLVED_VIRTUAL_ID && id !== RESOLVED_MENU_ID) return null;
       cached ??= buildDocsModule(repoRoot);
       const built = await cached;
       for (const file of built.watchedFiles) {
         this.addWatchFile(file);
       }
-      return built.code;
+      return id === RESOLVED_MENU_ID ? built.menuCode : built.code;
     },
     async generateBundle() {
       if (this.environment.name === 'client') {
@@ -437,8 +444,10 @@ export function docsPrebuildPlugin(): Plugin {
         if (!resolve(file).startsWith(docsRoot)) return;
         cached = undefined;
         for (const environment of Object.values(server.environments)) {
-          const mod = environment.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
-          if (mod) environment.moduleGraph.invalidateModule(mod);
+          for (const id of [RESOLVED_VIRTUAL_ID, RESOLVED_MENU_ID]) {
+            const mod = environment.moduleGraph.getModuleById(id);
+            if (mod) environment.moduleGraph.invalidateModule(mod);
+          }
         }
       };
       server.watcher.on('change', invalidate);

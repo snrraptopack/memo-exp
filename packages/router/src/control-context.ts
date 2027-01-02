@@ -162,6 +162,18 @@ export function routeEngineSlot(runtime: CoreRouteRuntime) {
   return engineHosts.get(runtime);
 }
 
+type EngineProvider = (runtime: CoreRouteRuntime, host: CoreRouteEngineHost) => AttachedNavigationEngine;
+let engineProvider: EngineProvider | null = null;
+
+/** `navigation-engine.ts` says that it is here, so that a program which already has it asks the network for nothing. */
+export function provideNavigationEngine(provider: EngineProvider): void {
+  engineProvider = provider;
+}
+
+export function providedNavigationEngine(): EngineProvider | null {
+  return engineProvider;
+}
+
 const contexts = new WeakMap<CoreRouteRuntime, RouteControlContext>();
 
 export function registerRouteControlContext(runtime: CoreRouteRuntime, context: RouteControlContext): void {

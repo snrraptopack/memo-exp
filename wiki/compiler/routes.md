@@ -186,6 +186,18 @@ These belong to the router and the runtime, and the compiler only puts them in p
 Two things about the looks. One that moves sideways must clip its `::view-transition-group`, or it is drawn over the rest
 of a wide page. In `fade` both pages are added up (`plus-lighter`), so what they share never flashes.
 
+### What a navigation waits for
+
+Each thing that waits for the one before costs a round trip, which on a phone is 150 ms. So:
+
+- The code that navigates (`navigation-engine.ts`) loads once the first page shows. A program that has it already, as one
+  that calls `navigate`, uses its own (`provideNavigationEngine`) and asks for no file. The host for the Navigation API is
+  part of it; only the one for older browsers is a file of its own.
+- The code that sends requests (`packages/data/src/lazy-transport.ts`) loads when the page has loaded and the browser has
+  nothing to do (`loadTransportWhenIdle`, `resource.ts`), and not with the first request.
+- A page's components load at once, and its `$routed` runs after them. A parent's `$routed` ends before its child's
+  begins, as it may turn the visitor away. Data that only changes with a build belongs in a module, and not in a request.
+
 ## Tests
 
 A case with routes sets `url`, and every step records the address (`tests/harness/case.ts`). The reference joins patterns

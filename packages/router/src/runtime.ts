@@ -1,8 +1,8 @@
 /**
  * The lean reactive route shell: initial URL, base path, active matches (`route`), and
  * subscriptions. Full client navigation (`navigation-engine.ts`), scroll restoration (`scroll.ts`),
- * page announcements (`announce.ts`), and the browser's single navigation host (`navigation-host.ts`
- * or `history-host.ts`) lazy-load on `connect()` in compiled apps, or attach synchronously through
+ * page announcements (`announce.ts`), and the host of a browser without the Navigation API
+ * (`history-host.ts`) lazy-load on `connect()` in compiled apps, or attach synchronously through
  * `createRouteRuntime` (`runtime-full.ts`) and opt-in plugins (`@auwla/router/plugins`).
  */
 import {
@@ -11,6 +11,7 @@ import {
   validateRoutePattern,
 } from './path-core';
 import {
+  providedNavigationEngine,
   registerRouteControlContext,
   registerRouteEngineHost,
   type AttachedNavigationEngine,
@@ -445,12 +446,12 @@ export function createRouteRuntime(
 
   function loadEngine(): Promise<AttachedNavigationEngine> {
     if (engine !== null) return Promise.resolve(engine);
-    return engineLoad ??= import('./navigation-engine').then(m => {
-      if (engine === null) {
-        engine = m.ensureNavigationEngine(runtime) ?? m.attachNavigationEngine(engineHost);
-      }
-      return engine;
-    });
+    const attach = (provider: NonNullable<ReturnType<typeof providedNavigationEngine>>): AttachedNavigationEngine =>
+      engine ??= provider(runtime, engineHost);
+    const provided = providedNavigationEngine();
+    return engineLoad ??= provided === null
+      ? import('./navigation-engine').then(m => attach(m.navigationEngineOf))
+      : Promise.resolve(provided).then(attach);
   }
 
   function attachEarlyClick(): void {
