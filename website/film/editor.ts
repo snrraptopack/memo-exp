@@ -220,6 +220,15 @@ export class Editor {
     this.show();
   }
 
+  /** A coding agent changes a piece of the file, all at once. The new code stays marked until the next key. */
+  change(piece: string, by: string): void {
+    const file = this.file;
+    const from = this.find(piece);
+    file.text = file.text.slice(0, from) + by + file.text.slice(from + piece.length);
+    file.caret = from + by.length;
+    this.show({ s: [this.position(from), this.position(from + by.length)] });
+  }
+
   /** Saves the file as `want`. What was typed must be the same code; only semicolons may differ. */
   save(want: string): void {
     const file = this.file;

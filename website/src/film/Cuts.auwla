@@ -1,4 +1,4 @@
-import { openCuts, type CutsPlayer } from './cuts';
+import type { CutsPlayer } from './cuts';
 import { loadFilmData, prefersCalm } from './data';
 import { PlayButton } from './PlayButton.auwla';
 
@@ -24,13 +24,13 @@ export function Cuts() {
     const element = stage;
     let left = false;
 
-    // It stands below the first screen, and is built as the reader comes near it.
+    // It stands below the first screen: its code is loaded, and it is built, as the reader comes near it.
     const near = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) {
         return;
       }
       near.disconnect();
-      void loadFilmData().then((data) => {
+      void Promise.all([loadFilmData(), import('./cuts')]).then(([data, { openCuts }]) => {
         if (!left) {
           player = openCuts(element, data);
           play(!prefersCalm());

@@ -6,7 +6,8 @@ db.exec('create table if not exists todos (text)');
 
 export const getTodos = define.function({
   async get() {
-    return db.prepare('select text from todos').all();
+    const rows = db.prepare('select text from todos').all();
+    return rows as { text: string }[];
   },
 
   live: () => ['todos'],

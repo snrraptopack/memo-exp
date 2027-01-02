@@ -25,6 +25,12 @@ const { parseRawGrammar } = vsctm;
 const VIRTUAL_ID = 'virtual:auwla-website/docs';
 const RESOLVED_VIRTUAL_ID = `\0${VIRTUAL_ID}`;
 
+/** The themes' colors that are too faint on the site's grounds, and a darker or lighter shade of each (4.5 to 1). */
+const CLEARER: Record<string, Record<string, string>> = {
+  [githubLight.name!]: { '#d73a49': '#cb3040', '#22863a': '#1f7d35', '#e36209': '#b84e00' },
+  [darkPlus.name!]: { '#808080': '#949494' },
+};
+
 const languages: Record<string, string | undefined> = {
   auwla: 'auwla',
   bash: 'shellscript',
@@ -156,7 +162,7 @@ function loadHighlighter(repoRoot: string): Promise<Highlighter> {
       const sourceLines = source.split('\n');
       const names = sourceLines.map((line) => LINE_NAME.exec(line)?.[1] ?? '');
       const shown = sourceLines.map((line) => line.replace(LINE_NAME, '')).join('\n');
-      const { tokens } = syntax.codeToTokens(shown, { lang: language, theme: darkPlus.name! });
+      const { tokens } = syntax.codeToTokens(shown, { lang: language, theme: darkPlus.name!, colorReplacements: CLEARER });
       const lines = tokens.map((line, index) => {
         // Neighbors of one color share an element, and the color of plain text comes from the page.
         const runs: { color: string | undefined; text: string }[] = [];
@@ -182,6 +188,7 @@ function loadHighlighter(repoRoot: string): Promise<Highlighter> {
       const lines = syntax.codeToTokensWithThemes(source, {
         lang,
         themes: { light: githubLight.name!, dark: githubDark.name! },
+        colorReplacements: CLEARER,
       });
       return lines.map((line) => (
         line.map((token) => {

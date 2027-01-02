@@ -9,8 +9,8 @@
     --surface-raised: #fdfcf9;
     --ink: #33241e;
     --ink-soft: #4a3a32;
-    --muted: #7a685e;
-    --faint: #806d61;
+    --muted: #715f55;
+    --faint: #7a675b;
     --line: #e4d8cc;
     --line-strong: #d6c6b7;
     --accent: #a43812;

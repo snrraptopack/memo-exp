@@ -1,5 +1,5 @@
 import { clamp, loadFilmData, prefersCalm, type Chapter } from './data';
-import { openFilm, type FilmPlayer } from './film';
+import type { FilmPlayer } from './film';
 import { PlayButton } from './PlayButton.auwla';
 
 /** The first film: an app is written in an editor and used in a browser. `onLight` gets the color of each chapter. */
@@ -46,7 +46,8 @@ export function Film({ onLight }: { onLight: (color: string) => void }) {
     let left = false;
     let lit = '';
 
-    void loadFilmData().then((data) => {
+    // The page can be read before the film is there, so its code is loaded after the page's own, with its data.
+    void Promise.all([loadFilmData(), import('./film')]).then(([data, { openFilm }]) => {
       if (left) {
         return;
       }
@@ -73,7 +74,7 @@ export function Film({ onLight }: { onLight: (color: string) => void }) {
   return (
     <section class="film" ref=box aria-label="A film: an app is written in an editor and used in a browser">
       <p class="visually-hidden">
-        "In this film an app is written with Auwla. First a counter: one variable, one component. Then a to-do list. Server functions keep its items on the server, so they are still there after a refresh. Two tabs show different lists until the read is made live. From then on a new item shows in both at once."
+        "In this film an app is written with Auwla. First a counter: one variable, one component. Then a to-do list. Server functions keep its items on the server, so they are still there after a refresh. Two tabs show different lists until the read is made live. From then on a new item shows in both at once. Then someone selects the heading with the devtools, writes what should change, and copies a report. A coding agent makes the change, checks the finished app with one command, and corrects what it finds."
       </p>
       <div class="stage" ref=stage aria-hidden="true" @click=toggle></div>
 
@@ -642,6 +643,16 @@ export function Film({ onLight }: { onLight: (color: string) => void }) {
     font-weight: 400;
   }
 
+  .code-editor .only-terminal > :not(.terminal, .note) {
+    display: none;
+  }
+
+  .code-editor .only-terminal .output {
+    font-size: 23px;
+    line-height: 32px;
+    white-space: pre-wrap;
+  }
+
   .code-editor .dim {
     color: #8b8b8b;
   }
@@ -652,6 +663,14 @@ export function Film({ onLight }: { onLight: (color: string) => void }) {
 
   .code-editor .gr {
     color: #23d18b;
+  }
+
+  .code-editor .wh {
+    color: #fff;
+  }
+
+  .code-editor .ye {
+    color: #ffd02e;
   }
 
   .code-editor .status {

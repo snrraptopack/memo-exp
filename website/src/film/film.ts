@@ -94,7 +94,7 @@ const SCENE = `
         <div class="middle">
           <div class="activity">${ACTIVITY.map(icon).join('')}</div>
           <div class="side"><p class="side-title">Explorer</p><div data-part="tree"></div></div>
-          <div class="editor">
+          <div class="editor" data-part="editor">
             <div class="tabs" data-part="tabs"></div>
             <div class="crumbs" data-part="crumbs"></div>
             <div class="code">
@@ -298,7 +298,7 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
   }
 
   // ---------- the editor ----------
-  const drawn = { state: -1, tree: -1, terminal: -1, note: -2, file: '', lines: [] as number[] };
+  const drawn = { state: -1, tree: -1, terminal: -1, panel: -2, note: -2, file: '', lines: [] as number[] };
 
   function drawTree(stageOf: number, typed: string, open: string) {
     const fold = (isOpen: boolean) => icon(isOpen ? 'M5 9l7 7 7-7' : 'M9 5l7 7-7 7');
@@ -388,6 +388,26 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
     return t - since < .5 || (t * 1.8) % 2 < 1 ? '1' : '0';
   }
 
+  /** The last lines of the terminal that is open: a few under the code, or as many as the editor holds. */
+  function drawTerminal(t: number) {
+    const last = lastAt(data.term, t);
+    const panel = lastAt(data.panel, t);
+    if (last === drawn.terminal && panel === drawn.panel) {
+      return;
+    }
+    drawn.terminal = last;
+    drawn.panel = panel;
+
+    const isBig = Boolean(data.panel[panel]?.big);
+    part('editor').classList.toggle('only-terminal', isBig);
+    const lines = data.term.slice(0, last + 1);
+    const opened = Math.max(0, lines.findLastIndex((line) => line.c));
+    part('terminal').innerHTML = lines
+      .slice(Math.max(opened, lines.length - (isBig ? 26 : 4)))
+      .map((line) => `<div>${line.s || ' '}</div>`)
+      .join('');
+  }
+
   function drawEditor(t: number) {
     const index = Math.max(0, lastAt(data.editor, t));
     const state = data.editor[index]!;
@@ -402,14 +422,7 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
     const caret = part('caret');
     caret.style.opacity = blinks(t, state.t);
 
-    const terminal = lastAt(data.term, t);
-    if (terminal !== drawn.terminal) {
-      part('terminal').innerHTML = data.term
-        .slice(Math.max(0, terminal - 3), terminal + 1)
-        .map((line) => `<div>${line.s || ' '}</div>`)
-        .join('');
-      drawn.terminal = terminal;
-    }
+    drawTerminal(t);
 
     if (index === drawn.state) {
       return;
@@ -452,13 +465,16 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
   const pen = document.createElement('canvas').getContext('2d')!;
   const browsers = {} as Record<BrowserId, BrowserWindow & { state: number; caret: HTMLElement | null }>;
   for (const id of BROWSERS) {
-    browsers[id] = { ...drawBrowser(face(id), data.css), state: -2, caret: null };
+    browsers[id] = { ...drawBrowser(face(id), data.css, data.toolsCss), state: -2, caret: null };
   }
 
   function showPage(id: BrowserId, state: BrowserState | undefined) {
     const browser = browsers[id];
     browser.page.innerHTML = !state || state.h < 0 ? '' : data.pages[state.h]!;
     browser.caret = null;
+
+    browser.tools.innerHTML = state?.d === undefined ? '' : data.tools[state.d]!;
+    browser.tools.querySelector('textarea')?.append(state?.n ?? '');
 
     const input = browser.page.querySelector('input');
     if (input && state?.f) {
@@ -474,7 +490,7 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
   }
 
   function drawPointer(id: BrowserId, t: number) {
-    const { pointer, page } = browsers[id];
+    const { pointer, page, tools } = browsers[id];
     const index = lastAt(data.mouse[id], t);
     const from = data.mouse[id][index];
     const to = data.mouse[id][index + 1];
@@ -491,7 +507,7 @@ export function openFilm(stage: HTMLElement, data: FilmData, onTime: (time: numb
       y += (to.y - from.y) * eased - Math.sin(k * Math.PI) * Math.abs(to.x - from.x) * .06;
     }
     pointer.style.transform = `translate(${x - 3}px,${y + 82}px) scale(${from.p ? .8 : 1})`;
-    const overButton = from.x > 500 || !page.querySelector('input');
+    const overButton = (from.x > 500 || !page.querySelector('input')) && !tools.firstChild;
     page.querySelector('button')?.classList.toggle('down', Boolean(from.p) && overButton);
   }
 

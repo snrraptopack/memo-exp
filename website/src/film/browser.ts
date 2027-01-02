@@ -11,12 +11,17 @@ const RELOAD = 'M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5';
 export interface BrowserWindow {
   /** Where the recorded pages are put. */
   page: HTMLElement;
+  /** Where the recorded devtools are put, over the page. */
+  tools: HTMLElement;
   pointer: HTMLElement;
   reload: SVGElement;
 }
 
-/** Draws a browser into `face`. Its page is in a shadow root, as the app's own styles belong to it alone. */
-export function drawBrowser(face: HTMLElement, css: string): BrowserWindow {
+/**
+ * Draws a browser into `face`. Its page is in a shadow root, as the app's own styles belong to it alone, and the
+ * devtools are in one of theirs over it.
+ */
+export function drawBrowser(face: HTMLElement, css: string, toolsCss = ''): BrowserWindow {
   face.innerHTML = `
     <div class="strip">
       <span class="lights"><i></i><i></i><i></i></span>
@@ -48,11 +53,18 @@ export function drawBrowser(face: HTMLElement, css: string): BrowserWindow {
         background: color-mix(in srgb, var(--light) var(--on, 0%), transparent);
         content: '';
       }
+      /* What is fixed in the devtools is fixed to this box, as it has a transform. */
+      .over { position: absolute; inset: 0; transform: translateZ(0); }
     </style>
-    <div class="page"></div>`;
+    <div class="page"></div>
+    <div class="over"></div>`;
+
+  const over = view.querySelector('.over')!.attachShadow({ mode: 'open' });
+  over.innerHTML = `<style>${toolsCss}</style><div></div>`;
 
   return {
     page: view.querySelector<HTMLElement>('.page')!,
+    tools: over.querySelector('div')!,
     pointer: face.querySelector<HTMLElement>('.pointer')!,
     reload: face.querySelectorAll<SVGElement>('.tools svg')[2]!,
   };

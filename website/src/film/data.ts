@@ -33,6 +33,9 @@ export interface BrowserState extends Timed {
   h: number;
   /** The text field has the focus. */
   f?: number;
+  /** What the devtools over the page show, as a place in `FilmData.tools`, and what is written in their box. */
+  d?: number;
+  n?: string;
   /** When the newest item of the page's list came in. Worked out as the film starts. */
   born?: number | null;
 }
@@ -75,11 +78,17 @@ export interface FilmData {
   /** The app's pages and their styles. */
   pages: string[];
   css: string;
+  /** What the devtools showed, and their styles. */
+  tools: string[];
+  toolsCss: string;
   editor: EditorState[];
   /** The explorer: 0 before `todos.ts`, 1 while its name is typed, 2 after. */
   tree: (Timed & { n: number; v?: string })[];
   notes: (Timed & { text: string })[];
-  term: (Timed & { s: string })[];
+  /** The terminal's lines. One with `c` is the first of a new terminal. */
+  term: (Timed & { s: string; c?: number })[];
+  /** Whether the terminal fills the editor. */
+  panel: (Timed & { big: number })[];
   camera: Shot[];
   chapters: Chapter[];
   tabs: Record<BrowserId, BrowserState[]>;

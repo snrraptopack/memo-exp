@@ -1,0 +1,27 @@
+import { addTodo, getTodos } from '#server-functions/todos';
+
+export function App() {
+  const todos = getTodos();
+  let text = '';
+
+  async function add() {
+    todos.push({ text });
+    await addTodo(text);
+    text = '';
+  }
+
+  return (
+    <main>
+      <h1>`${todos.length} to do`</h1>
+      <form @submit.prevent={add}>
+        <input bind=text placeholder="What needs doing?" />
+        <button>"Add"</button>
+      </form>
+      <ul>
+        for (const todo of todos) {
+          <li>todo.text</li>
+        }
+      </ul>
+    </main>
+  );
+}

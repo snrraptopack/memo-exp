@@ -1,16 +1,18 @@
 /**
- * Runs the film's app for real and keeps what each browser showed, after every key and click, in
- * `record.json`. It needs a new app, made by `npm create auwla`, and Microsoft Edge or Chrome:
+ * Runs the film's app for real and keeps what each browser showed, after every key and click, what the
+ * devtools over it showed, and what `auwla check` printed, in `record.json`. It needs a new app, made
+ * by `npm create auwla`, with `@auwla/devtools`, and Microsoft Edge or Chrome:
  *
  *     bun film/record.ts <folder of the new app> [path of the browser]
  *
  * It writes `steps/` and `style.css` into that folder one after the other, as in the film.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 import type { BrowserId } from '../src/film/data';
 
 /** What a browser showed at one moment. */
@@ -24,9 +26,29 @@ export interface Snapshot {
   input: [number, number] | null;
 }
 
+/** What the devtools showed over the page, in the first browser. */
+export interface ToolsSnapshot {
+  /** Their HTML, as a place in `Recording.tools.looks`. */
+  d: number;
+  /** What is written in the box for the agent. */
+  note: string;
+  /** The middle of what is clicked: the button in the corner, the page's heading, the box, and "Copy for your agent". */
+  at: Partial<Record<'launcher' | 'heading' | 'note' | 'copy', [number, number]>>;
+}
+
 export interface Recording {
   pages: string[];
   tabs: Record<BrowserId, Record<string, Snapshot[]>>;
+  tools: {
+    looks: string[];
+    css: string;
+    /** In their order, by what was done. */
+    steps: Record<string, ToolsSnapshot[]>;
+    /** What was copied for the agent. */
+    report: string;
+  };
+  /** What `auwla check` printed: before its advice was followed, and after. */
+  checks: string[][];
 }
 
 const PORT = 5199;
@@ -34,7 +56,12 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 
 async function record(app: string, browserPath: string): Promise<Recording> {
   const { default: puppeteer } = await import('puppeteer-core');
-  const recording: Recording = { pages: [], tabs: { A: {}, B: {} } };
+  const recording: Recording = {
+    pages: [],
+    tabs: { A: {}, B: {} },
+    tools: { looks: [], css: '', steps: {}, report: '' },
+    checks: [],
+  };
   let log = '';
 
   const copy = (from: string, to: string) => copyFileSync(new URL(from, import.meta.url), join(app, to));
@@ -55,6 +82,7 @@ async function record(app: string, browserPath: string): Promise<Recording> {
   rmSync(join(app, 'server/functions/todos.ts'), { force: true });
   rmSync(join(app, 'todos.db'), { force: true });
   copy('style.css', 'src/style.css');
+  copy('steps/main.ts', 'src/main.ts');
   copy('steps/1.auwla', 'src/App.auwla');
 
   // Started without a shell in between, so that stopping it stops the server too.
@@ -99,8 +127,74 @@ async function record(app: string, browserPath: string): Promise<Recording> {
       (recording.tabs[id][label] ??= []).push({ h, ...rest });
     }
 
+    /** Keeps what the devtools show, in their shadow root, with what is typed in them beside it. */
+    async function keepTools(label: string): Promise<ToolsSnapshot> {
+      const { html, css, ...rest } = await page.evaluate(() => {
+        const shadow = document.querySelector('auwla-devtools')!.shadowRoot!;
+        const root = shadow.querySelector('.root')!;
+        const copy = root.cloneNode(true) as HTMLElement;
+        const field = root.querySelector('textarea');
+        copy.querySelector('textarea')?.replaceChildren();
+        const middle = (element: Element | null | undefined): [number, number] | undefined => {
+          const box = element?.getBoundingClientRect();
+          return box ? [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)] : undefined;
+        };
+        return {
+          html: copy.outerHTML.replace(/<!--.*?-->/gs, ''),
+          css: shadow.querySelector('style')!.textContent!,
+          note: field?.value ?? '',
+          at: {
+            launcher: middle(root.querySelector('.launcher')),
+            heading: middle(document.querySelector('#root h1')),
+            note: middle(field),
+            copy: middle(root.querySelector('.copy')),
+          },
+        };
+      });
+      const { looks, steps } = recording.tools;
+      recording.tools.css = css;
+      let d = looks.indexOf(html);
+      if (d < 0) {
+        d = looks.push(html) - 1;
+      }
+      const snapshot = { d, ...rest };
+      (steps[label] ??= []).push(snapshot);
+      return snapshot;
+    }
+
     return {
       keep,
+      /** Turns the devtools on, clicks the heading, writes `wish`, and copies the report. */
+      async ask(wish: string) {
+        await browser.defaultBrowserContext().overridePermissions(`http://127.0.0.1:${PORT}`, ['clipboard-read', 'clipboard-write']);
+        await page.mouse.move(700, 300);
+        const ready = await keepTools('ready');
+        await page.mouse.click(...ready.at.launcher!);
+        await wait(300);
+        await keepTools('on');
+        // A little left of the middle, on its words.
+        const [x, y] = ready.at.heading!;
+        await page.mouse.move(x - 150, y);
+        await wait(300);
+        await keepTools('over');
+        await page.mouse.click(x - 150, y);
+        await wait(500);
+        const picked = await keepTools('picked');
+        await page.mouse.click(...picked.at.note!);
+        await wait(300);
+        await keepTools('note');
+        for (const key of wish) {
+          await page.keyboard.type(key);
+          await keepTools('note');
+        }
+        await page.mouse.click(...picked.at.copy!);
+        await wait(500);
+        await keepTools('copied');
+        recording.tools.report = await page.evaluate(() => navigator.clipboard.readText());
+        await page.keyboard.down('Alt');
+        await page.keyboard.press('KeyA');
+        await page.keyboard.up('Alt');
+      },
       async type(label: string, text: string) {
         await page.click('form input');
         await keep(label);
@@ -169,11 +263,33 @@ async function record(app: string, browserPath: string): Promise<Recording> {
     await b.type('type6', 'Book the bus');
     await b.press('add6');
     await a.keep('got6');
+
+    await a.ask('Say how many there are.');
+    await save('steps/5.auwla', 'src/App.auwla', 'App.auwla');
+    await a.keep('counted');
+    await b.keep('counted');
+    await a.type('type7', 'Feed the cat');
+    await a.press('add7');
+    await b.keep('got7');
   } finally {
     await Promise.all(browsers.map((browser) => browser.close()));
     server.kill();
   }
+
+  // The app as it goes online, with the to-dos it has by now.
+  recording.checks.push(check(command, app));
+  copy('steps/6.auwla', 'src/App.auwla');
+  recording.checks.push(check(command, app));
   return recording;
+}
+
+/** Runs `auwla check` in the app's folder, and gives the lines it printed. */
+function check(command: string, app: string): string[] {
+  const { stdout, stderr } = spawnSync('node', [command, 'check'], { cwd: app, encoding: 'utf8' });
+  if (!stdout.includes('Score')) {
+    throw new Error(`auwla check did not finish:\n${stdout}\n${stderr}`);
+  }
+  return stripVTControlCharacters(stdout).replace(/\r/g, '').trimEnd().split('\n');
 }
 
 if (import.meta.main) {
