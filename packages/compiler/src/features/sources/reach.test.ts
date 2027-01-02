@@ -438,6 +438,20 @@ describe('readiness reach', () => {
     // resolves to a component only the router reads (review 2026-12-03: every route's loader in
     // every first page was wrapped in readiness guards).
     expect(authored).toContain('moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]]) }');
+
+    // A route that chooses between pages loads the second one from a list.
+    const choosing = (extra: string) => {
+      const all = files(extra);
+      return {
+        ...all,
+        './Other.tsx': 'export function Other() { return <p>other</p>; }',
+        './App.tsx': `import { Other } from './Other';\nconst Choice = ({ other }) => other ? <Other /> : <Page />;\n${all['./App.tsx']}`
+          .replace('<Page route="/page" />', '<Choice route="/page" other={made.other} /><p route="/">home</p>'),
+      };
+    };
+    const chosen = compileModules(choosing(''), options)['./App.tsx']!;
+    expect(chosen).toMatch(/also: \[\{ componentKey: "[^"]+", moduleLoader: \(\) => import\("[^"]+"\)\.then\(\(m\) => \[m\["\w+"\]\]\) \}\]/);
+    expect(chosen).not.toMatch(/readSourceValue\((event|made)\)/);
   });
 
   it("gives a route's lazy page what its elements say, and no more", () => {

@@ -113,6 +113,12 @@ it('loads every page with the app, registering each with the router', () => {
   const waits = "import { prepareInitialRoute as $prepareInitialRoute } from '@auwla/router/internal';\nresume(await flush($prepareInitialRoute()));\nexport {};\n";
   expect(loadPagesWithTheApp(waits)).not.toContain('await');
 
+  // A route that shows one of several pages has them all.
+  const several = loadPagesWithTheApp(compiled.replace(' }]);', ', also: [{ componentKey: "./SignIn.auwla#SignIn", moduleLoader: () => import("./SignIn.auwla").then((m) => [m["SignIn"]]) }] }]);'));
+  expect(several).toContain('__awRegisterRoute("./Home.auwla#Home", __awPage0["Home"]);\n__awRegisterRoute("./SignIn.auwla#SignIn", __awPage1["SignIn"]);');
+  expect(several).toContain('also: [{ componentKey: "./SignIn.auwla#SignIn", moduleLoader: () => Promise.resolve([__awPage1["SignIn"]]) }]');
+  expect(several).not.toContain('import(');
+
   // A module with no pages is left as it was.
   expect(loadPagesWithTheApp('export const x = 1;\n')).toBe('export const x = 1;\n');
 });

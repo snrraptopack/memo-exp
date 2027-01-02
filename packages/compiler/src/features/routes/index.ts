@@ -90,7 +90,7 @@ export function lowerRoutes(parsed: readonly ParsedModule[], resolved: Resolved,
 
   const graph = buildRouteGraph(collected);
   const links = collected.flatMap((entry) => entry.links);
-  const routeModules = planRouteModules(planRouteSplits(graph, resolved.modules, options), resolved.modules, options);
+  const routeModules = planRouteModules(planRouteSplits(graph, resolved.modules, options, components), resolved.modules, options);
   const splits = routeModules.splits;
   const modulesForLowering = resolved.modules.map((entry) => entry.module);
   const scrollScopes = modulesForLowering.some(importsScrollRestoration);

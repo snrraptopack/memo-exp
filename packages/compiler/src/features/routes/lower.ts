@@ -558,7 +558,7 @@ class ModuleLowering {
 
   /**
    * What the router does for a route before it commits: the preparations it runs
-   * (`router/src/preparation.ts`), and the split component it loads (`split.ts`,
+   * (`router/src/preparation.ts`), and the split components it loads (`split.ts`,
    * `router/src/route-modules.ts`).
    */
   #metadata(instance: RouteInstance): string[] {
@@ -568,26 +568,31 @@ class ModuleLowering {
     // `route-status={404}`: the server answers a page this route shows with it (`server/src/session.ts`).
     if (instance.template.status !== null) fields.push(`status: ${instance.template.status.value}`);
 
-    const split = this.routeSplits.find((candidate) => candidate.templates.includes(instance.template));
-    if (split !== undefined && this.options.routedEnvironment === 'server') {
-      // The server imports it as written; the key only names it, so the page it renders can link
-      // the styles the browser's chunk for it would load late (`server/src/route-styles.ts`).
-      fields.push(`componentKey: ${JSON.stringify(split.key)}`);
-    } else if (split !== undefined) {
-      const key = JSON.stringify(split.key);
-      // From this module, which holds the table, with the extension, so it names one module.
-      // A module of several route pages loads its page's own copy (`route-modules.ts`).
-      const specifier = JSON.stringify(relativeModule(pathOf(this.module), split.loadPath ?? pathOf(split.target), true));
-      fields.push(`componentKey: ${key}`);
-      // The loader resolves to the component, which the router registers under the key
-      // (`router/src/route-modules.ts`). It reads the export by name, so the bundler leaves the
-      // chunk's other exports out (review 2026-12-03: `() => import(…)` kept them), and returns it
-      // in an array, so a component with a callable `then` isn't taken for a promise (review
-      // 2026-12-03). Before 2026-12-03 each loader registered the component itself, naming the
-      // key again.
-      fields.push(`moduleLoader: () => import(${specifier}).then((m) => [m[${JSON.stringify(split.exportName)}]])`);
-    }
+    const loads = new Map(this.routeSplits
+      .filter((split) => split.templates.includes(instance.template))
+      .map((split) => [split.key, this.#loads(split)]));
+    const [first, ...others] = loads.values();
+    if (first !== undefined) fields.push(first);
+    // A route that shows one of several pages loads each, all at once.
+    if (others.length > 0) fields.push(`also: [${others.map((load) => `{ ${load} }`).join(', ')}]`);
     return fields;
+  }
+
+  /** How the table names a split component, and loads it. */
+  #loads(split: RouteSplit): string {
+    const key = `componentKey: ${JSON.stringify(split.key)}`;
+    // The server imports it as written; the key only names it, so the page it renders can link
+    // the styles the browser's chunk for it would load late (`server/src/route-styles.ts`).
+    if (this.options.routedEnvironment === 'server') return key;
+
+    // From this module, which holds the table, with the extension, so it names one module.
+    // A module of several route pages loads its page's own copy (`route-modules.ts`).
+    const specifier = JSON.stringify(relativeModule(pathOf(this.module), split.loadPath ?? pathOf(split.target), true));
+    // The loader resolves to the component, which the router registers under the key
+    // (`router/src/route-modules.ts`). It reads the export by name, so the bundler leaves the
+    // chunk's other exports out, and returns it in an array, so a component with a callable
+    // `then` isn't taken for a promise.
+    return `${key}, moduleLoader: () => import(${specifier}).then((m) => [m[${JSON.stringify(split.exportName)}]])`;
   }
 
   /** Whether `fn` is declared in this module. */

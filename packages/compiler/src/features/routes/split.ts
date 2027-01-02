@@ -9,6 +9,9 @@
  *
  *     metadata: { componentKey: "./Profile.tsx#Profile", moduleLoader: () => import("./Profile.tsx").then((m) => [m["Profile"]]) }
  *
+ * A route that shows one of several pages, such as a sign-in page to some, loads each of them: its
+ * first is written as above, and the others in a list beside it, `also: [{ componentKey, moduleLoader }]`.
+ *
  * The bundler splits at the `import()`. The router (`router/src/route-modules.ts`) runs the loader
  * before a navigation to the route commits, and before the first mount when the first route needs
  * it (`lower.ts`), and registers the component it resolves to under the key, so
@@ -23,8 +26,9 @@ import type { Binding, Module, ResolvedModule } from '../../core/resolve';
 import { isNamespaceImport, pathOf } from '../../core/syntax';
 import { expression, stringLiteral } from '../../core/emit/quote';
 import type { CompileModulesOptions } from '../../options';
+import type { FunctionNode } from '../../core/resolve/functions';
 import type { RouteTemplate } from './collect';
-import type { RouteGraph } from './graph';
+import type { RouteGraph, RouteInstance } from './graph';
 
 /** One import that loads with its routes instead of with the page. */
 export interface RouteSplit {
@@ -36,7 +40,7 @@ export interface RouteSplit {
   readonly exportName: string;
   /** The router's key for the loaded component: the target's path and the export's name. */
   readonly key: string;
-  /** The route elements that show it; each one's table entries load it. */
+  /** The route elements whose page it is; each one's table entries load it. */
   readonly templates: readonly RouteTemplate[];
   /**
    * The module its loader imports, when the target is printed once per route page
@@ -63,8 +67,8 @@ type Import = Module['imports'][number];
  *   splits, only to name each split component in its route table (`componentKey`), so it can link
  *   the styles of the route it rendered (`lower.ts`, `#metadata`);
  * - it imports one name (not a namespace) from a module of the program;
- * - every use of that name in the importer is the tag of a route element. Any other use (a call,
- *   an element without `route`, an export) needs the component before its route is chosen;
+ * - every use of that name in the importer is a page of a route (`PageUses`). Any other use (a
+ *   call, an element no route shows, an export) needs the component before its route is chosen;
  * - no other binding of the importer has the same name, since the printed module is changed by
  *   name (`splitRouteImports`);
  * - no static import from an entry reaches the target except through split imports. Splitting a
@@ -74,28 +78,27 @@ export function planRouteSplits(
   graph: RouteGraph,
   modules: readonly ResolvedModule[],
   options: CompileModulesOptions,
+  components: ReadonlySet<FunctionNode>,
 ): RouteSplit[] {
   if (options.routedEnvironment === undefined) return [];
 
+  const pages = new PageUses(graph, components);
   const candidates = new Map<Import, RouteSplit>();
-  for (const template of graph.templates) {
-    const imported = routeOnlyImport(template, graph.templates);
-    if (imported === null) continue;
-    const existing = candidates.get(imported);
-    if (existing !== undefined) {
-      candidates.set(imported, { ...existing, templates: [...existing.templates, template] });
-      continue;
+  // What routes show is written in the modules that hold them.
+  for (const module of new Set(graph.templates.map((template) => template.module))) {
+    for (const imported of module.imports) {
+      const binding = imported.local;
+      if (binding === null || imported.kind !== 'named' || imported.typeOnly || isNamespaceImport(imported)) continue;
+      const target = imported.resolvedFile;
+      if (target === null || isShadowed(module, binding)) continue;
+      const templates = pages.routesOf(module, binding);
+      if (templates === null || templates.length === 0) continue;
+
+      const exportName = imported.name ?? 'default';
+      candidates.set(imported, {
+        importer: module, local: binding.name, target, exportName, key: `${target.path}#${exportName}`, templates,
+      });
     }
-    const target = imported.resolvedFile!;
-    const exportName = imported.name ?? 'default';
-    candidates.set(imported, {
-      importer: template.module,
-      local: imported.local!.name,
-      target,
-      exportName,
-      key: `${target.path}#${exportName}`,
-      templates: [template],
-    });
   }
   if (candidates.size === 0) return [];
 
@@ -103,28 +106,90 @@ export function planRouteSplits(
   return [...candidates.values()].filter((split) => !eager.has(pathOf(split.target)));
 }
 
-/** The import a route element's tag names, when every use of it is a route element's tag. */
-function routeOnlyImport(template: RouteTemplate, templates: readonly RouteTemplate[]): Import | null {
-  const module = template.module;
-  const name = template.element.openingElement.name;
-  if (!is.JSXIdentifier(name)) return null;
+/**
+ * Which routes a component is a page of. It is one where it has the route itself, and where
+ * nothing but components stand between the route and it:
+ *
+ *     <Inbox route="/inbox" />
+ *     <SignedIn route="/inbox"><Inbox /></SignedIn>
+ *     const InboxRoute = ({ user }) => user === null ? <SignIn /> : <Inbox user={user} />;
+ *     <InboxRoute route="/inbox" user={user} />
+ *
+ * In `<main route="/"><Hero /></main>` the page is written out here, and `Hero` is a part of it: its
+ * elements load with this module, so `Hero` in a file of its own would only come later than they do.
+ */
+class PageUses {
+  readonly #templates: ReadonlyMap<Node, RouteTemplate>;
+  /** The components being looked at, so one that shows itself is not followed in circles. */
+  readonly #open = new Set<Binding>();
 
-  const binding = module.bindingOf(name);
-  if (binding === null) return null;
-  const imported = module.imports.find((entry) => entry.local === binding);
-  if (imported === undefined || isNamespaceImport(imported) || imported.typeOnly || imported.kind !== 'named') return null;
-  if (imported.resolvedFile === null) return null;
-
-  // Route element tags of this module, opening and closing.
-  const tags = new Set<Node>();
-  for (const other of templates) {
-    if (other.module !== module) continue;
-    tags.add(other.element.openingElement.name);
-    if (other.element.closingElement != null) tags.add(other.element.closingElement.name);
+  constructor(private readonly graph: RouteGraph, private readonly components: ReadonlySet<FunctionNode>) {
+    this.#templates = new Map(graph.templates.map((template) => [template.element, template]));
   }
-  const routeOnly = binding.references.every((reference) => reference.inTypePosition || tags.has(reference.node));
-  if (!routeOnly || isShadowed(module, binding)) return null;
-  return imported;
+
+  /** The routes that show the component `binding` names, or null when anything else uses it too. */
+  routesOf(module: Module, binding: Binding): RouteTemplate[] | null {
+    if (this.#open.has(binding)) return null;
+    this.#open.add(binding);
+    const routes = new Set<RouteTemplate>();
+    try {
+      for (const reference of binding.references) {
+        if (reference.inTypePosition) continue;
+        const shown = this.#routesShowing(module, reference.node);
+        if (shown === null) return null;
+        for (const route of shown) routes.add(route);
+      }
+    } finally {
+      this.#open.delete(binding);
+    }
+    return this.graph.templates.filter((template) => routes.has(template));
+  }
+
+  /** The routes whose page the use at `name` is; null when it is no page. */
+  #routesShowing(module: Module, name: Node): readonly RouteTemplate[] | null {
+    const tag = module.parentOf(name);
+    if (!is.JSXIdentifier(name) || !(is.JSXOpeningElement(tag) || is.JSXClosingElement(tag))) return null;
+    const element = module.parentOf(tag)!;
+    const direct = this.#templates.get(element);
+    if (direct !== undefined) return [direct];
+
+    for (let at = module.parentOf(element); at !== null; at = module.parentOf(at)) {
+      if (is.JSXElement(at)) {
+        const around = at.openingElement.name;
+        if (is.JSXIdentifier(around) && /^[a-z]/.test(around.name)) return null;
+        const template = this.#templates.get(at);
+        if (template !== undefined) return this.#alwaysShown(template) ? null : [template];
+      } else if (is.Function(at) && this.components.has(at as FunctionNode)) {
+        const component = ownName(module, at as FunctionNode);
+        const routes = component === null ? null : this.routesOf(module, component);
+        return routes === null || routes.some((route) => this.#alwaysShown(route)) ? null : routes;
+      }
+    }
+    return null;
+  }
+
+  /** Whether every page has this route around it, such as the app's own layout: its parts are needed at once. */
+  #alwaysShown(template: RouteTemplate): boolean {
+    const byId = new Map(this.graph.instances.map((instance) => [instance.id, instance]));
+    return this.graph.instances.every((instance) => {
+      for (let at: RouteInstance | undefined = instance; at !== undefined; at = at.parentId === undefined ? undefined : byId.get(at.parentId)) {
+        if (at.template === template) return true;
+      }
+      return false;
+    });
+  }
+}
+
+/** The name a component has in its module alone; null for one that other modules can use, or that has none. */
+function ownName(module: Module, fn: FunctionNode): Binding | null {
+  const parent = module.parentOf(fn);
+  const isDeclared = is.FunctionDeclaration(fn);
+  const name = isDeclared ? fn.id : is.VariableDeclarator(parent) && is.Identifier(parent.id) ? parent.id : null;
+  const statement = isDeclared ? fn : module.parentOf(parent ?? fn);
+  if (name == null || statement === null) return null;
+  const around = module.parentOf(statement);
+  if (is.ExportNamedDeclaration(around) || is.ExportDefaultDeclaration(around)) return null;
+  return module.bindingOf(name);
 }
 
 /** Whether another binding of the module has the same name. */

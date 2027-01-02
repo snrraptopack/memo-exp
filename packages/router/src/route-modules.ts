@@ -1,7 +1,7 @@
 /** Optional lazy module cache; independent of routed data and transfer. */
 import type {CoreRouteRuntime as RouteRuntime} from './runtime';
 import type {RouteMatch} from './types';
-import type {RoutedPreparationMetadata} from './preparation';
+import type {RoutedPreparationMetadata, RouteModule} from './preparation';
 import {installRouteModuleLoader} from './module-loader-slot';
 import {awaitRouteWork} from './route-work';
 
@@ -89,53 +89,75 @@ export function readRouteComponent(key: string): (...args: unknown[]) => unknown
   return component as (...args: unknown[]) => unknown;
 }
 
+const NONE: readonly RouteModule[] = [];
+
+/** Every component that loads with a matched route. */
+export function routeModulesOf(match: RouteMatch): readonly RouteModule[] {
+  const metadata = match.metadata as RoutedPreparationMetadata | undefined;
+  if (metadata === undefined) return NONE;
+  return metadata.also === undefined ? [metadata] : [metadata, ...metadata.also];
+}
+
+/** Loads one component, or waits for the load that is on its way; `undefined` when it is there. */
+function loadRouteModule(key: string, loader: () => Promise<unknown>): Promise<void> | undefined {
+  const underWay = loadingComponents.get(key);
+  if (underWay !== undefined) return underWay;
+  const before = routeComponents.get(key);
+  if (before !== undefined && loadedBy.get(key) === loader) return undefined;
+
+  // The page on screen may still read the component another loader registered, so it stays
+  // until this load registers its own; the count tells whether it did.
+  const registered = registrations.get(key) ?? 0;
+  const loading: Promise<void> = Promise.resolve().then(loader).then((loaded) => {
+    // The compiler's loader resolves to the component in an array
+    // (`moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]])`): resolved bare, a
+    // component with a callable `then` would be taken for a promise and called. A loader may
+    // register it itself instead.
+    if ((registrations.get(key) ?? 0) === registered && Array.isArray(loaded) && loaded.length === 1) {
+      // Not `registerRouteComponent`'s `TypeError`: the module loaded, and a `TypeError` here
+      // reads as a chunk gone after a deploy, which loads the page anew
+      // (`preparation-capability.ts`) instead of showing the error.
+      if (typeof loaded[0] !== 'function') throw new Error(`auwla: lazy route component '${key}' is not a function export`);
+      registerRouteComponent(key, loaded[0]);
+    }
+    if (!routeComponents.has(key) || (registrations.get(key) ?? 0) === registered) {
+      throw new Error(`auwla: lazy route component '${key}' did not register`);
+    }
+    loadedBy.set(key, loader);
+    setRouteModuleState(key, { status: 'ready', error: null });
+  }).catch(error => {
+    if (loadingComponents.get(key) === loading) loadingComponents.delete(key);
+    // The navigation fails, and the page on screen goes on with the component it has.
+    if (before === undefined) routeComponents.delete(key);
+    else routeComponents.set(key, before);
+    setRouteModuleState(key, { status: 'error', error });
+    throw error;
+  }).finally(() => {
+    if (loadingComponents.get(key) === loading) loadingComponents.delete(key);
+  });
+  loadingComponents.set(key, loading);
+  setRouteModuleState(key, { status: 'loading', error: null });
+  return loading;
+}
+
 export async function prepareRouteModules(
   matches: readonly RouteMatch[],
   signal: AbortSignal,
 ): Promise<void> {
   for (const match of matches) {
-    const metadata = match.metadata as RoutedPreparationMetadata | undefined;
-    const key = metadata?.componentKey;
-    const loader = metadata?.moduleLoader;
-    if (key === undefined || loader === undefined) continue;
-    if (signal.aborted) {
-      throw signal.reason ?? new DOMException('Route loading was superseded', 'AbortError');
+    // A route's components are asked for at once, and not one after the other.
+    const loads: Promise<void>[] = [];
+    for (const { componentKey, moduleLoader } of routeModulesOf(match)) {
+      if (componentKey === undefined || moduleLoader === undefined) continue;
+      if (signal.aborted) {
+        throw signal.reason ?? new DOMException('Route loading was superseded', 'AbortError');
+      }
+      const loading = loadRouteModule(componentKey, moduleLoader);
+      if (loading !== undefined) loads.push(loading);
     }
-    let loading = loadingComponents.get(key);
-    if (loading === undefined && routeComponents.has(key) && loadedBy.get(key) === loader) continue;
-    if (loading === undefined) {
-      // The page on screen may still read the component another loader registered, so it stays
-      // until this load registers its own; the count tells whether it did.
-      const registered = registrations.get(key) ?? 0;
-      loading = Promise.resolve().then(loader).then((loaded) => {
-        // The compiler's loader resolves to the component in an array
-        // (`moduleLoader: () => import("./Page.tsx").then((m) => [m["Page"]])`): resolved bare, a
-        // component with a callable `then` would be taken for a promise and called (review
-        // 2026-12-03). A loader may register it itself instead.
-        if ((registrations.get(key) ?? 0) === registered && Array.isArray(loaded) && loaded.length === 1) {
-          // Not `registerRouteComponent`'s `TypeError`: the module loaded, and a `TypeError` here
-          // reads as a chunk gone after a deploy, which loads the page anew
-          // (`preparation-capability.ts`) instead of showing the error.
-          if (typeof loaded[0] !== 'function') throw new Error(`auwla: lazy route component '${key}' is not a function export`);
-          registerRouteComponent(key, loaded[0]);
-        }
-        if (!routeComponents.has(key) || (registrations.get(key) ?? 0) === registered) {
-          throw new Error(`auwla: lazy route component '${key}' did not register`);
-        }
-        loadedBy.set(key, loader);
-        setRouteModuleState(key, { status: 'ready', error: null });
-      }).catch(error => {
-        if (loadingComponents.get(key) === loading) loadingComponents.delete(key);
-        routeComponents.delete(key);
-        setRouteModuleState(key, { status: 'error', error });
-        throw error;
-      }).finally(() => {
-        if (loadingComponents.get(key) === loading) loadingComponents.delete(key);
-      });
-      loadingComponents.set(key, loading);
-      setRouteModuleState(key, { status: 'loading', error: null });
-    }
-    await awaitRouteWork(loading, signal);
+    if (loads.length === 0) continue;
+    // `Promise.all` also takes care of a second failure, which would else be reported as unhandled.
+    await awaitRouteWork<unknown>(loads.length === 1 ? loads[0]! : Promise.all(loads), signal);
     if (signal.aborted) {
       throw signal.reason ?? new DOMException('Route loading was superseded', 'AbortError');
     }

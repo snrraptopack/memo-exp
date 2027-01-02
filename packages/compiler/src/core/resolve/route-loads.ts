@@ -35,7 +35,12 @@ export function tableLoader(module: Module, load: Node): Extract<Node, { type: '
   if (!is.ArrowFunctionExpression(loader) || loader.body !== call || loader.params.length !== 0 || loader.async) return null;
   const property = module.parentOf(loader);
   if (!keyedProperty(property, 'moduleLoader') || property.value !== loader) return null;
-  const metadata = grandparent(module, property);
+  let metadata = grandparent(module, property);
+  // A route with several pages lists those after its first: `metadata: { …, also: [{ …, moduleLoader }] }`.
+  if (is.ArrayExpression(metadata)) {
+    const also = module.parentOf(metadata);
+    metadata = keyedProperty(also, 'also') ? grandparent(module, also) : null;
+  }
   if (!keyedProperty(metadata, 'metadata')) return null;
   const table = grandparent(module, metadata);
   const install = table === null ? null : module.parentOf(table);

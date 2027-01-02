@@ -89,6 +89,38 @@ behaves('lazy routes: a page\'s module state lasts across visits, and its own st
   },
 });
 
+behaves('lazy routes: pages behind a check load with the route, whichever of them it shows', {
+  url: '/',
+  modules: {
+    './inbox.tsx': 'export function Inbox(props) { return <h1 id="title">Inbox of {props.user.name}</h1>; }',
+    './sign-in.tsx': 'export function SignIn(props) { return <button id="title" onClick={props.onDone}>Sign in</button>; }',
+  },
+  source: `
+    import { Inbox } from './inbox';
+    import { SignIn } from './sign-in';
+    function InboxRoute({ user, onDone }) {
+      if (user === null) return <SignIn onDone={onDone} />;
+      return <Inbox user={user} />;
+    }
+    export function App() {
+      let user = null;
+      const signIn = () => user = { name: 'Ada' };
+      return <main>
+        <p id="home" route="/">Home</p>
+        <InboxRoute route="/inbox" user={user} onDone={signIn} />
+        <SignIn route="/sign-in" onDone={signIn} />
+        <a id="inbox" route-to="/inbox">inbox</a>
+        <a id="sign-in" route-to="/sign-in">sign in</a>
+        <button id="rename" onClick={() => user = { name: 'Grace' }}>rename</button>
+      </main>;
+    }`,
+  steps: [{ click: '#inbox', until: '#title' }, { click: '#title' }, { click: '#rename' }, { click: '#sign-in', until: 'button#title' }],
+  check(container, observation) {
+    expect(text(container, '#title')).toBe([null, 'Sign in', 'Inbox of Ada', 'Inbox of Grace', 'Sign in'][observation]!);
+    expect(text(container, '#home')).toBe(observation === 0 ? 'Home' : null);
+  },
+});
+
 behaves('lazy routes: a lazy page with routes of its own loads its lazy pages too', {
   url: '/settings/profile',
   modules: {

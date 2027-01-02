@@ -222,6 +222,59 @@ describe('route module resource', () => {
     }
   });
 
+  it('asks for all the components of a route at once, and shows it when they are there', async () => {
+    const asked: string[] = [];
+    const releases: (() => void)[] = [];
+    const load = (name: string) => ({
+      componentKey: `./ModuleResourceSeveral.tsx#${name}`,
+      moduleLoader: async () => {
+        asked.push(name);
+        await new Promise<void>((resolve) => releases.push(resolve));
+        return [() => name];
+      },
+    });
+    const runtime = createRouteRuntime({
+      environment: {},
+      routes: [{ id: 'inbox', pattern: '/inbox', metadata: { ...load('Inbox'), also: [load('SignIn')] } }],
+    });
+    try {
+      const result = runtime.navigate('/inbox');
+      if (result.status !== 'preparing') throw new Error('Expected preparation');
+      await waitFor(() => expect(asked).toEqual(['Inbox', 'SignIn']));
+      releases[0]!();
+      await waitFor(() => expect(readRouteModuleState('./ModuleResourceSeveral.tsx#Inbox').status).toBe('ready'));
+      expect(runtime.route.pathname).toBe('/');
+      releases[1]!();
+      await result.finished;
+      expect(runtime.route.pathname).toBe('/inbox');
+      expect(readRouteComponent('./ModuleResourceSeveral.tsx#SignIn')()).toBe('SignIn');
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('leaves the page on screen its component when another route fails to load the same one', async () => {
+    const key = './ModuleResourceOnScreen.tsx#Page';
+    const Page = () => 'page';
+    const runtime = createRouteRuntime({
+      environment: {},
+      routes: [
+        { id: 'a', pattern: '/a', metadata: { componentKey: key, moduleLoader: async () => [Page] } },
+        { id: 'b', pattern: '/b', metadata: { componentKey: key, moduleLoader: async () => { throw new Error('offline'); } } },
+      ],
+    });
+    try {
+      const shown = runtime.navigate('/a');
+      if (shown.status === 'preparing') await shown.finished;
+      const failed = runtime.navigate('/b');
+      if (failed.status !== 'preparing') throw new Error('Expected preparation');
+      await expect(failed.finished).rejects.toThrow('offline');
+      expect(readRouteComponent(key)).toBe(Page);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('cancels a superseded wait while the shared chunk continues loading', async () => {
     const key = './ModuleResourceSuperseded.tsx#Slow';
     let release!: () => void;

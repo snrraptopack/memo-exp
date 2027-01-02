@@ -461,10 +461,14 @@ export function App() { return <main>${names.map((name) => `<${name} route="/${n
     write('styled/index.html', '<!doctype html><html><head><title>styled</title></head><body><div id="root"><!--ssr-outlet--></div><script type="module" src="/src/main.ts"></script></body></html>');
     write('styled/src/main.ts', `import { mount } from '@auwla/runtime';\nimport { App } from './App';\nmount('root', App);\n`);
     write('styled/src/App.tsx', `import { Profile } from './Profile';
+import { SignIn } from './SignIn';
+const Mine = ({ user }) => user === null ? <SignIn /> : <Profile />;
 export function App() {
-  return <main><p route="/">Home</p><Profile route="/profile" /></main>;
+  return <main><p route="/">Home</p><Profile route="/profile" /><Mine route="/mine" user={null} /></main>;
 }
 `);
+    write('styled/src/SignIn.tsx', `import './sign-in.css';\nexport function SignIn() { return <h2 class="sign-in">Sign in</h2>; }\n`);
+    write('styled/src/sign-in.css', '.sign-in { color: teal; }\n');
     // Imported only for its route, so the browser loads it, and its stylesheet, with the route.
     write('styled/src/Profile.tsx', `import './profile.css';\nexport function Profile() { return <h2 class="profile">Profile</h2>; }\n`);
     write('styled/src/profile.css', '.profile { color: rebeccapurple; }\n');
@@ -500,6 +504,14 @@ export function App() {
     expect(head).toContain(`<link rel="modulepreload" crossorigin href="/assets/${chunk}">`);
     const entry = /<script type="module" crossorigin src="([^"]+)"/.exec(head)![1]!;
     expect(head.split(entry)).toHaveLength(2);
+
+    // A route that chooses between two pages has the files of both, each in a chunk of its own.
+    const signInStyle = css.find((file) => readFileSync(join(assets, file), 'utf8').includes('.sign-in'))!;
+    const signInChunk = readdirSync(assets).find((file) => /^SignIn-.*\.js$/.test(file))!;
+    const mine = await (await host.fetch(new Request('http://localhost/mine'))).text();
+    expect(mine).toContain('<h2 class="sign-in">Sign in</h2>');
+    for (const file of [own!, chunk, signInStyle, signInChunk]) expect(mine).toContain(`href="/assets/${file}"`);
+    expect(profile).not.toContain(signInChunk);
 
     // Another route's page does not.
     const home = await (await host.fetch(new Request('http://localhost/'))).text();

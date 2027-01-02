@@ -652,6 +652,45 @@ A component that you import only to show at a route is split into its own file
 when you build. It's downloaded the first time someone visits that route. You
 don't have to do anything for this.
 
+It works for pages behind a check too, such as one that asks whether the visitor is
+signed in:
+
+```auwla
+import { getCurrentUser, type User } from './account.server';
+import { HomePage } from './pages/HomePage.auwla';
+import { InboxPage } from './pages/InboxPage.auwla';
+import { SignInPage } from './pages/SignInPage.auwla';
+
+function InboxRoute({ user }: { user: User | null }) {
+  if (user === null) {
+    return <SignInPage />;
+  }
+  return <InboxPage user=user />;
+}
+
+export function App() {
+  let user = getCurrentUser();
+
+  return (
+    <main>
+      <HomePage route="/" />
+      <InboxRoute route="/inbox" user=user />
+    </main>
+  );
+}
+```
+
+`/inbox` loads both pages, as it can show either of them. `/` loads neither.
+
+A page's file is its own only while nothing else needs it at the start. It stays in the
+first file when:
+
+- it's also shown somewhere without a route, or used as a value, like
+  `const pages = [InboxPage]`;
+- another file that the first page loads imports it;
+- it's a part of markup you wrote in the route itself. In
+  `<main route="/"><Hero /></main>`, `Hero` comes with the `<main>` around it.
+
 ## Type-checked links
 
 Auwla writes your app's routes to `.auwla/routes.d.ts` while you work. With

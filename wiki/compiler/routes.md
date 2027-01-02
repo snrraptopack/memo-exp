@@ -92,7 +92,14 @@ installRouteTable([{ …, metadata: { componentKey: "./Profile.tsx#Profile",
 await $prepareInitialRouteModules();
 ```
 
-- Only when every use of the import is a route's tag, and nothing else in the first page loads that module.
+- Only when every use of the import is a page of a route, and nothing else in the first page loads that module. It is a
+  page where it has the route itself, and where only components stand between the route and it (`PageUses`, `split.ts`):
+  inside `<SignedIn route="/inbox"><Inbox /></SignedIn>`, or in what a component of the same module shows,
+  `user === null ? <SignIn /> : <Inbox />`, when only routes show that component.
+- A component inside an element is a part of a page that is written out, `<main route="/"><Hero /></main>`, and stays
+  with it. So do the parts of a route that is around every page.
+- A route with several such pages loads them at once. The first is written as above, the others beside it:
+  `also: [{ componentKey, moduleLoader }]`. The router waits for all of them before it shows the route.
 - The component is compiled as always. Only the import is replaced, after linking.
 - The export is read by name, so a bundler can leave out the rest. It is returned in an array, as a component with a
   method `then` would be taken for a promise.

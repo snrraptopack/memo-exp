@@ -37,9 +37,15 @@ export interface RoutedPreparationDefinition {
   ) => Promise<unknown> | undefined;
 }
 
-export interface RoutedPreparationMetadata {
+export interface RoutedPreparationMetadata extends RouteModule {
   readonly preparations?: readonly string[];
-  /** `<module>#<export>`: the route's split component, which `readRouteComponent` reads. */
+  /** The others that a route with several pages loads, such as one for visitors who are not signed in. */
+  readonly also?: readonly RouteModule[];
+}
+
+/** A component that loads with its route. */
+export interface RouteModule {
+  /** `<module>#<export>`, by which `readRouteComponent` reads it. */
   readonly componentKey?: string;
   /**
    * Loads the component's module. It resolves to the component in an array (`[Page]`), which the

@@ -36,8 +36,9 @@ Each has a reason, and a way for the program to say what it means.
   such data all the time. `rows = rows` says it by hand.
 - **An edit in a plain function that only an unknown call could cause** does not compute its values again. So
   does JavaScript.
-- **An iframe inside a part of the page that is taken over from the server loads again.** Its node is moved
-  for a moment, and no script can prevent the reload ([delivery](compiler/delivery.md)).
+- **An iframe loads again when the server's page differs from the program's and its place has to change.** Nodes
+  of a page that is the same stay where they are ([delivery](compiler/delivery.md)). No script can move an iframe
+  without the reload.
 - **A conversion the source never names.** A text is taken as converting without the program's code when no
   module names `toString`, `valueOf` or `Symbol.toPrimitive`. A hook installed under a name made at run time
   is missed, and the text stays as it was. Proving each value would cost about 1.2 kB in every app
@@ -56,6 +57,9 @@ Each has a reason, and a way for the program to say what it means.
   files save about 3 kB.
 - **One changed field of an answer runs every reader of the answer.** Follow the fields that are read, as
   for an object of the program's own, or skip a row whose values are as they were.
+- **A check that chooses between pages stays in the first file.** `user === null ? <SignIn /> : <Inbox />` in a component
+  beside `App` loads its pages with the route, but is itself in every first page: about 0.5 kB compressed each. A module
+  for each, as `route-modules.ts` prints them, would take it along where it reads nothing of its module but imports.
 - **Less code for each component.** Readiness of requests is about a quarter of what is emitted.
 
 ## Server and hosts

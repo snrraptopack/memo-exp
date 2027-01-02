@@ -113,8 +113,7 @@ describe('a component imported only for its routes loads with them', () => {
   it('splits one module shown by two routes once, under one key', () => {
     const code = compile(`import { Profile } from './Profile';
       export function App() { return <main><Profile route="/a" /><Profile route="/b" /></main>; }`)['./App.tsx']!;
-    expect(code.match(/componentKey: "\.\/Profile\.tsx#Profile"/g)).toHaveLength(2);
-    expect(importsStatically(code)).toBe(false);
+    expect(code.match(/componentKey: "\.\/Profile\.tsx#Profile"/g)).toHaveLength(2);    expect(importsStatically(code)).toBe(false);
   });
 
   it('allows uses that are erased with the types', () => {
@@ -122,6 +121,54 @@ describe('a component imported only for its routes loads with them', () => {
       type Props = Parameters<typeof Profile>[0];
       export function App() { return <main><Profile route="/profile" /></main>; }`)['./App.tsx']!;
     expect(code).toContain('moduleLoader');
+  });
+});
+
+describe('a page behind a component of the same module loads with the routes of that component', () => {
+  const PAGES = {
+    './Inbox.tsx': 'export function Inbox() { return <h1>Inbox</h1>; }',
+    './SignIn.tsx': 'export function SignIn() { return <h1>Sign in</h1>; }',
+  };
+  const IMPORTS = "import { Inbox } from './Inbox';\nimport { SignIn } from './SignIn';\n";
+  const loadsOf = (app: string) => compileModulesDetailed({ ...PAGES, './App.tsx': IMPORTS + app }, CLIENT).routeLoads;
+
+  const choosing = `function Home() { return <p>Home</p>; }
+    function InboxRoute({ user }) { if (user === null) return <SignIn />; return <Inbox user={user} />; }
+    export function App() { let user = null; return <main><Home route="/" /><InboxRoute route="/inbox" user={user} /><SignIn route="/sign-in" /></main>; }`;
+
+  it('loads each page that the component chooses from, all at once', () => {
+    const code = compile(IMPORTS + choosing, PAGES)['./App.tsx']!;
+    expect(code).not.toMatch(/from ['"]\.\/(Inbox|SignIn)/);
+    expect(code).toContain('metadata: { componentKey: "./Inbox.tsx#Inbox", moduleLoader: () => import("./Inbox.tsx").then((m) => [m["Inbox"]]), '
+      + 'also: [{ componentKey: "./SignIn.tsx#SignIn", moduleLoader: () => import("./SignIn.tsx").then((m) => [m["SignIn"]]) }] }');
+    expect(loadsOf(choosing)).toEqual({ '/': [], '/inbox': ['./Inbox.tsx#Inbox', './SignIn.tsx#SignIn'], '/sign-in': ['./SignIn.tsx#SignIn'] });
+  });
+
+  it('names them all in a server build', () => {
+    const code = compile(IMPORTS + choosing, PAGES, { routedEnvironment: 'server' })['./App.tsx']!;
+    expect(code).toContain('metadata: { componentKey: "./Inbox.tsx#Inbox", also: [{ componentKey: "./SignIn.tsx#SignIn" }] }');
+  });
+
+  it('whether the page is written inside that component, or goes through a second one', () => {
+    expect(loadsOf(`function SignedIn({ user, children }) { return user === null ? <SignIn /> : <>{children}</>; }
+      const Mail = () => <SignedIn user={null}><Inbox /></SignedIn>;
+      export function App() { return <main><p route="/">Home</p><Mail route="/inbox" /></main>; }`))
+      .toEqual({ '/': [], '/inbox': ['./Inbox.tsx#Inbox', './SignIn.tsx#SignIn'] });
+    expect(loadsOf(`function SignedIn({ user, children }) { return user === null ? <SignIn /> : <>{children}</>; }
+      export function App() { return <main><p route="/">Home</p><SignedIn route="/inbox" user={null}><Inbox /></SignedIn></main>; }`))
+      .toEqual({ '/': [], '/inbox': ['./Inbox.tsx#Inbox', './SignIn.tsx#SignIn'] });
+  });
+
+  it.each([
+    ['a part of a page that is written out here', '<main><p route="/">Home</p><section route="/inbox"><Inbox /></section></main>', ''],
+    ['a part of a local page', '<main><p route="/">Home</p><Local route="/inbox" /></main>', 'function Local() { return <section><Inbox /></section>; }'],
+    ['the component is shown without a route too', '<main><p route="/">Home</p><Local route="/inbox" /><Local /></main>', 'const Local = () => <Inbox />;'],
+    ['the component is exported', '<main><p route="/">Home</p><Local route="/inbox" /></main>', 'export const Local = () => <Inbox />;'],
+    ['the component is used as a value', '<main><p route="/">Home</p><Local route="/inbox" /></main>', 'const Local = () => <Inbox />; const pages = [Local];'],
+    ['the component shows itself', '<main><p route="/">Home</p></main>', 'const Local = ({ deep }) => deep ? <Local /> : <Inbox />;'],
+    ['every page has the route around it', '<Local route="/"><p route="/a">A</p><p route="/b">B</p></Local>', 'const Local = ({ children }) => <><Inbox />{children}</>;'],
+  ])('but not where it is %s', (_name, shown, local) => {
+    expect(compile(`${IMPORTS}${local}\nexport function App() { return ${shown}; }`, PAGES)['./App.tsx']).not.toContain('moduleLoader');
   });
 });
 

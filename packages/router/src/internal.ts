@@ -31,6 +31,7 @@ import {
   readRouteComponent,
   registerRouteComponent,
 } from './route-modules';
+export { routeModulesOf } from './route-modules';
 export type {
   RoutedServerContext,
   SerializedRoutedPreparationState,
