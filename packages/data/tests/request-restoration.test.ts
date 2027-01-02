@@ -166,7 +166,7 @@ it('asks again for an answer whose stream is open only when the stream ends', as
   server.clear();
 
   const fetcher = vi.fn(async () => Response.json('client'));
-  const runtime = enableStreamingRestoration(createCoreDataRuntime({ fetch: fetcher }));
+  const runtime = enableStreamingRestoration(enableDataRestoration(createCoreDataRuntime({ fetch: fetcher })));
   try {
     runtime.restoreState({
       formatVersion: 1,
