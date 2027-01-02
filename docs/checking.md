@@ -88,8 +88,8 @@ AUWLA_CHROME_PATH=/opt/chromium/chrome npx auwla check
 
 A page with [live data](server-live.md) keeps one connection to `/_aw/live` open, so that
 changes arrive by themselves. Google's PageSpeed can list it under "Browser errors were
-logged to the console", with `net::ERR_TIMED_OUT`: its test ended while the connection
-was still open. If the live data works in your own browser and its console is empty,
+logged to the console", with `net::ERR_TIMED_OUT`: in its test browser the connection
+timed out. If the live data works in your own browser and its console is empty,
 there is nothing to fix. It can take a few points off "Best Practices", and none off
 "Performance".
 
